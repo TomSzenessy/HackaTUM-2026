@@ -21,7 +21,12 @@ def _parser(grammar):
     return get_parser(grammar)
 
 
-ENGINE_LANGUAGES = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp")
+# Every language with an engine plugin: the engine owns its ParsedFile (classes, methods, LOC, LCOM) (#60).
+# Dart has no plugin and keeps the generic parse below.
+ENGINE_LANGUAGES = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp",
+                    "go", "kotlin", "scala", "csharp", "php", "rust", "ruby", "swift")
+# These families resolve imports in the engine; for the rest, Studio's resolvers read `unit.package` from its own walk.
+ENGINE_RESOLVED = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp")
 IF_LIKE = frozenset({"if_statement", "if_expression", "if", "unless"})
 ELIF = frozenset({"elif_clause", "else_if_clause", "elsif"})
 TERNARY = frozenset({"conditional_expression", "ternary_expression", "conditional"})
@@ -803,5 +808,6 @@ def parse(source):
             if imp.kind == "require" and imp.spec not in engine.import_lines:
                 engine.imports.append(imp.spec)
                 engine.import_lines[imp.spec] = imp.line
-        unit.package = engine.package_name or unit.package
+        if source.language in ENGINE_RESOLVED:
+            unit.package = engine.package_name or unit.package
     return unit

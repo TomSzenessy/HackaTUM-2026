@@ -91,6 +91,44 @@ highlights, for example when a declaration also uses an import. `snapshotBytes` 
 bundled for optional comparisons. Rerun older reports to build the complete source snapshot
 and apply the current architecture score.
 
+## Language ownership
+
+One owner per concern for every language (#60). The engine owns the parse of every language it has a plugin for
+(`ParsedFile`: classes, methods, LOC, LCOM, McCabe complexity); Studio keeps its own tree walk only for what the engine
+does not model (declared names, references, per-method cognitive difficulty, excerpts). Import resolution:
+
+| Language | Parse | Import resolution | Why |
+|---|---|---|---|
+| Java, TS/JS, Python, C/C++ | engine | engine (`build_dependency_graph`) | engine resolver is at least as good |
+| Go, Kotlin, Scala, C#, PHP, Rust, Ruby, Swift | engine (`ENGINE_LANGUAGES` in `source.py`) | Studio (`RESOLVERS` in `resolve.py`) | engine links only what an import statement names; Studio links the names a file uses |
+| Dart, Vue, Svelte | Studio (no engine plugin) | Studio | no engine plugin |
+
+Comparison on small public repositories (shallow clones at the stated commit; "before" is Studio's own generic parse
+against the engine plugin; edges are Studio's resolver against the engine's `build_dependency_graph`, coverage is
+resolved / internal imports):
+
+| Repo @ commit | Symbols studio / engine (methods, classes) | Method difficulty on shared methods | Edges studio / engine / both | Coverage studio / engine |
+|---|---|---|---|---|
+| Go `spf13/cobra` @ adbc881 | 270 / 270, 17 / 15 | 81 of 270 differ (cognitive+1 vs McCabe) | 53 / 70 / 6 | 5 of 5 / 5 of 5 |
+| Rust `BurntSushi/ripgrep` @ 3e85c6c (87 files, a few Ruby) | 2400 / 2865, 394 / 369 | 154 of 1161 differ | 175 / 195 / 133 | 461 of 461 / 467 of 602 |
+| Kotlin `Kotlin/kotlinx-cli` @ 32112b6 | 57 / 62, 44 / 43 | 11 of 57 differ | 23 / 0 / 0 | none counted |
+| C# `jbogard/MediatR` @ 1fad4c7 | 249 / 268, 109 / 108 | 53 of 243 differ | 298 / 268 / 79 | 25 of 42 / 42 of 49 |
+| PHP `Seldaek/monolog` @ 6d4cf3a | 708 / 724, 123 / 123 | 147 of 701 differ | 529 / 294 / 294 | 294 of 294 / 294 of 294 |
+| Ruby `sinatra/sinatra` @ 2e3f791 | 583 / 582, 81 / 156 | 96 of 563 differ | 106 / 58 / 58 | 77 of 85 / 58 of 59 |
+| Swift `JohnSundell/Ink` @ bcc9f21 | 109 / 108, 38 / 60 | 37 of 98 differ | 110 / 15 / 1 | none counted / 1 of 1 |
+| Scala `scala/scala-parser-combinators` @ ff7b25f | 255 / 229, 52 / 59 | 57 of 205 differ | 40 / 10 / 0 | 4 of 5 / 2 of 19 |
+
+Reading it: the symbol sets agree closely and the engine finds more methods (Rust, Kotlin, C#, PHP), so the parse moved
+to the engine. The engine's Rust plugin first counted `#[cfg(test)]` modules as code and imports of the file; it now
+leaves them out like Studio did. The difficulty Studio shows per method is its own cognitive score from its walk and is
+unchanged; the engine's McCabe value now fills `ParsedFile.methods` for these languages (the DuckDB export), as it
+already did for Java and Python. Edges are not interchangeable: the engine expands an import to every file of the
+namespace or package (C# `Program.cs` to a whole namespace, Go `doc/man_docs.go` to every file of `cobra`) and sees no
+same-package use (Kotlin 0 of 23, Swift 15 of 110, Scala 10 of 40), while Studio links only names a file uses and
+marks same-package edges as free. In none of the eight did the engine keep every Studio edge, so resolution stays with
+Studio and is documented here instead of being a second, silent resolver. The engine's own pipeline still resolves these
+languages with `engine/languages/resolvers.py`; moving name-based resolution into the plugins is the way to end that.
+
 ## Models and privacy
 
 Embeddings and text come only from the API configured in the root `.env` (`OPENAI_API_KEY`,
