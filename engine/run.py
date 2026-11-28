@@ -12,33 +12,33 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from engine.config import DEFAULT_LLM_MODEL
-from engine.ai_evidence import analyze_ai_assistance
-from engine.cost import estimate_tokens
-from engine.db import AnalysisDB
-from engine.envfile import get_setting
-from engine.diff import compute_snapshot_diff, resolve_commit_before_date
-from engine.embeddings import (
+from engine.core.config import DEFAULT_LLM_MODEL
+from engine.history.ai_evidence import analyze_ai_assistance
+from engine.evaluation.cost import estimate_tokens
+from engine.core.db import AnalysisDB
+from engine.core.envfile import get_setting
+from engine.history.diff import compute_snapshot_diff, resolve_commit_before_date
+from engine.evaluation.embeddings import (
     DEFAULT_TRUNCATE_DIM,
     build_file_inspections,
     detect_divergent_change_clusters,
     detect_misplaced_methods,
 )
-from engine.exporter import collect_code_snippets, export_static_artifacts
-from engine.filters import discover_doc_files, discover_source_files
-from engine.git_forensics import analyze_git_history
-from engine.judge import run_llm_judge
-from engine.roles import classify_roles
-from engine.models import ArchitectureReport, ReportMeta
-from engine.graph import build_dependency_graph
+from engine.export.exporter import collect_code_snippets, export_static_artifacts
+from engine.analysis.filters import discover_doc_files, discover_source_files
+from engine.analysis.git_forensics import analyze_git_history
+from engine.evaluation.judge import run_llm_judge
+from engine.analysis.roles import classify_roles
+from engine.core.models import ArchitectureReport, ReportMeta
+from engine.analysis.graph import build_dependency_graph
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
 from engine.intended.storage import (
     edge_rule_names,
     intended_module_edge_rows,
     intended_rule_rows,
 )
-from engine.parser import parse_source_file
-from engine.scoring import (
+from engine.analysis.parser import parse_source_file
+from engine.evaluation.scoring import (
     apply_precision_gate,
     build_architecture_graph,
     compute_determinism_hash,
@@ -75,21 +75,27 @@ def run_pipeline(
     out_dir = out_dir.resolve()
     db_file = db_path.resolve() if db_path else (out_dir / "analysis.duckdb")
 
-    # Stage 1: Aggressive file filtering + ArchUnit & documentation discovery
+    # Stage 1: Aggressive file filtering + ArchUnit, lint/build config & documentation discovery
     archunit_files: list[Path] = []
-    source_files = discover_source_files(repo_root, archunit_out=archunit_files)  # one walk (#30)
+    config_files: dict[str, list[Path]] = {}
+    source_files = discover_source_files(repo_root, archunit_out=archunit_files, config_out=config_files)  # one walk (#30)
     doc_files = discover_doc_files(repo_root)
 
     # Stage 2: Deterministic AST parsing (tree-sitter-language-pack)
     parsed_files = [parse_source_file(sf) for sf in source_files]
 
     # Stage 3: actual dependency graph (Fan-In/Out, Tarjan SCC cycles), intended architecture
-    # (ArchUnit, module API, layering, docs) mapped onto the actual modules, and the per-edge rule check (#39)
+    # (ArchUnit, layering, Biome/ESLint/dependency-cruiser/Nx, workspace deps, docs) mapped onto the actual
+    # modules, and the per-edge rule check (#39)
     graph = build_dependency_graph(parsed_files)  # actual: imports only
     intended = build_intended_graph(  # intended: rules from providers, mapped onto the actual modules
         repo_root,
         parsed_files,
-        IntendedContext(archunit_files=archunit_files, doc_files=[path for _, path in doc_files]),
+        IntendedContext(
+            archunit_files=archunit_files,
+            doc_files=[path for _, path in doc_files],
+            config_files=config_files,
+        ),
         actual=graph,
     )
     comparison = compare_architectures(intended, graph)  # also flags the violating edges on `graph`

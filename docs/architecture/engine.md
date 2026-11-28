@@ -1,7 +1,7 @@
 # Analysis Engine (`engine/`)
 
 <!-- index: design | Deterministic Python analysis engine, DuckDB schema, scoring, embeddings, diff, and LLM judge | Changing AST parsing, graph rules, DuckDB tables, scoring, embeddings, or snapshot diff. -->
-<!-- covers: engine/*.py engine/intended/*.py engine/pyproject.toml engine/requirements.txt engine/tests/*.py -->
+<!-- covers: engine/*.py engine/core/*.py engine/analysis/*.py engine/evaluation/*.py engine/history/*.py engine/export/*.py engine/tools/*.py engine/intended/*.py engine/languages/*.py engine/pyproject.toml engine/requirements.txt engine/tests/*.py -->
 
 `engine/` is the offline Python 3.11+ analysis pipeline that converts a local
 Git repository into static JSON artifacts (`report.json` + `code_snippets.json`)
@@ -38,7 +38,7 @@ Settings read from the environment: `OPENAI_API_KEY`, `OPENAI_BASE_URL`,
 `OPENAI_MODEL`, and the embedding variables (`EMBEDDING_BACKEND`,
 `EMBEDDING_MODEL`, `EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`,
 `USE_REMOTE_EMBEDDINGS`) all come from the process environment or the gitignored
-`.env` via `engine/envfile.py` (`get_setting`; process environment wins, `<...>`
+`.env` via `engine/core/envfile.py` (`get_setting`; process environment wins, `<...>`
 placeholders are unset).
 The Judge caches answers under `.cache/checkgpt/judge` (or `CHECKGPT_CACHE_DIR`).
 
@@ -51,7 +51,7 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run --repo /path/to/Artemis \
   --out web/public/data/artemis --baseline-date 2025-02-28
 ```
 
-### `python -m engine.ui_export` (web bundle projection; `engine/ui_export.py`)
+### `python -m engine.export.ui_export` (web bundle projection; `engine/export/ui_export.py`)
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -63,7 +63,7 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run --repo /path/to/Artemis \
 | `--description TEXT` | `""` | Short description shown in the switcher. |
 | `--out PATH` | required | Web data root, e.g. `web/public/data`; writes `<out>/<slug>/` and updates `repositories.json`. |
 
-### `python -m engine.pr_check` (PR mode; `engine/pr_check.py`)
+### `python -m engine.tools.pr_check` (PR mode; `engine/tools/pr_check.py`)
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -74,7 +74,7 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run --repo /path/to/Artemis \
 
 Exit status is `1` when the change adds a module cycle or a layering/module-API violation, else `0`.
 
-### `python -m engine.validate_history` (predictive validation, #9; `engine/validate_history.py`)
+### `python -m engine.tools.validate_history` (predictive validation, #9; `engine/tools/validate_history.py`)
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -82,7 +82,7 @@ Exit status is `1` when the change adds a module cycle or a layering/module-API 
 | `--before YYYY-MM-DD` | `2025-03-01` | Snapshot cut-off: findings are produced on the last commit before this date. |
 | `--json PATH` | none | Also write the full result as JSON to this file. |
 
-### `python -m engine.stability` (ranking stability, #17; `engine/stability.py`)
+### `python -m engine.tools.stability` (ranking stability, #17; `engine/tools/stability.py`)
 
 | Flag | Default | Meaning |
 |---|---|---|
@@ -92,7 +92,7 @@ Exit status is `1` when the change adds a module cycle or a layering/module-API 
 
 The probe runs the deterministic pipeline only (no LLM, no embeddings).
 
-### `python -m engine.embeddings_cli` (DuckDB vectors; `engine/embeddings_cli.py`)
+### `python -m engine.tools.embeddings_cli` (DuckDB vectors; `engine/tools/embeddings_cli.py`)
 
 | Subcommand | Flags | Meaning |
 |---|---|---|
@@ -100,7 +100,7 @@ The probe runs the deterministic pipeline only (no LLM, no embeddings).
 | `search` | `--db PATH` (required), `--query TEXT` (required), `--entity-type {class,method,commit_cluster}` (default `class`), `--snapshot LABEL` (default `HEAD`), `--top-k N` (default `5`), `--backend` (default `local-st`), `--model NAME` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`) | Embeds the query and ranks stored vectors by DuckDB `list_cosine_similarity`. |
 | `test-live` | `--backend` (default `local-st`), `--model` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`), `--db PATH` (optional persistent database) | Strict live check (no silent fallback): embeds three sample texts, prints their cosine similarities, then runs the pipeline on a synthetic Java repository in a temporary directory and writes the vectors to DuckDB (`--db` keeps the database). |
 
-### `python -m engine.embedding_lab` (standalone embedding explorer; `engine/embedding_lab.py`)
+### `python -m engine.tools.embedding_lab` (standalone embedding explorer; `engine/tools/embedding_lab.py`)
 
 Indexes any Git repository — not only Java/TypeScript — into a self-contained
 HTML explorer. It respects `.gitignore` through `git ls-files`, skips tiny,
@@ -126,7 +126,7 @@ DuckDB file stores one `lab_vectors` row per indexed file for live search.
 | `--serve` | off | Keep running and expose live `/api/search` on the lab's DuckDB vectors. |
 | `--port N` | `8787` | Port for `--serve`. |
 
-### `python -m engine.enrich_bundles` (neural bundle upgrade; `engine/enrich_bundles.py`)
+### `python -m engine.export.enrich_bundles` (neural bundle upgrade; `engine/export/enrich_bundles.py`)
 
 Post-export pass over an existing web data root. For every `<slug>/report.json`
 it replaces the local-TF-IDF fallback peers in `file_inspections` with real
@@ -145,43 +145,94 @@ otherwise). It rewrites `report.json` in place, so run it after `ui_export`.
 
 ## Module map
 
+The pipeline (`run.py`) sits at the top of `engine/`; everything else lives in one subpackage per concern. Old flat module names (`engine.parser`, `python -m engine.pr_check`, ...) still resolve to the same modules through `engine/_legacy.py`, so existing commands and imports keep working; new code imports the new paths.
+
+| Path | Responsibility |
+|---|---|
+| `run.py` | Orchestrator and CLI entry point (`python -m engine.run`). |
+
+### `engine/core/`
+
+Foundations shared by every stage.
+
 | Module | Responsibility |
 |---|---|
-| `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (the full native analysis; the web app reads the `ui_export.py` projection). |
-| `ai_evidence.py` | Git-declared AI assistance since a date (default 2025-03-01, `--ai-since`) (#8): commits whose `Co-authored-by:` trailers name an AI tool (Claude, Copilot, Cursor, Codex, Devin, Gemini, …) or whose author is an AI agent account; per tool, per month, per file, and average change size. Dependency/CI bots do not count. |
-| `validate_history.py` | Predictive validation (#9): runs the detector on a snapshot before `--before` (default 2025-03-01) and checks each ranked finding against HEAD (cut edges / import edges gone, file gone, or cyclomatic complexity down ≥ 20%), with the resolving commit (`git log -S` for imports, largest deletion for files); compares the top 10 with ranks 11–50 as a control. |
-| `rule_rediscovery.py` | Rule rediscovery (#11): infers each module's de facto public surface from where other modules' imports land (subpackages with ≥ 5% of incoming imports), compares it with declared module-API rules (agreement, share of imports inside the declared surface), and lists undeclared modules whose internals (service, repository, web, …) are imported from outside as candidate rules (`python -m engine.rule_rediscovery --repo <path>`). |
-| `stability.py` | Ranking-stability probe (#17): reruns the deterministic pipeline with several `--max-commits` values and reports the Jaccard similarity of the top-K finding sets (`python -m engine.stability --repo <path>`). |
-| `ui_export.py` | Projects a native report into the web bundle (`web/src/types.ts`): caps the module plate at 28 (folding the rest per layer), keeps key files per module plus every cited file, normalises impact and hotspot scores to 0–100, precomputes each shipped file's blast radius (transitive dependents and their modules) on the full file graph, exports DuckDB-backed `file_inspections` for shipped files (#32), and writes `repositories.json` (rows validated by `RepoManifestEntry`). |
+| `code.py` | The language-neutral code model every stage shares: `SourceFile` (path, language, module, layer), `ParsedFile`, `ClassInfo`, `MethodInfo`, plus the tree-sitter helpers every plugin uses (cached parsers, node text, non-blank LOC, LCOM, McCabe complexity). |
 | `config.py` | Aggressive exclusion lists, concrete layering rules, scoring weights, and LLM € pricing constants. |
-| `filters.py` | Deterministic sorted walker excluding generated code, `node_modules`, `i18n`, `liquibase`, tests; infers intended module & layer; discovers Java ArchUnit test files whose name contains `Architecture`, `ArchUnit`, or `ArchTest`, plus Markdown documentation files (`discover_doc_files`) for File Inspector doc matching (#32). When a repository declares several build units, they become the intended modules (#5, #15): every `src/main/java` root is a Maven/Gradle module and every non-root `package.json` directory a TypeScript workspace package; single-unit repos keep package/folder modules. |
-| `parser.py` | `tree-sitter-language-pack` AST parser for Java & TypeScript/TSX extracting packages, imports with line numbers, classes, methods, exact line ranges, LOC, deterministic LCOM (accessors and constructors excluded, so entities are not god classes), Java record components as fields, static members excluded from instance state, enclosing classes registered before nested ones, TS constructor parameter properties, `#private` fields and arrow-function members/functions, ArchUnit `noClasses()` rules, and declared module-API boundaries (`extract_module_api_rules`: an abstract ArchUnit base using `getModule<Api|Domain|Dto>Subpackage()` plus per-module subclasses naming `getModulePackage()` and `getIgnoredClasses()`). |
-| `pr_check.py` | PR mode (#12): builds the dependency graph for a base and a head ref in temporary detached worktrees (no history, no LLM) and reports new/removed cross-module dependencies, module cycles and boundary violations with head-side `file:line` evidence; exits 1 when a change adds a cycle or a violation (`python -m engine.pr_check --repo <path> --base main --head HEAD`). |
-| `roles.py` | Precision gate (#3): classifies each file as logic, entity, dto, constants, generated, test, config or entrypoint from path, name and a bounded header read, and declares which finding categories may be raised on which roles. |
-| `graph.py` | `networkx.DiGraph` at file & module levels; resolves Java FQNs, wildcards and same-package type references (no import needed), TS relative/aliased imports, tsconfig `paths` (nearest tsconfig wins) and workspace package names (`@scope/pkg[/sub]`); records per-language import-resolution coverage; computes Fan-In/Out and Tarjan SCC cycles. It checks no rules (#39): its edges are plain imports until `engine/intended` compares them; `has_layered_convention` (#36) lives here as a fact about the layout. |
-| `intended/` | Intended architecture (#39), three steps: actual graph (`graph.py`) → intended graph → comparison. `model.py`: `Selector` (layer, package fragment, package prefix, path glob), `IntendedRule` (`forbidden` / `allowed_only`, declared or convention, provenance, the provider's `origin` object), `IntendedContext` (ArchUnit files, `extra` for future rule files), `IntendedArchitecture` (intended `module_graph` with `constraint`, `rules` and `metrics` on edges, selector-label nodes; file edges are checked through selectors, never materialised; `resolved_module_graph`, the same intent on the actual modules, and `selector_modules`). `mapping.py` (#39): `map_rules_to_modules` resolves each active rule's selectors to the actual modules whose files they match, so the intended and the actual module graph share their nodes: `forbidden`, `restricted` (module-API target) or `allowed` (documented) edges between modules, the strongest kind naming the pair, rules that bind inside one module as the node's `internal_rules`. `adapters.py` turns `LayerRule`, `ArchUnitRule` and `ModuleApiRule` into `IntendedRule`. `sources.py`: the `IntendedSource` protocol and `DEFAULT_SOURCES` in order `JavaArchUnitSource`, `LayerConventionSource` (only when `has_layered_convention`), `TypeScriptSource` (no rules yet, #40), `DocumentationSource` (`docs.py`: arrows in Mermaid `graph`/`flowchart` and PlantUML blocks become `allowed` rules, fixed English and German sentences such as "X must not depend on Y" / "X darf nicht auf Y zugreifen" become `forbidden` rules and "X may only use Y" / "X darf nur Y nutzen" `allowed` rules; names resolve to an actual module, a layer that exists, a unique class, a path or a Java package, or the statement is dropped; these rules are declared but not `enforced`, so they shape the intended graph and its module mapping only and never flag an edge, change `has_declared_rules` or enter the determinism hash). `metrics.py`: the `IntendedMetric` protocol, run last in `build_intended_graph`, may read the actual graph, writes to the selector graph or, for keys only there, the graph on actual modules; `DEFAULT_METRICS` is empty. `compare.py`: `compare_architectures` judges declared and convention rules separately (first deciding rule in order wins; declared outranks convention for `edge_type`/`rule_violated`, #26), writes the verdicts back onto `GraphAnalysis` for every existing consumer, and returns `ArchitectureComparison` (violations with provenance, unconstrained modules). Comparing the intended and the actual module graph is left to the database consumers: `intended_module_edges` shares its module nodes with `dependency_edges`. `storage.py` turns them into DuckDB rows. `analyze_architecture()` runs all three for the helper entry points; `run.py` calls the three steps itself and stores the rules and the intended module graph. A new provider or metric is passed via `sources=` / `metrics=` or added to the default tuple; `graph.py` and the comparison stay unchanged. |
-| `git_forensics.py` | Single-pass `git log --numstat -M --relative` parser for per-file churn and hidden co-change coupling (zero direct import edge). Renamed files keep their pre-rename history, non-ASCII paths are read verbatim (`core.quotePath=false`), a `--repo` subdirectory works, and a timeout or git failure is reported on stderr instead of silently zeroing history (#26). |
-| `benchmark.py` | Seeded-defect recall benchmark (#10): in a throwaway worktree injects deterministic defects (a cycle-closing import between modules not yet in one cycle group, a domain→service import, a 25-branch method in a widely imported logic file), runs the pipeline and reports each seed's rank plus recall@10 / recall@50 (`python -m engine.benchmark --repo <path>`). |
-| `cost.py` | Cost contrast (#13): estimates the analysed source as LLM input (~4 characters per token over the exact file bytes) and prices one whole-repo read at the judge's input price, with the number of 200k-token context windows it would need. |
-| `db.py` | Single embedded DuckDB (`analysis.duckdb`) owning the 4 core tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`; `files_and_methods` also stores each row's `layer` and McCabe `complexity`, per method or summed per file; `dependency_edges` the violated rule's message and the broken declared and convention rule names) and the intended-architecture tables (#39: `intended_rules` with the actual modules each rule's selectors match, `intended_module_edges`); columns added later are created when an older database is opened; columnar bulk inserts (one `unnest` statement per table), a transactional vector upsert keyed by `(snapshot, entity_type, entity_id)`, `vector_stats`, and native SQL `list_cosine_similarity` nearest-neighbor search (`query_nearest_neighbors`) that drops NaN similarities from zero-norm vectors. |
-| `embeddings.py` | Phase 3 Gatekeeper (`loc > 300 AND fan_in > 5 AND lcom > 0.7`) for misplaced-method detection and commit-message clustering for divergent change. Supports local `sentence-transformers` (`google/embeddinggemma-2` in 270M text-only selective loading with safe `bfloat16`/`float32` precision and Matryoshka truncation), Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, and a deterministic local TF-IDF fallback. Misplaced-method search embeds at most 250 candidate classes (the suspicious classes, their import neighbours, then their modules), reads each file once, finds the nearest class in memory, warns on stderr when a backend falls back, routes an explicit `backend` before URL heuristics, and truncates TF-IDF vectors like neural ones; the default dimension is 256 in both `engine.run` and `embeddings_cli` (#23). |
-| `embeddings_cli.py` | CLI for inspecting (`stats`), querying (`search` via DuckDB SQL `list_cosine_similarity`), and live-testing (`test-live`) the DuckDB embeddings database; `stats` on a missing database exits non-zero without creating it. |
-| `embedding_lab.py` | Standalone Embedding Lab: indexes any Git repository (Python/TS/JS/Java/docs, `.gitignore`-aware), embeds up to 350 files into DuckDB `lab_vectors`, computes similarity, 2-D projection, domain clusters, hidden dependency bridges, and doc gaps, and writes one self-contained HTML explorer; `--serve` adds live neural `/api/search`. |
-| `enrich_bundles.py` | Post-export neural enrichment of shipped web bundles: rebuilds `file_inspections` for every shipped file with neural similar files and doc matches, and computes `semantic_insights` (cross-module semantic twins, undocumented high-blast hotspots, concept queries) in `report.json`. |
-| `scoring.py` | Computes `Score = Severity × Reach × Churn`, 0–100 `HealthScores`, Top-K selection (`select_top_findings`: at most 3 findings per category, remaining slots by raw score, scores normalised to 0–100 as `100·ln(1+raw)/ln(1+max_raw)`) (#17), and reproducible SHA-256 `determinism_hash` (covering files, edges, findings, churn, co-change pairs, health scores and declared rules; a doubly-violating edge counts once in health) (#26). Hotspots are complexity × churn (#16): per-method McCabe cyclomatic complexity from the AST, gated at a method CC ≥ 10 or file CC ≥ 60, weighted by reach and churn, with the most complex methods as evidence; long-but-flat files are not hotspots. Module cycles are reported as a greedy weighted feedback-arc cut (the thinnest module edges whose removal makes the group acyclic, entry-point imports ignored) (#4); `apply_precision_gate` drops findings on file roles their category does not fit and accessor/constructor "misplaced methods" (#3). |
-| `judge.py` | OpenAI-compatible LLM Judge (`temperature=0`, `json_object`, bounded by `JUDGE_TIMEOUT_SECONDS` / `JUDGE_MAX_TOKENS`) receiving ONLY the Top 10 deterministic findings + exact `start_line–end_line` code slices; parses answers tolerantly (non-string or missing fields fall back per field), reports provider failures on stderr, caches answers by model + determinism hash + prompt under `.cache/checkgpt/judge` (or `CHECKGPT_CACHE_DIR`) so a rerun costs €0 and repeats the same text, tracks token € cost, and falls back deterministically when offline. |
+| `db.py` | Single embedded DuckDB (`analysis.duckdb`) owning the 4 core tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`; `files_and_methods` also stores each row's `layer` and McCabe `complexity`, per method or summed per file; `dependency_edges` the violated rule's message and the broken declared and convention rule names) and the intended-architecture tables (#39: `intended_rules` with the actual modules each rule reaches and its whitelist `exceptions`, `intended_module_edges`); columns added later are created when an older database is opened; columnar bulk inserts (one `unnest` statement per table), a transactional vector upsert keyed by `(snapshot, entity_type, entity_id)`, `vector_stats`, and native SQL `list_cosine_similarity` nearest-neighbor search (`query_nearest_neighbors`) that drops NaN similarities from zero-norm vectors. |
 | `envfile.py` | Reads the gitignored `.env` as plain data for the judge (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`; `--model` overrides the model); the process environment wins and `<...>` placeholders count as unset. |
+| `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (the full native analysis; the web app reads the `ui_export.py` projection). |
+
+### `engine/analysis/`
+
+The actual architecture, stages 1–4.
+
+| Module | Responsibility |
+|---|---|
+| `filters.py` | Deterministic sorted walker excluding generated code, `node_modules`, `i18n`, `liquibase`, tests; collects Java ArchUnit test files whose name contains `Architecture`, `ArchUnit`, or `ArchTest`, collects lint, dependency and build files by kind (`config_out`: `package.json`, Biome, ESLint, dependency-cruiser, Nx `project.json`, `.importlinter`, `setup.cfg`, `pyproject.toml`, `tach.toml`) and each plugin's build markers in the same walk; languages, exclusions, modules and layers come from the language plugins; plus Markdown documentation files (`discover_doc_files`) for File Inspector doc matching (#32). When a repository declares several build units, they become the intended modules (#5, #15): every `src/main/java` root is a Maven/Gradle module and every non-root `package.json` directory a TypeScript workspace package; single-unit repos keep package/folder modules. |
+| `git_forensics.py` | Single-pass `git log --numstat -M --relative` parser for per-file churn and hidden co-change coupling (zero direct import edge). Renamed files keep their pre-rename history, non-ASCII paths are read verbatim (`core.quotePath=false`), a `--repo` subdirectory works, and a timeout or git failure is reported on stderr instead of silently zeroing history (#26). |
+| `graph.py` | `networkx.DiGraph` at file & module levels; imports are resolved by the language plugin of each file (Java FQNs, wildcards and same-package type references; TS/JS relative/aliased imports, tsconfig `paths` and workspace package names; the generic strategies below); records per-language import-resolution coverage; computes Fan-In/Out and Tarjan SCC cycles. It checks no rules (#39): its edges are plain imports until `engine/intended` compares them; the TS/JS resolution helpers (tsconfig, workspaces) live in `languages/typescript.py`; `has_layered_convention` (#36) lives here as a fact about the layout. |
+| `parser.py` | Stage 2: dispatches each file to its language plugin (`parse_source_file`, unknown languages raise). What is extracted per language (packages, imports with line numbers, classes, methods, exact line ranges, LOC, deterministic LCOM with accessors and constructors excluded, Java record components as fields, static members excluded from instance state, TS constructor parameter properties, `#private` fields, arrow-function members) lives in `languages/java.py`, `languages/typescript.py` and `languages/generic.py`. |
+| `roles.py` | Precision gate (#3): classifies each file as logic, entity, dto, constants, generated, test, config or entrypoint from path, name and a bounded header read, and declares which finding categories may be raised on which roles. |
+
+### `engine/evaluation/`
+
+Judging what the analysis found.
+
+| Module | Responsibility |
+|---|---|
+| `cost.py` | Cost contrast (#13): estimates the analysed source as LLM input (~4 characters per token over the exact file bytes) and prices one whole-repo read at the judge's input price, with the number of 200k-token context windows it would need. |
+| `embeddings.py` | Phase 3 Gatekeeper (`loc > 300 AND fan_in > 5 AND lcom > 0.7`) for misplaced-method detection and commit-message clustering for divergent change. Supports local `sentence-transformers` (`google/embeddinggemma-2` in 270M text-only selective loading with safe `bfloat16`/`float32` precision and Matryoshka truncation), Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, and a deterministic local TF-IDF fallback. Misplaced-method search embeds at most 250 candidate classes (the suspicious classes, their import neighbours, then their modules), reads each file once, finds the nearest class in memory, warns on stderr when a backend falls back, routes an explicit `backend` before URL heuristics, and truncates TF-IDF vectors like neural ones; the default dimension is 256 in both `engine.run` and `embeddings_cli` (#23). |
+| `judge.py` | OpenAI-compatible LLM Judge (`temperature=0`, `json_object`, bounded by `JUDGE_TIMEOUT_SECONDS` / `JUDGE_MAX_TOKENS`) receiving ONLY the Top 10 deterministic findings + exact `start_line–end_line` code slices; parses answers tolerantly (non-string or missing fields fall back per field), reports provider failures on stderr, caches answers by model + determinism hash + prompt under `.cache/checkgpt/judge` (or `CHECKGPT_CACHE_DIR`) so a rerun costs €0 and repeats the same text, tracks token € cost, and falls back deterministically when offline. |
+| `scoring.py` | Computes `Score = Severity × Reach × Churn`, 0–100 `HealthScores`, Top-K selection (`select_top_findings`: at most 3 findings per category, remaining slots by raw score, scores normalised to 0–100 as `100·ln(1+raw)/ln(1+max_raw)`) (#17), and reproducible SHA-256 `determinism_hash` (covering files, edges, findings, churn, co-change pairs, health scores and declared rules; a doubly-violating edge counts once in health) (#26). Hotspots are complexity × churn (#16): per-method McCabe cyclomatic complexity from the AST, gated at a method CC ≥ 10 or file CC ≥ 60, weighted by reach and churn, with the most complex methods as evidence; long-but-flat files are not hotspots. Module cycles are reported as a greedy weighted feedback-arc cut (the thinnest module edges whose removal makes the group acyclic, entry-point imports ignored) (#4); `apply_precision_gate` drops findings on file roles their category does not fit and accessor/constructor "misplaced methods" (#3). |
+
+### `engine/history/`
+
+Architecture over time.
+
+| Module | Responsibility |
+|---|---|
+| `ai_evidence.py` | Git-declared AI assistance since a date (default 2025-03-01, `--ai-since`) (#8): commits whose `Co-authored-by:` trailers name an AI tool (Claude, Copilot, Cursor, Codex, Devin, Gemini, …) or whose author is an AI agent account; per tool, per month, per file, and average change size. Dependency/CI bots do not count. |
 | `diff.py` | Runs the deterministic pipeline on a historical commit via a temporary detached `git worktree`, compares whole module SCCs (a reshuffled cycle counts as new and resolved), honours a baseline date with or without a time, ranks hotspot shifts by absolute line impact, and classifies drift into `Healthy Evolution`, `AI-Induced Decay`, or `Mixed`. |
+
+### `engine/export/`
+
+Static artifacts for the web app.
+
+| Module | Responsibility |
+|---|---|
+| `enrich_bundles.py` | Post-export neural enrichment of shipped web bundles: rebuilds `file_inspections` for every shipped file with neural similar files and doc matches, and computes `semantic_insights` (cross-module semantic twins, undocumented high-blast hotspots, concept queries) in `report.json`. |
 | `exporter.py` | Writes `report.json` and `code_snippets.json` (only files referenced in `findings[].evidence_refs`). |
-| `run.py` | Orchestrator and CLI entry point (`python -m engine.run`). |
+| `ui_export.py` | Projects a native report into the web bundle (`web/src/types.ts`): caps the module plate at 28 (folding the rest per layer), keeps key files per module plus every cited file, normalises impact and hotspot scores to 0–100, precomputes each shipped file's blast radius (transitive dependents and their modules) on the full file graph, exports DuckDB-backed `file_inspections` for shipped files (#32), and writes `repositories.json` (rows validated by `RepoManifestEntry`). |
+
+### `engine/tools/`
+
+Stand-alone CLIs around the pipeline.
+
+| Module | Responsibility |
+|---|---|
+| `benchmark.py` | Seeded-defect recall benchmark (#10): in a throwaway worktree injects deterministic defects (a cycle-closing import between modules not yet in one cycle group, a domain→service import, a 25-branch method in a widely imported logic file), runs the pipeline and reports each seed's rank plus recall@10 / recall@50 (`python -m engine.tools.benchmark --repo <path>`). |
+| `embedding_lab.py` | Standalone Embedding Lab: indexes any Git repository (Python/TS/JS/Java/docs, `.gitignore`-aware), embeds up to 350 files into DuckDB `lab_vectors`, computes similarity, 2-D projection, domain clusters, hidden dependency bridges, and doc gaps, and writes one self-contained HTML explorer; `--serve` adds live neural `/api/search`. |
+| `embeddings_cli.py` | CLI for inspecting (`stats`), querying (`search` via DuckDB SQL `list_cosine_similarity`), and live-testing (`test-live`) the DuckDB embeddings database; `stats` on a missing database exits non-zero without creating it. |
+| `pr_check.py` | PR mode (#12): builds the dependency graph for a base and a head ref in temporary detached worktrees (no history, no LLM) and reports new/removed cross-module dependencies, module cycles and boundary violations with head-side `file:line` evidence; exits 1 when a change adds a cycle or a violation (`python -m engine.tools.pr_check --repo <path> --base main --head HEAD`). |
+| `rule_rediscovery.py` | Rule rediscovery (#11): infers each module's de facto public surface from where other modules' imports land (subpackages with ≥ 5% of incoming imports), compares it with declared module-API rules (agreement, share of imports inside the declared surface), and lists undeclared modules whose internals (service, repository, web, …) are imported from outside as candidate rules (`python -m engine.tools.rule_rediscovery --repo <path>`). |
+| `stability.py` | Ranking-stability probe (#17): reruns the deterministic pipeline with several `--max-commits` values and reports the Jaccard similarity of the top-K finding sets (`python -m engine.tools.stability --repo <path>`). |
+| `validate_history.py` | Predictive validation (#9): runs the detector on a snapshot before `--before` (default 2025-03-01) and checks each ranked finding against HEAD (cut edges / import edges gone, file gone, or cyclomatic complexity down ≥ 20%), with the resolving commit (`git log -S` for imports, largest deletion for files); compares the top 10 with ranks 11–50 as a control. |
+
+### `engine/languages/` and `engine/intended/`
+
+| Package | Responsibility |
+|---|---|
+| `languages/` | Language plugins: everything the pipeline knows about a language in one place, behind `LanguageSupport` (`base.py`: extensions, test/generated exclusions, `module_of`, `layer_of`, `assign_modules` from build markers, `parse`, `resolver`). `java.py` and `typescript.py` (TypeScript, TSX and JavaScript) carry the original Java/TS behaviour unchanged, including their parsers and the TS import resolution (relative paths, tsconfig `paths`, workspace packages); `conventions.py` holds the Java/TS path conventions for module and layer (same determinism hash with JS off). `generic.py`: one tree-sitter plugin driven by a `LanguageSpec` per language (grammar, class/function/field/import/decision node types, namespace, method owner for Go receivers and Rust `impl`, self-field access) for Python, Go, Kotlin, Scala, C#, PHP, Rust, Ruby, Swift, C and C++; modules come from build markers when a language has at least three units (`pyproject.toml`, `go.mod`, `Cargo.toml`, `*.csproj`, ...), else from the first folder (Python: two) below the shared root, skipping wrapper folders; layers from one path vocabulary. `resolvers.py`: per-strategy import resolution (Python dotted and relative modules from every plausible source root, Go module paths, Kotlin/Scala FQNs, C# namespaces, PHP namespaces and `require`, Rust `crate`/`super`/`self`/`mod` and workspace crates, Ruby `require(_relative)`, SwiftPM targets, C/C++ quoted includes). `language_for` / `plugin_for` / `supported_languages` are the registry; filters, parser and graph ask it. |
+| `intended/` | Intended architecture (#39), three steps: actual graph (`graph.py`) → intended graph → comparison. `model.py`: `Selector` (layer, package fragment, package prefix, path glob, path regex, module; `any_of` / `not_any` for unions and exceptions), `IntendedRule` (`forbidden` / `allowed_only` / `allowed` / `only_depends_on` / `only_accessed_by` with `exceptions`, `cross_module_only` for rules written by package name, declared or convention, provenance, the provider's `origin` object), `IntendedContext` (ArchUnit files, doc files, `config_files` by kind from the same walk, `extra` for future rule files; `discover_with_context()` builds it for every entry point, so HEAD and the baseline see the same rule sources), `IntendedArchitecture` (intended `module_graph` with `constraint`, `rules` and `metrics` on edges, selector-label nodes; file edges are checked through selectors, never materialised; `resolved_module_graph`, the same intent on the actual modules, and `selector_modules`). `mapping.py` (#39): `map_rules_to_modules` resolves each active rule's selectors to the actual modules whose files they match, so the intended and the actual module graph share their nodes: `forbidden`, `restricted` (module-API target) or `allowed` (documented) edges between modules, the strongest kind naming the pair, rules that bind inside one module as the node's `internal_rules`. `archunit_rules.py` reads the original ArchUnit forms (`noClasses()` statements into `ArchUnitRule`, Artemis-style module API tests into `ModuleApiRule` via `extract_module_api_rules`: an abstract base using `getModule<Api|Domain|Dto>Subpackage()` plus per-module subclasses naming `getModulePackage()` and `getIgnoredClasses()`). `adapters.py` turns `LayerRule`, `ArchUnitRule` and `ModuleApiRule` into `IntendedRule`. `sources.py`: the `IntendedSource` protocol and `DEFAULT_SOURCES` in order `JavaArchUnitSource` (also `archunit.py`: `noClasses()` with package lists or `accessClassesThat`, `classes().should().onlyDependOnClassesThat()` / `onlyBeAccessed().byAnyPackage()` / `onlyHaveDependentClassesThat()`, `layeredArchitecture()` with `whereLayer` constraints, constants and `+` resolved, unknown conditions skipped), `LayerConventionSource` (only when `has_layered_convention`), the TypeScript sources of `lint.py` (#40; generic over repositories, literal config values only via `jsliteral.py`, switched-off rules and `importNames` restrictions skipped): `BiomeSource` (`noRestrictedImports` in `overrides[].includes`), `EslintSource` (`no-restricted-imports`, `@typescript-eslint/no-restricted-imports`, `import/no-restricted-paths` zones; `.eslintrc*`, `eslint.config.*`, `package.json#eslintConfig`; scoped by `files`), `DependencyCruiserSource` (`forbidden` path rules, `allowed` as documented edges), `NxSource` (`depConstraints` over `project.json` / `package.json#nx` tags), then `ImportLinterSource` and `TachSource` (`ecosystems.py`: import-linter `forbidden` / `layers` with `containers` / `independence` contracts from `.importlinter`, `setup.cfg` or `pyproject.toml`; Tach `depends_on` as `only_depends_on`), `WorkspaceDependencySource` (`workspace.py`: declared dependencies between workspace packages as documented `allowed` edges; then `GoInternalSource` documents Go's `internal/` visibility as a non-enforced `only_accessed_by` rule; `Workspace` turns file globs and import specifiers, i.e. package names, tsconfig aliases and relative paths, into selectors), `DocumentationSource` (`docs.py`: arrows in Mermaid `graph`/`flowchart` and PlantUML blocks become `allowed` rules, fixed English and German sentences such as "X must not depend on Y" / "X darf nicht auf Y zugreifen" become `forbidden` rules and "X may only use Y" / "X darf nur Y nutzen" `allowed` rules; names resolve to an actual module, a layer that exists, a unique class, a path or a Java package, or the statement is dropped; these rules are declared but not `enforced`, so they shape the intended graph and its module mapping only and never flag an edge, change `has_declared_rules` or enter the determinism hash). `metrics.py`: the `IntendedMetric` protocol, run last in `build_intended_graph`, may read the actual graph, writes to the selector graph or, for keys only there, the graph on actual modules; `DEFAULT_METRICS` is empty. `compare.py`: `compare_architectures` judges declared and convention rules separately (first deciding rule in order wins; declared outranks convention for `edge_type`/`rule_violated`, #26), writes the verdicts back onto `GraphAnalysis` for every existing consumer, and returns `ArchitectureComparison` (violations with provenance, unconstrained modules). Comparing the intended and the actual module graph is left to the database consumers: `intended_module_edges` shares its module nodes with `dependency_edges`. `storage.py` turns them into DuckDB rows. `analyze_architecture()` runs all three for the helper entry points; `run.py` calls the three steps itself and stores the rules and the intended module graph. A new provider or metric is passed via `sources=` / `metrics=` or added to the default tuple; `graph.py` and the comparison stay unchanged. |
 
 ## Invariants
 
 - Stages 1–5 and local fallback embeddings must be 100% deterministic: repeated
   runs on the same commit produce identical `determinism_hash`.
-- Never pass whole files or whole repositories to an LLM; `judge.py` slices only
+- Never pass whole files or whole repositories to an LLM; `evaluation/judge.py` slices only
   `evidence_refs` line windows.
-- `diff.py` always cleans up its temporary `git worktree` and never mutates the
+- `history/diff.py` always cleans up its temporary `git worktree` and never mutates the
   target repository's working tree.
-- Any schema change in `models.py` that the UI needs must be carried through `ui_export.py` into `web/src/types.ts`
+- Any schema change in `core/models.py` that the UI needs must be carried through `export/ui_export.py` into `web/src/types.ts`
   in the same commit.

@@ -5,14 +5,14 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
-import engine.diff as diff
-from engine.diff import (
+import engine.history.diff as diff
+from engine.history.diff import (
     count_cycle_changes,
     module_sccs,
     rank_hotspot_shifts,
     resolve_commit_before_date,
 )
-from engine.models import HotspotShift
+from engine.core.models import HotspotShift
 
 
 def test_six_module_scc_is_one_new_cycle() -> None:

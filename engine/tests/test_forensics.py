@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from engine.git_forensics import analyze_git_history, parse_numstat_path
+from engine.analysis.git_forensics import analyze_git_history, parse_numstat_path
 from engine.run import main as cli_main
 
 ENV_GIT = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"]
@@ -56,9 +56,9 @@ def test_top_k_zero_is_rejected(tmp_path: Path) -> None:
 def test_hash_changes_with_cochange_and_health() -> None:
     from types import SimpleNamespace
 
-    from engine.git_forensics import CoChangePair, GitForensics
-    from engine.models import HealthScores
-    from engine.scoring import compute_determinism_hash
+    from engine.analysis.git_forensics import CoChangePair, GitForensics
+    from engine.core.models import HealthScores
+    from engine.evaluation.scoring import compute_determinism_hash
 
     graph = SimpleNamespace(file_fan_in={}, edges=[])
     git_a = GitForensics(commit_sha="x", file_churn={"a": 1})

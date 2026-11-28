@@ -12,7 +12,7 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engin
 
 # 2. Analyze any Java/TypeScript Git repository offline (optional --baseline-date for Pre/Post-March 2025 diff):
 .venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --baseline-date 2025-02-28 --no-llm
-.venv/bin/python -m engine.ui_export --report /tmp/out/artemis/report.json --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
+.venv/bin/python -m engine.export.ui_export --report /tmp/out/artemis/report.json --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
 
 # 3. Launch the checkGPT web UI (web/: React 19 + Vite; ships with 3 flagship repos ready to explore):
 cd web && npm ci && npm run dev      # http://localhost:4100

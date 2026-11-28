@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.db import AnalysisDB
-from engine.filters import discover_doc_files, discover_source_files
+from engine.core.db import AnalysisDB
+from engine.analysis.filters import discover_doc_files, discover_source_files
 from engine.intended import (
     DocumentationSource,
     IntendedContext,
@@ -15,7 +15,7 @@ from engine.intended import (
 from engine.intended.docs import DocStatement, Vocabulary, parse_doc_statements, resolve_name, rules_from_docs
 from engine.intended.model import FileFacts
 from engine.intended.storage import intended_module_edge_rows, intended_rule_rows
-from engine.parser import parse_source_file
+from engine.analysis.parser import parse_source_file
 from engine.tests.test_architecture_characterization import _snapshot, _write
 from engine.tests.test_intended_mapping import MODULES
 

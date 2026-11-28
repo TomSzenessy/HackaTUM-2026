@@ -5,11 +5,11 @@ from __future__ import annotations
 from pathlib import Path
 from types import SimpleNamespace
 
-from engine.filters import SourceFile
-from engine.parser import parse_source_file
-from engine.roles import classify_role
-from engine.scoring import DeterministicFinding, apply_precision_gate, module_cycle_cuts
-from engine.models import EvidenceRef, ScoreBreakdown
+from engine.core.code import SourceFile
+from engine.analysis.parser import parse_source_file
+from engine.analysis.roles import classify_role
+from engine.evaluation.scoring import DeterministicFinding, apply_precision_gate, module_cycle_cuts
+from engine.core.models import EvidenceRef, ScoreBreakdown
 
 
 def _parse(tmp_path: Path, rel: str, text: str):
@@ -90,7 +90,7 @@ def test_cycle_cut_is_the_thin_back_edge_and_ignores_entry_point() -> None:
 
 
 def test_build_units_become_modules_when_repo_declares_several(tmp_path: Path) -> None:
-    from engine.filters import discover_source_files
+    from engine.analysis.filters import discover_source_files
 
     for unit in ("core", "services", "model/jpa"):
         d = tmp_path / unit / "src/main/java/org/acme/x"
@@ -108,7 +108,7 @@ def test_build_units_become_modules_when_repo_declares_several(tmp_path: Path) -
 
 
 def test_single_build_unit_keeps_package_modules(tmp_path: Path) -> None:
-    from engine.filters import discover_source_files
+    from engine.analysis.filters import discover_source_files
 
     d = tmp_path / "src/main/java/de/tum/cit/aet/artemis/exam/service"
     d.mkdir(parents=True)
@@ -121,7 +121,7 @@ def test_module_api_rule_is_read_from_archunit_hierarchy(tmp_path: Path) -> None
     from engine.intended.adapters import from_module_api_rule
     from engine.intended.compare import first_violation
     from engine.intended.model import FileFacts
-    from engine.parser import extract_module_api_rules
+    from engine.intended.archunit_rules import extract_module_api_rules
 
     def check_module_api_violation(src_pkg: str, tgt_pkg: str, tgt_class: str, rules) -> str | None:
         src, tgt = FileFacts("S.java", "unknown", src_pkg, "S"), FileFacts("T.java", "unknown", tgt_pkg, tgt_class)
@@ -156,7 +156,7 @@ def test_module_api_rule_is_read_from_archunit_hierarchy(tmp_path: Path) -> None
 
 
 def test_select_top_findings_caps_categories_and_normalises() -> None:
-    from engine.scoring import select_top_findings
+    from engine.evaluation.scoring import select_top_findings
 
     findings = [_finding("hotspot", f"H{i}.java", f"h{i}") for i in range(6)] + [
         _finding("cycle", "C.java", "c0"), _finding("layer_violation", "L.java", "l0")
@@ -173,8 +173,8 @@ def test_select_top_findings_caps_categories_and_normalises() -> None:
 
 
 def test_ts_workspace_and_tsconfig_paths_resolve(tmp_path: Path) -> None:
-    from engine.filters import discover_source_files
-    from engine.graph import build_dependency_graph
+    from engine.analysis.filters import discover_source_files
+    from engine.analysis.graph import build_dependency_graph
 
     files = {
         "packages/lib/package.json": '{"name": "@acme/lib"}',
@@ -190,7 +190,7 @@ def test_ts_workspace_and_tsconfig_paths_resolve(tmp_path: Path) -> None:
     for rel, text in files.items():
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / rel).write_text(text, encoding="utf-8")
-    from engine.parser import parse_source_file
+    from engine.analysis.parser import parse_source_file
 
     parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path)]
     graph = build_dependency_graph(parsed)
@@ -202,8 +202,8 @@ def test_ts_workspace_and_tsconfig_paths_resolve(tmp_path: Path) -> None:
 
 
 def test_java_same_package_reference_creates_edge(tmp_path: Path) -> None:
-    from engine.graph import build_dependency_graph
-    from engine.parser import parse_source_file
+    from engine.analysis.graph import build_dependency_graph
+    from engine.analysis.parser import parse_source_file
 
     a = _parse(tmp_path, "src/main/java/org/acme/x/A.java", "package org.acme.x;\nclass A {\n  B helper;\n}\n")
     b = _parse(tmp_path, "src/main/java/org/acme/x/B.java", "package org.acme.x;\nclass B {}\n")
@@ -224,7 +224,7 @@ def test_lowercase_ts_constants_module_is_constants(tmp_path: Path) -> None:
 def test_flat_long_class_is_not_a_hotspot_but_branchy_one_is(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
-    from engine.scoring import rank_top_findings
+    from engine.evaluation.scoring import rank_top_findings
 
     flat = _parse(tmp_path, "src/main/java/a/Flat.java", "package a;\nclass Flat {\n" + "\n".join(
         f"  void m{i}() {{ int x{i} = {i}; x{i}++; x{i}++; x{i}++; }}" for i in range(80)) + "\n}\n")
@@ -243,9 +243,9 @@ def test_flat_long_class_is_not_a_hotspot_but_branchy_one_is(tmp_path: Path) -> 
 
 
 def test_rule_rediscovery_agreement_and_candidates(tmp_path: Path) -> None:
-    from engine.graph import build_dependency_graph
-    from engine.parser import ModuleApiRule
-    from engine.rule_rediscovery import rediscover
+    from engine.analysis.graph import build_dependency_graph
+    from engine.intended.archunit_rules import ModuleApiRule
+    from engine.tools.rule_rediscovery import rediscover
 
     files = {
         "exam/api/ExamApi.java": "package org.app.exam.api;\nclass ExamApi {}\n",
@@ -267,7 +267,7 @@ def test_rule_rediscovery_agreement_and_candidates(tmp_path: Path) -> None:
 
 
 def test_file_cycle_cuts_minimal_with_import_lines(tmp_path: Path) -> None:
-    from engine.scoring import file_cycle_cuts, rank_top_findings
+    from engine.evaluation.scoring import file_cycle_cuts, rank_top_findings
 
     edges = [
         SimpleNamespace(source_module="java:auth", target_module="java:auth", source_file="a/A.java", target_file="a/B.java", import_line=4),
@@ -309,8 +309,8 @@ def test_file_cycle_cuts_minimal_with_import_lines(tmp_path: Path) -> None:
 
 
 def test_generic_layer_rules_gated_by_convention_and_downweighted_with_declared_rules(tmp_path: Path) -> None:
-    from engine.graph import build_dependency_graph, has_layered_convention
-    from engine.scoring import rank_top_findings
+    from engine.analysis.graph import build_dependency_graph, has_layered_convention
+    from engine.evaluation.scoring import rank_top_findings
 
     # 60-file repo with domain + service + web, but NO repository layer (like Keycloak) -> convention False
     unlayered = []
@@ -323,7 +323,7 @@ def test_generic_layer_rules_gated_by_convention_and_downweighted_with_declared_
         unlayered.append(_parse(tmp_path, f"web/W{i}.java", f"package org.app.web;\nclass W{i} {{}}\n"))
     # Give each file its inferred layer
     from dataclasses import replace
-    from engine.filters import infer_layer
+    from engine.languages.conventions import infer_layer
     unlayered = [replace(pf, source=replace(pf.source, layer=infer_layer(pf.source.rel_path, "java"))) for pf in unlayered]
     assert not has_layered_convention(unlayered)
     g_unlayered = build_dependency_graph(unlayered)

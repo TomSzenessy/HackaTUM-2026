@@ -10,8 +10,8 @@ from conftest import run_git
 
 import duckdb
 
-from engine.ui_export import build_ui_bundle, write_ui_bundle
-from engine.models import ArchitectureReport
+from engine.export.ui_export import build_ui_bundle, write_ui_bundle
+from engine.core.models import ArchitectureReport
 from engine.run import main as cli_main
 
 
@@ -173,7 +173,7 @@ def test_end_to_end_cli_and_determinism(tmp_path: Path) -> None:
             assert ref.file in snippets1
 
     # 6. Embedded DuckDB has the 4 core tables populated, plus the intended-architecture tables (#39)
-    from engine.db import TABLES
+    from engine.core.db import TABLES
 
     conn = duckdb.connect(str(out1 / "analysis.duckdb"), read_only=True)
     tables = {row[0] for row in conn.execute("SHOW TABLES").fetchall()}

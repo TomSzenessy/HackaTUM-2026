@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from engine.filters import discover_source_files
-from engine.parser import parse_source_file
+from engine.analysis.filters import discover_source_files
+from engine.analysis.parser import parse_source_file
 
 J = "src/main/java/org/app"
 T = "src/test/java/org/app/arch"
