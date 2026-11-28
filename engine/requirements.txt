@@ -1,6 +1,6 @@
 # Mirror of pyproject.toml ([project].dependencies + the [dev] extra).
 # pyproject.toml is the single source of truth: edit it there, then copy here.
-duckdb>=1.1.0
+duckdb>=2.0.1
 networkx>=3.3
 openai>=1.50.0
 pydantic>=2.9.0
