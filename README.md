@@ -6,13 +6,12 @@ checkGPT — Deterministic codebase architecture visualizer and LLM judge for CH
 ## Quick start
 <!-- repoctl:quickstart -->
 ```bash
-# 1. Install the Python 3.11+ engine (engine/) and run its deterministic tests:
-uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engine/requirements.txt
+# 1. Install Python 3.11+ dependencies for Studio and the engine (studio/requirements.txt includes engine/'s) and run the tests:
+uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r studio/requirements.txt
 .venv/bin/pytest -v engine/tests/
 
-# 2. Analyze any Java/TypeScript Git repository offline (optional --baseline-date for Pre/Post-March 2025 diff):
+# 2. Optional: run the engine CLI alone on a Git repository (offline, optional --baseline-date for a before/after diff):
 .venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --baseline-date 2025-02-28 --no-llm
-.venv/bin/python -m engine.export.ui_export --report /tmp/out/artemis/report.json --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
 
 # 3. Launch checkGPT Studio (studio/, the primary UI): analyse a repository, then serve it.
 .venv/bin/python -m studio.pipeline --add /path/to/repo --set ai=false --set meaning=false
