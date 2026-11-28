@@ -10,7 +10,38 @@
    "Typescript"
   ],
   "snapshot_label": "d8fc",
-  "overall_score": 67.7,
+  "overall_score": 66.7,
+  "delta": 0.0,
+  "classification": "mixed",
+  "classification_label": "Mixed signals"
+ },
+ {
+  "slug": "calcom",
+  "name": "calcom/cal.com",
+  "short_name": "cal.com",
+  "description": "Open-source scheduling infrastructure: booking pages, availability and calendar integrations.",
+  "languages": [
+   "TSX",
+   "Typescript"
+  ],
+  "snapshot_label": "ae02",
+  "overall_score": 86.8,
+  "delta": 0.0,
+  "classification": "mixed",
+  "classification_label": "Mixed signals"
+ },
+ {
+  "slug": "keycloak",
+  "name": "keycloak/keycloak",
+  "short_name": "keycloak",
+  "description": "Open-source identity and access management: SSO, OIDC, SAML and user federation.",
+  "languages": [
+   "Java",
+   "TSX",
+   "Typescript"
+  ],
+  "snapshot_label": "94ec",
+  "overall_score": 85.3,
   "delta": 0.0,
   "classification": "mixed",
   "classification_label": "Mixed signals"
