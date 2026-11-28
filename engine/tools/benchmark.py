@@ -26,7 +26,7 @@ import networkx as nx
 
 from engine.analysis.filters import discover_source_files
 from engine.analysis.graph import build_dependency_graph
-from engine.analysis.parser import parse_source_file
+from engine.analysis.parser import parse_source_files
 from engine.core.code import ParsedFile
 from engine.analysis.roles import classify_roles
 from engine.run import run_pipeline
@@ -130,7 +130,7 @@ def run_benchmark(repo: Path, per_kind: int = 5, pool: int = 1000) -> dict:
         subprocess.run(["git", "-c", "core.hooksPath=/dev/null", "-C", str(repo), "worktree", "add", "--detach",
                         "--quiet", str(root), "HEAD"], check=True, capture_output=True, text=True, timeout=300)
         try:
-            parsed = [parse_source_file(sf) for sf in discover_source_files(root)]
+            parsed = parse_source_files(discover_source_files(root))
             fqn_by_path = {pf.source.rel_path: _fqn(pf) for pf in parsed if pf.package_name}
             seeds = plan_seeds(parsed, per_kind)
             apply_seeds(root, seeds, fqn_by_path)

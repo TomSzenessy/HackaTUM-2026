@@ -20,7 +20,7 @@ from pathlib import Path
 
 from engine.analysis.graph import GraphAnalysis
 from engine.intended import analyze_architecture, discover_with_context
-from engine.analysis.parser import parse_source_file
+from engine.analysis.parser import parse_source_files
 from engine.analysis.roles import classify_roles
 from engine.evaluation.scoring import module_cycle_cuts
 
@@ -69,7 +69,7 @@ class PrReport:
 
 def snapshot_of(repo: Path) -> Snapshot:
     sources, context = discover_with_context(repo)
-    parsed = [parse_source_file(sf) for sf in sources]
+    parsed = parse_source_files(sources)
     graph: GraphAnalysis = analyze_architecture(repo, parsed, context)[0]
     module_edges: dict[tuple[str, str], list[tuple[str, int]]] = {}
     violations: dict[tuple[str, str], tuple[int, str]] = {}

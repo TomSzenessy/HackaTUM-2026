@@ -233,13 +233,6 @@ def _ruby_imports(node: Node, src: bytes) -> list[str]:
     return [("rel:" if kind == "require_relative" else "req:") + string_content(literal, src)]
 
 
-def _c_imports(node: Node, src: bytes) -> list[str]:
-    path = node.child_by_field_name("path")
-    if path is None or path.type != "string_literal":
-        return []  # <system> headers
-    return [f"path:{string_content(path, src)}"]
-
-
 def _swift_imports(node: Node, src: bytes) -> list[str]:
     ident = _first(node, {"identifier"})
     return [text_of(ident, src)] if ident is not None else []
@@ -422,21 +415,6 @@ GENERIC_SPECS: tuple[LanguageSpec, ...] = (
         decision_types=_COMMON_DECISIONS, bool_types=frozenset({"conjunction_expression", "disjunction_expression"}),
         self_fields=_member_self_fields("navigation_expression", ("self",)),
         build_markers=("Package.swift",), excluded_suffixes=("Tests.swift", "Test.swift"),
-    ),
-    LanguageSpec(
-        name="c", grammar="c", extensions=(".c", ".h"), prefix="c", strategy="path",
-        class_types=("struct_specifier",), function_types=("function_definition",),
-        field_types={"field_declaration": ()}, import_types=("preproc_include",), imports=_c_imports,
-        decision_types=_COMMON_DECISIONS, build_markers=("CMakeLists.txt", "Makefile", "meson.build"),
-        excluded_suffixes=("_test.c",),
-    ),
-    LanguageSpec(
-        name="cpp", grammar="cpp", extensions=(".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"), prefix="cpp",
-        strategy="path",
-        class_types=("class_specifier", "struct_specifier"), function_types=("function_definition",),
-        field_types={"field_declaration": ()}, import_types=("preproc_include",), imports=_c_imports,
-        decision_types=_COMMON_DECISIONS, build_markers=("CMakeLists.txt", "meson.build"),
-        excluded_suffixes=("_test.cpp", "_test.cc", "_unittest.cc"),
     ),
 )
 

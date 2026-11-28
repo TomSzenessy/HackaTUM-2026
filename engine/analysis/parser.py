@@ -20,3 +20,15 @@ def parse_source_file(sf: SourceFile) -> ParsedFile:
     raw_bytes = sf.abs_path.read_bytes()
     text = raw_bytes.decode("utf-8", errors="replace")
     return plugin_for(sf.language).parse(sf, raw_bytes, text)
+
+
+def parse_source_files(files: list[SourceFile]) -> list[ParsedFile]:
+    """Parse every file, then let each plugin link what spans files (C++ out-of-line methods to their class)."""
+    from engine.languages import plugins
+
+    parsed = [parse_source_file(sf) for sf in files]
+    for plugin in plugins():
+        link = getattr(plugin, "link", None)
+        if link is not None:
+            parsed = link(parsed)
+    return parsed

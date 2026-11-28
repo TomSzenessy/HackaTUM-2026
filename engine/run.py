@@ -36,7 +36,7 @@ from engine.intended.storage import (
     intended_module_edge_rows,
     intended_rule_rows,
 )
-from engine.analysis.parser import parse_source_file
+from engine.analysis.parser import parse_source_files
 from engine.evaluation.scoring import (
     apply_precision_gate,
     build_architecture_graph,
@@ -79,7 +79,7 @@ def run_pipeline(
     doc_files = [(path.relative_to(repo_root).as_posix(), path) for path in context.doc_files]
 
     # Stage 2: Deterministic AST parsing (tree-sitter-language-pack)
-    parsed_files = [parse_source_file(sf) for sf in source_files]
+    parsed_files = parse_source_files(source_files)
 
     # Stage 3: actual dependency graph (Fan-In/Out, Tarjan SCC cycles), intended architecture
     # (ArchUnit, layering, Biome/ESLint/dependency-cruiser/Nx, workspace deps, docs) mapped onto the actual
