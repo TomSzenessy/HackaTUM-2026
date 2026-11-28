@@ -23,6 +23,7 @@ import argparse
 import json
 import subprocess
 import tempfile
+from functools import lru_cache
 from pathlib import Path
 
 from engine.diff import resolve_commit_before_date
@@ -54,6 +55,26 @@ def _head_state(repo: Path) -> tuple[set[tuple[str, str]], set[tuple[str, str]],
     module_edges = {(e.source_module, e.target_module) for e in graph.edges if e.source_module != e.target_module}
     cc = {pf.source.rel_path: sum(m.complexity for m in pf.methods) for pf in parsed}
     return file_edges, module_edges, cc
+
+
+@lru_cache(maxsize=8)
+def _rename_map(repo: Path, base: str) -> dict[str, str]:
+    """old path -> path at HEAD for every rename between base and HEAD (computed once per repo)."""
+    renames: dict[str, str] = {}
+    for line in _git(repo, "log", "--reverse", "-M", "--format=", "--name-status", "--diff-filter=R", f"{base}..HEAD").splitlines():
+        cols = line.split("\t")
+        if len(cols) == 3 and cols[0].startswith("R"):
+            renames[cols[1]] = cols[2]
+    return renames
+
+
+def _renamed_to(repo: Path, base: str, file: str) -> str | None:
+    """Follow a file through renames between base and HEAD (a rename is not a fix)."""
+    renames, current, seen = _rename_map(repo, base), file, set()
+    while current in renames and current not in seen:
+        seen.add(current)
+        current = renames[current]
+    return current if current != file else None
 
 
 def _import_commit(repo: Path, base: str, file: str, line_text: str) -> str | None:
@@ -105,7 +126,11 @@ def judge_finding(
         return result
     before, after = old_cc.get(file, 0), cc.get(file)
     if after is None:
-        result.update(resolved=True, how="file removed or renamed away")
+        renamed = _renamed_to(repo, base, file)
+        if renamed and renamed in cc:
+            file, after = renamed, cc[renamed]
+    if after is None:
+        result.update(resolved=True, how="file deleted")
     elif before and (before - after) / before >= CC_DROP:
         result.update(resolved=True, how=f"complexity {before} -> {after}")
     else:

@@ -41,3 +41,23 @@ def test_fixed_violation_counts_as_resolved(tmp_path: Path) -> None:
     assert violations and violations[0]["resolved"]
     assert violations[0]["commit"] == run_git(repo, "rev-parse", "HEAD")
     assert result["top_resolved_pct"] > 0
+
+
+def test_renamed_hotspot_is_not_counted_as_fixed(tmp_path: Path) -> None:
+    repo = tmp_path / "r"
+    repo.mkdir()
+    run_git(repo, "init", "-q")
+    base = "src/main/java/org/acme/app/core/service"
+    branches = "\n".join(f"    if (x == {i}) {{ y += {i}; }}" for i in range(20))
+    body = f"package org.acme.app.core.service;\nclass Big {{\n  int run(int x) {{\n    int y = 0;\n{branches}\n    return y;\n  }}\n}}\n"
+    _write(repo, f"{base}/Big.java", body)
+    _write(repo, f"{base}/User.java", "package org.acme.app.core.service;\nclass User { Big b; }\n")
+    _commit(repo, "big", "2025-01-10T10:00:00+00:00")
+    for i in range(3):
+        _write(repo, f"{base}/Big.java", body + f"// {i}\n")
+        _commit(repo, f"touch {i}", f"2025-01-1{i + 1}T10:00:00+00:00")
+    run_git(repo, "mv", f"{base}/Big.java", f"{base}/Bigger.java")
+    _commit(repo, "rename only", "2025-06-01T10:00:00+00:00")
+    result = validate(repo, "2025-03-01")
+    hotspots = [t for t in result["top"] if t["category"] == "hotspot"]
+    assert hotspots and not hotspots[0]["resolved"]
