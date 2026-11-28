@@ -8,18 +8,7 @@ from types import SimpleNamespace
 import networkx as nx
 
 from studio import findings, pipeline, resolve
-from test_studio import OFFLINE, report, repository
-
-
-def commit_rounds(repo, rounds, change):
-    """`rounds` commits, each written by `change(round)` (a dict of path -> text)."""
-    git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
-           "-c", "core.hooksPath=/dev/null"]
-    for number in range(rounds):
-        for rel, text in change(number).items():
-            (repo / rel).write_text(text)
-        subprocess.run([*git, "add", "-A"], check=True)
-        subprocess.run([*git, "commit", "-qm", f"round {number}"], check=True)
+from test_studio import OFFLINE, commit_rounds, report, repository
 
 
 def covered(data):
@@ -150,3 +139,93 @@ def test_module_level_code_and_attributes_of_other_objects_reach_nothing(workspa
     data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
     assert {"pkg/cli.py", "pkg/front.py"} <= covered(data)
     assert not {"pkg/heavy.py", "pkg/helpers.py"} & covered(data)  # only main() and obj.validate() lead there
+
+
+# Six false alarms from the checkGPT self-analysis (#93), each beside the case its check must keep.
+
+def test_one_file_modules_of_a_flat_package_are_judged_as_their_folder():
+    module_of = {"app/api.py": "py:app/api", "app/server.py": "py:app/server", "app/store/a.py": "py:app/store",
+                 "app/store/b.py": "py:app/store", "tools/run.py": "py:tools"}
+    border = pipeline.border_modules(module_of)
+    assert border["app/api.py"] == border["app/server.py"] == "py:app"      # flat package: one folder
+    assert border["app/store/a.py"] == "py:app/store" and border["tools/run.py"] == "py:tools"  # real modules stay
+
+
+def test_a_history_of_a_few_days_is_not_judged_for_change_patterns(workspace, tmp_path):
+    files = {f"pkg{k}/mod{j}.py": f"def f{k}_{j}(x):\n    return x + {j}\n" for k in range(3) for j in range(5)}
+    repo = repository(tmp_path, files)
+    commit_rounds(repo, 24, lambda n: {"pkg0/mod0.py": f"def f0_0(x):\n    return x + {n}\n",
+                                       "pkg1/mod1.py": f"def f1_1(x):\n    return x - {n}\n"}, days_apart=0)
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    for key in ("churn", "hidden"):
+        assert data["criteria"][key]["value"] is None and "30 days" in data["criteria"][key]["why"]
+    assert not [f for f in data["findings"] if f["c"] in ("churn", "hidden")]
+
+
+def test_files_of_two_languages_that_change_together_are_not_an_invisible_link(workspace, tmp_path):
+    repo = repository(tmp_path, {
+        "server/__init__.py": "", "server/report.py": "def rows():\n    return {'total': 1}\n",
+        "server/other.py": "def other():\n    return 2\n",
+        "web/page.js": "export function show(data) {\n  return data.total\n}\n",
+        "web/view.js": "export function view(data) {\n  return data.total\n}\n",
+    })
+    pairs = [("server/report.py", "web/page.js"), ("web/page.js", "server/other.py"), ("server/other.py", "server/report.py")]
+    commit_rounds(repo, 24, lambda n: {p: (repo / p).read_text().rstrip("\n") + f"\n// {n}\n" if p.endswith(".js")
+                                       else (repo / p).read_text().rstrip("\n") + f"\n# {n}\n" for p in pairs[n % 3]})
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    paths = data["files"]["path"]
+    hidden = [{paths[i] for i in f["pair"]} for f in data["findings"] if f["c"] == "hidden"]
+    assert all(len({p.rsplit(".", 1)[1] for p in pair}) == 1 for pair in hidden), hidden
+
+
+def test_code_gitattributes_marks_as_vendored_or_generated_is_not_analysed(workspace, tmp_path):
+    files = {f"app/mod{j}.py": f"def f{j}(x):\n    return x + {j}\n" for j in range(4)}
+    files.update({"kit/tool.py": "def tool(x):\n    return x\n", "app/client_gen.py": "def gen(x):\n    return x\n",
+                  ".gitattributes": "kit/** linguist-vendored\napp/client_gen.py linguist-generated=true\napp/mod0.py -linguist-vendored\n"})
+    repo = repository(tmp_path, files)
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    paths = set(data["files"]["path"])
+    assert "kit/tool.py" not in paths and "app/client_gen.py" not in paths and "app/mod0.py" in paths
+
+
+def test_a_browser_test_covers_the_scripts_its_page_loads(workspace, tmp_path):
+    repo = repository(tmp_path, {
+        "ui/index.html": '<!doctype html><script src="https://cdn.example/d3.js"></script><script src="js/core.js"></script>\n',
+        "ui/js/core.js": "function total(rows) {\n  if (rows.length) { return rows[0] }\n  return 0\n}\n",
+        "ui/js/unused.js": "function lonely(rows) {\n  if (rows) { return 1 }\n  return 0\n}\n",
+        "ui/tests/page.cjs": "const { chromium } = require('playwright');\n(async () => { const page = await (await chromium.launch()).newPage();\n"
+                             "  await page.goto('http://127.0.0.1:4177/') })();\n",
+        "other/js/elsewhere.js": "function far(rows) {\n  if (rows) { return 1 }\n  return 0\n}\n",
+        "other/index.html": '<script src="js/elsewhere.js"></script>\n',
+    })
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    assert covered(data) == {"ui/js/core.js"}   # not the page's unloaded file, not another folder's page
+
+
+def test_a_plain_block_comment_documents_and_a_named_inner_function_is_scored_once(tmp_path):
+    from engine.core.code import SourceFile
+    from studio import source
+    (tmp_path / "core.js").write_text("/* Shared helpers and charts. */\nconst CG = { views: {} };\n")
+    (tmp_path / "lint.js").write_text("/* eslint-disable no-undef */\nconst X = 1;\n")
+    (tmp_path / "view.js").write_text("function view(rows) {\n"
+                                      "  const fit = (x) => { if (x) { if (x > 1) { return 1 } } return 0 };\n"
+                                      "  return rows.map((r) => { if (r) { return fit(r) } return 0 });\n}\n")
+    parse = lambda name: source.parse(SourceFile(name, tmp_path / name, "javascript", "", ""))
+    assert parse("core.js").about == "Shared helpers and charts." and parse("lint.js").about == ""
+    scores = {f["name"]: f["cog"] for f in parse("view.js").fns}
+    assert scores["fit"] == 3 and scores["view"] == 2   # the callback still counts, the named helper only once
+
+
+def test_a_class_with_few_methods_has_no_outlier_by_spread():
+    import numpy as np
+    from studio import meaning
+    rng = np.random.default_rng(0)
+    rows = lambda cls, n: [{"file": "a.py", "cls": cls, "name": f"m{i}", "start": i, "end": i} for i in range(n)]
+    def vectors(n, odd):
+        base = np.ones(16)
+        out = [base + rng.normal(0, 0.05, 16) for _ in range(n - 1)] + [base * -1 if odd else base]
+        return [v / np.linalg.norm(v) for v in out]
+    par = {"outlierSigma": 2, "outlierDistance": 0.2}
+    small, _ = meaning._method_outliers(rows("Small", 6), np.stack(vectors(6, True)), par)
+    big, checked = meaning._method_outliers(rows("Big", 9), np.stack(vectors(9, True)), par)
+    assert small == [] and [o["name"] for o in big] == ["m8"] and checked == 9

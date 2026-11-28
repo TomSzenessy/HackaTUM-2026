@@ -53,6 +53,21 @@ def tracked_files(root):
                   if p.is_file() and not any(part.startswith(".") for part in p.relative_to(root).parts))
 
 
+def marked_aside(root, rels):
+    """Files `.gitattributes` marks as vendored or generated (GitHub's `linguist-vendored` and `linguist-generated`), with
+    the reason. A repository says this itself, so a bundled toolkit or checked-in client is not judged as its own code (#93)."""
+    result = subprocess.run(["git", "-C", str(root), "check-attr", "-z", "--stdin", "linguist-vendored", "linguist-generated"],
+                            input="\0".join(rels).encode(), capture_output=True)
+    if result.returncode or not rels:
+        return {}
+    fields = result.stdout.decode("utf-8", "replace").split("\0")
+    marked = {}
+    for rel, attr, value in zip(fields[0::3], fields[1::3], fields[2::3]):
+        if value in ("set", "true"):
+            marked.setdefault(rel, "vendored" if attr == "linguist-vendored" else "generated")
+    return marked
+
+
 def _readable(path, root):
     try:
         return not path.is_symlink() and path.is_file() and path.stat().st_size <= MAX_FILE_BYTES and root in path.resolve().parents
@@ -91,7 +106,9 @@ def discover(root, exclude=(), max_docs=3000):
     root = Path(root).resolve()
     sources, tests, docs = [], [], []
     manifests, skipped, other = defaultdict(set), Counter(), Counter()
-    for rel in tracked_files(root):
+    tracked = tracked_files(root)
+    aside = marked_aside(root, tracked)
+    for rel in tracked:
         parts = rel.split("/")
         folders, name = parts[:-1], parts[-1]
         if any(folder.lower().endswith(".docset") for folder in folders):
@@ -112,6 +129,10 @@ def discover(root, exclude=(), max_docs=3000):
             continue
         if any(fnmatch(rel, g) for g in exclude):
             skipped["excluded by you"] += 1
+            continue
+        if rel in aside:
+            if language_of(rel):
+                skipped[f"{aside[rel]} (.gitattributes)"] += 1
             continue
         lang = language_of(rel)
         if not lang:

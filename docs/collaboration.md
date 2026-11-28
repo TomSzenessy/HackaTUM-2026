@@ -158,6 +158,9 @@ release, a paid batch), nobody else uses it.
 two branches that each appended an entry merge without a conflict. Add any other
 append-only file the project keeps; never a file whose lines are edited in place.
 
+This project also marks its bundled `tools/` kit `linguist-vendored` there, so checkGPT's
+own analysis (and GitHub's language stats) leave it out of the product's scores (#93).
+
 ## Agent transcripts
 
 Transcripts, checkpoints, and session logs are private by default

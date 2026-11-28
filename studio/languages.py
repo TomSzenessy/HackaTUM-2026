@@ -59,6 +59,8 @@ _JS = dict(
     types=_set("class_declaration abstract_class_declaration interface_declaration enum_declaration type_alias_declaration"),
     branches=_set(_C_BRANCHES + " for_in_statement"),
     lambdas=_set("arrow_function function_expression function"),
+    # `/* … */` documents too (a file header above `const App = …`), but a tool directive is not prose (#93)
+    doc=r"/\*(?!\s*(eslint|global\b|jshint|istanbul|prettier|webpack|[#@]__PURE__|@ts-))",
     test=r"(\.(test|spec|e2e|e2e-spec|integration-test|cy)\.[cm]?[jt]sx?$)|((^|/)(__tests__|__mocks__)/)|((^|/)(test|tests|e2e|cypress|playwright)/)",
 )
 

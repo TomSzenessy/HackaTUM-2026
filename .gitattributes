@@ -8,3 +8,5 @@
 *.mov binary
 *.blend binary
 docs/ERROR_LOG.md merge=union
+# The repoctl kit is bundled tooling, not the product: code analysis (and GitHub language stats) leave it out.
+tools/** linguist-vendored

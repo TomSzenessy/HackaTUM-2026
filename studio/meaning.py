@@ -160,6 +160,10 @@ def _bridges_and_misplaced(units, paths, chosen, nn, ns, same, module_of, fg, bo
     return misplaced, capped
 
 
+# Fewer methods than this give no stable spread: two standard deviations of five distances flag ordinary siblings (#93).
+MIN_CLASS_METHODS = 8
+
+
 def _method_outliers(picked, MV, par):
     """Methods far from the centre of their own class (by more than `outlierSigma` SD and `outlierDistance`), with the class they are closest to."""
     groups = defaultdict(list)
@@ -171,6 +175,8 @@ def _method_outliers(picked, MV, par):
         centres[key] = total_vector / max(1e-9, np.linalg.norm(total_vector))
     outliers, checked = [], 0
     for key, items in sorted(groups.items()):
+        if len(items) < MIN_CLASS_METHODS:
+            continue
         M = np.stack([v for _, v in items])
         dist = []
         for i in range(len(items)):
