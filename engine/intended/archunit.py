@@ -14,8 +14,12 @@ the same ArchUnit test files, generic over projects:
   `mayNotBeAccessedByAnyLayer / mayOnlyBeAccessedByLayers / mayOnlyAccessLayers /
   mayNotAccessAnyLayer` -> `forbidden` rules between the layers
 
-Package patterns follow ArchUnit: `..x..` (contains), `a.b..` (prefix), `a.b` (that package).
+Package patterns follow ArchUnit: `..x..` (contains), `a.b..` (that package and below), `..x` (ends
+with x, nothing below), `a.b` (exactly that package).
 A statement with conditions this module does not understand is skipped, never approximated.
+A `noClasses()` rule without a source condition covers only what it is checked against: when the same
+file builds that class set with `importPackages(...)`, those packages are the source; when it builds it
+any other way (single classes, filters), the rule is skipped.
 String constants (`static final String X = "..."`) and `+` concatenation are resolved.
 """
 
@@ -33,6 +37,7 @@ _STRING = re.compile(r'"((?:\\.|[^"\\])*)"')
 _CONST = re.compile(r'static\s+final\s+String\s+([A-Z_][A-Z0-9_]*)\s*=\s*([^;]+);')
 _RESIDE = re.compile(r"\.(resideInAPackage|resideInAnyPackage)\s*\(([^()]*)\)")
 _LAYER = re.compile(r'\.(?:layer|optionalLayer)\s*\(\s*"([^"]+)"\s*\)\s*\.definedBy\s*\(([^()]*)\)')
+_CHECK = re.compile(r"\.check\s*\(\s*([A-Za-z_]\w*)\s*\)")
 _WHERE = re.compile(
     r'\.whereLayer\s*\(\s*"([^"]+)"\s*\)\s*\.'
     r"(mayNotBeAccessedByAnyLayer|mayOnlyBeAccessedByLayers|mayOnlyAccessLayers|mayNotAccessAnyLayer)\s*\(([^()]*)\)"
@@ -106,8 +111,8 @@ def package_selector(pattern: str) -> Selector | None:
     if p.endswith(".."):
         return Selector(package_prefix=p[:-2])
     if p.startswith(".."):
-        return Selector(package_contains=p[2:])
-    return Selector(package_prefix=p)
+        return Selector(package_regex=rf"(^|\.){re.escape(p[2:])}$")  # a package ending in it, without subpackages
+    return Selector(package_regex=rf"^{re.escape(p)}$")
 
 
 def _selectors(patterns: list[str]) -> Selector | None:
@@ -129,6 +134,19 @@ def _packages(segment: str, constants: dict[str, str]) -> tuple[Selector | None,
         return None, True
     sel = _selectors(found)
     return sel, sel is not None
+
+
+def _checked_scope(text: str, statement: str, constants: dict[str, str]) -> Selector | None:
+    """What a rule without a source condition covers. `Selector()` is everything; None is unknown."""
+    checked = _CHECK.search(statement)
+    if checked is None:
+        return Selector()
+    built = re.search(rf"\b{checked.group(1)}\s*=\s*([^;]+);", text)
+    if built is None:
+        return Selector()  # handed in from elsewhere, by convention the whole project
+    packages = re.search(r"\.importPackages\s*\(([^()]*)\)", built.group(1))
+    names = _strings(packages.group(1), constants) if packages else None
+    return _selectors([f"{name}.." for name in names]) if names else None
 
 
 def extract_generic_archunit_rules(files: list[Path], repo_root: Path, provider: str = "java-archunit") -> list[IntendedRule]:
@@ -210,6 +228,11 @@ def extract_generic_archunit_rules(files: list[Path], repo_root: Path, provider:
                 if not re.match(r"\s*\.(dependOnClassesThat|accessClassesThat)\s*\(\s*\)", tail):
                     continue
                 target, ok = _packages(tail, constants)
+                if source == Selector():
+                    scope = _checked_scope(text, stmt, constants)
+                    if scope is None:
+                        continue
+                    source = scope
                 if ok and target is not None:
                     add("forbidden", source, target, "no classes in these packages may depend on the target packages", offset, stmt)
             elif kind == "classes" and source != Selector():

@@ -44,6 +44,7 @@ class Selector:
     - `layer`: the inferred layer (`engine.languages.conventions.infer_layer`) equals it
     - `package_contains`: the Java package contains it (ArchUnit `..repository..` patterns)
     - `package_prefix`: the Java package is it or one of its subpackages (module boundaries)
+    - `package_regex`: the Java package matches it (`re.search`; ArchUnit `..a.b` and exact `a.b`)
     - `path_glob`: the repository-relative path matches it (`fnmatch`, for languages without packages)
     - `module`: the actual module (`engine.languages.conventions.infer_module`) equals it, e.g. `java:exam`
     - `path_regex`: the repository-relative path matches it (`re.search`, dependency-cruiser)
@@ -59,10 +60,11 @@ class Selector:
     path_regex: str | None = None
     any_of: tuple[Selector, ...] = ()
     not_any: tuple[Selector, ...] = ()
+    package_regex: str | None = None
 
     @property
     def uses_package(self) -> bool:
-        own = self.package_contains is not None or self.package_prefix is not None
+        own = any(v is not None for v in (self.package_contains, self.package_prefix, self.package_regex))
         return own or (bool(self.any_of) and all(s.uses_package for s in self.any_of))
 
     def matches(self, f: FileFacts) -> bool:
@@ -73,6 +75,8 @@ class Selector:
         if self.package_contains is not None and self.package_contains not in (f.package or ""):
             return False
         if self.package_prefix is not None and not _in_package(f.package or "", self.package_prefix):
+            return False
+        if self.package_regex is not None and not _regex(self.package_regex).search(f.package or ""):
             return False
         if self.path_glob is not None and not fnmatchcase(f.rel_path, self.path_glob):
             return False
@@ -94,6 +98,7 @@ class Selector:
                 ("layer", self.layer),
                 ("pkg~", self.package_contains),
                 ("pkg", self.package_prefix),
+                ("pkg=", self.package_regex),
                 ("glob", self.path_glob),
                 ("mod", self.module),
                 ("re", self.path_regex),

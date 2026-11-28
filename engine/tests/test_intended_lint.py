@@ -7,9 +7,9 @@ import json
 from pathlib import Path
 
 from engine.intended import analyze_architecture, discover_with_context
-from engine.intended.archunit import package_selector
+from engine.intended.archunit import extract_generic_archunit_rules, package_selector
 from engine.intended.jsliteral import JsSource
-from engine.intended.model import Selector
+from engine.intended.model import FileFacts, Selector
 from engine.analysis.parser import parse_source_file
 from engine.tests.test_architecture_characterization import _write
 
@@ -302,8 +302,32 @@ JAVA = {
 def test_archunit_package_patterns() -> None:
     assert package_selector("..service..") == Selector(package_contains="service")
     assert package_selector("org.acme..") == Selector(package_prefix="org.acme")
-    assert package_selector("..web") == Selector(package_contains="web")
+    ending, exact = package_selector("..web"), package_selector("org.acme")
+    inside = lambda selector, package: selector.matches(FileFacts("A.java", "java", package, "A"))
+    assert inside(ending, "org.web") and not inside(ending, "org.web.dto") and not inside(ending, "org.cobweb")
+    assert inside(exact, "org.acme") and not inside(exact, "org.acme.web")
     assert package_selector("..app.(*)..") is None
+
+
+def test_a_rule_without_a_source_covers_only_the_classes_it_is_checked_against(tmp_path: Path) -> None:
+    test = """
+import com.tngtech.archunit.lang.ArchRule;
+
+class ContractArchitectureTest {
+    private static final JavaClasses DOMAIN = IMPORTER.importPackages("org.app.domain");
+    private static final JavaClasses PORTS = IMPORTER.importClasses(Port.class);
+
+    @Test
+    void contracts() {
+        noClasses().should().dependOnClassesThat().resideInAPackage("..web..").check(DOMAIN);
+        noClasses().should().dependOnClassesThat().resideInAPackage("..web..").check(PORTS);
+        noClasses().should().dependOnClassesThat().resideInAPackage("..legacy..").check(productionClasses);
+    }
+}
+"""
+    _write(tmp_path, {"src/test/java/org/app/ContractArchitectureTest.java": test})
+    rules = extract_generic_archunit_rules(discover_with_context(tmp_path)[1].config_files["archunit"], tmp_path)
+    assert [(r.line, r.source) for r in rules] == [(10, Selector(package_prefix="org.app.domain")), (12, Selector())]
 
 
 def test_archunit_layered_whitelists_and_package_lists(tmp_path: Path) -> None:
