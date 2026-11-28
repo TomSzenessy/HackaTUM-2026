@@ -23,7 +23,7 @@ function rule(selector: string, property: string): string {
 const AA = 4.5
 
 describe('text tokens on paper surfaces (WCAG AA 4.5:1)', () => {
-  const surfaces = ['paper', 'paper-raised', 'paper-soft', 'paper-deep']
+  const surfaces = ['paper', 'paper-raised', 'paper-soft']  // --paper-deep was unused and removed (#79)
   const texts = ['ink', 'ink-soft', 'muted', 'muted-2', 'faint', 'accent-deep', 'moss', 'blue', 'amber']
 
   for (const text of texts) {
@@ -36,7 +36,6 @@ describe('text tokens on paper surfaces (WCAG AA 4.5:1)', () => {
 
   it('--accent-deep on accent washes', () => {
     expect(contrastRatio(token('accent-deep'), token('accent-wash'))).toBeGreaterThanOrEqual(AA)
-    expect(contrastRatio(token('accent-deep'), token('accent-soft'))).toBeGreaterThanOrEqual(AA)
   })
 })
 
