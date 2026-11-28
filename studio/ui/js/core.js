@@ -246,37 +246,79 @@ CG.moduleById = (id) => CG.state.repo.modules.find((m) => m.id === id)?.name || 
 CG.moduleDot = (i) => h("span", { class: "dot", style: `background:var(${CG.state.repo.moduleColors.of(CG.state.repo.files.mod[i])})` });
 /* ---------- hover cards: what something is, in words, wherever it is drawn ---------- */
 CG.card = (() => {
-  const box = h("div", { class: "hovercard", role: "tooltip", hidden: true });
+  const box = h("div", { id: "graph-hovercard", class: "hovercard", role: "tooltip", hidden: true });
   let owner = null;
+  let input = null;
+  const hide = () => {
+    owner?.removeAttribute("aria-describedby");
+    box.hidden = true;
+    owner = input = null;
+  };
   const place = (x, y) => {
     const w = box.offsetWidth, ht = box.offsetHeight;
     box.style.left = clamp(x + 14 + w > innerWidth - 8 ? x - w - 14 : x + 14, 8, Math.max(8, innerWidth - w - 8)) + "px";
     box.style.top = clamp(y + 14 + ht > innerHeight - 8 ? y - ht - 14 : y + 14, 8, Math.max(8, innerHeight - ht - 8)) + "px";
   };
-  const show = (el, data, x, y) => {
+  const show = (el, data, x, y, source = "pointer") => {
+    if (owner !== el) hide();
     if (!box.isConnected) document.body.append(box);
     owner = el;
+    input = source;
     box.replaceChildren();
     CG.add(box, [h("b", {}, data.title), data.sub ? h("span", { class: "sub" }, data.sub) : null,
       (data.text || []).filter(Boolean).map((t) => h("p", {}, t)),
       data.rows?.length ? h("dl", {}, data.rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
       data.hint ? h("span", { class: "hint" }, data.hint) : null]);
     box.hidden = false;
+    el.setAttribute("aria-describedby", box.id);
     place(x, y);
   };
-  const hide = () => { box.hidden = true; owner = null; };
-  addEventListener("scroll", hide, true);
+  addEventListener("scroll", () => { if (input !== "keyboard") hide(); }, true);
   addEventListener("hashchange", hide);
-  return { show, hide, move: (el, x, y) => { if (owner === el) place(x, y); } };
+  addEventListener("pointerdown", (e) => { if (owner && !owner.contains(e.target)) hide(); });
+  addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && owner) hide();
+  });
+  return {
+    show, hide,
+    isShown: (el, source) => owner === el && input === source,
+    move: (el, x, y) => { if (owner === el && input === "pointer") place(x, y); },
+  };
 })();
 /* `content` returns {title, sub, text: [], rows: [[label, value]], hint}; it is built only when shown. */
-CG.hover = (el, content) => {
-  el.addEventListener("pointerenter", (e) => CG.card.show(el, content(), e.clientX, e.clientY));
+CG.hover = (el, content, previewOnTouch = el instanceof SVGElement) => {
+  const svg = el instanceof SVGElement;
+  const action = svg ? el.classList.contains("clickable") : el.matches("a[href], button");
+  const anchored = (source) => {
+    const { left, width, bottom } = el.getBoundingClientRect();
+    CG.card.show(el, content(), left + width / 2, bottom, source);
+  };
+  el.addEventListener("pointerenter", (e) => {
+    if (e.pointerType !== "touch" && !CG.card.isShown(el, "keyboard")) CG.card.show(el, content(), e.clientX, e.clientY);
+  });
   el.addEventListener("pointermove", (e) => CG.card.move(el, e.clientX, e.clientY));
-  el.addEventListener("pointerleave", CG.card.hide);
-  el.addEventListener("focus", () => { if (!el.matches(":focus-visible")) return; const r = el.getBoundingClientRect(); CG.card.show(el, content(), r.left + r.width / 2, r.bottom); });
-  el.addEventListener("blur", CG.card.hide);
-  if (el instanceof SVGElement) el.setAttribute("tabindex", "0");
+  el.addEventListener("pointerleave", () => { if (CG.card.isShown(el, "pointer")) CG.card.hide(); });
+  el.addEventListener("focus", () => { if (el.matches(":focus-visible")) anchored("keyboard"); });
+  el.addEventListener("blur", () => { if (CG.card.isShown(el, "keyboard")) CG.card.hide(); });
+  if (!action || svg) el.setAttribute("tabindex", "0");
+  if (svg && action) {
+    el.setAttribute("role", "button");
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      if (!e.repeat) el.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    });
+  }
+  if (previewOnTouch || !action) {
+    el.addEventListener("click", (e) => {
+      if (e.pointerType !== "touch") return;
+      if (!action && e.target.closest("a[href], button, input, select, [role=button]")) return;
+      if (action && CG.card.isShown(el, "touch")) { CG.card.hide(); return; }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      anchored("touch");
+    }, true);
+  }
   return el;
 };
 CG.fileCard = (i, extra = {}) => {
@@ -328,11 +370,12 @@ CG.responsive = (draw) => {
   let last = 0;
   const redraw = () => {
     const w = Math.round(box.clientWidth);
-    if (w && Math.abs(w - last) > 8) { last = w; box.replaceChildren(draw(w)); }
+    if (w && w !== last) { last = w; box.replaceChildren(draw(w)); }
   };
   /* drawing changes the box, so do it after the observer has finished */
   new ResizeObserver(() => setTimeout(redraw)).observe(box);
+  document.fonts.ready.then(() => { last = 0; redraw(); });
   return box;
 };
 const ruler = document.createElement("canvas").getContext("2d");
-CG.textWidth = (text, size, weight = 400) => { ruler.font = `${weight} ${size}px Inter, sans-serif`; return ruler.measureText(text).width; };
+CG.textWidth = (text, size, weight = 400) => { ruler.font = `${weight} ${size}px ${css("--sans")}`; return ruler.measureText(text).width; };

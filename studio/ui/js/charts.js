@@ -1,12 +1,7 @@
 /* Diagrams. Each one names what a mark is and shows a hover card; no label is ever cut in the middle. */
 (() => {
   const arrowHead = (x, y, angle, color) => s("path", { d: `M${x + 9 * Math.cos(angle)},${y + 9 * Math.sin(angle)} L${x + 6 * Math.cos(angle + 2.4)},${y + 6 * Math.sin(angle + 2.4)} L${x + 6 * Math.cos(angle - 2.4)},${y + 6 * Math.sin(angle - 2.4)} Z`, style: `fill:${color}` });
-  /* The longest ending of a path-like name that fits, or the whole name when nothing shorter exists. */
-  const fitName = (name, room, size, weight) => {
-    const parts = name.split("/");
-    for (let k = 0; k < parts.length; k++) { const text = parts.slice(k).join("/"); if (CG.textWidth(text, size, weight) <= room) return text; }
-    return null;
-  };
+  const fitName = (name, room, size, weight) => CG.textWidth(name, size, weight) <= room ? name : null;
 
   /* A circle of imports drawn as a ring: each arrow is an import, the dashed red one is the suggested cut. */
   CG.loopRing = (hops, level, cutFrom, cutTo, onpick) => CG.responsive((width) => {
@@ -33,7 +28,7 @@
       const [sx, sy] = leave(x1, y1, boxes[k]), [ex, ey] = leave(x2, y2, boxes[(k + 1) % n]);
       const color = k === cut ? "var(--bad)" : "var(--accent)";
       const text = level === "module" ? `${plural(hop.n, "import")}${k === cut ? " · remove" : ""}` : k === cut ? `remove line ${hop.line}` : `line ${hop.line}`;
-      const g = s("g", { class: "clickable", onclick: () => onpick?.(k) },
+      const g = s("g", { class: "clickable", "aria-label": `${name(hop.from)} imports ${name(hop.to)}`, onclick: () => onpick?.(k) },
         s("path", { d: `M${sx},${sy} Q${qx},${qy} ${ex},${ey}`, fill: "none", stroke: "transparent", "stroke-width": 18 }),
         s("path", { class: "flowline", d: `M${sx},${sy} Q${qx},${qy} ${ex},${ey}`, fill: "none", "stroke-width": k === cut ? 3 : 2, style: `stroke:${color}` }),
         arrowHead(ex, ey, Math.atan2(ey - qy, ex - qx), color),
@@ -42,10 +37,10 @@
     });
     const nodes = hops.map((hop, k) => {
       const [x, y] = at(k), w = boxes[k];
-      const text = fitName(name(hop.from), w - 16, 12, 600) || "file " + (k + 1);
-      const g = s("g", { class: level === "file" ? "clickable" : "", onclick: level === "file" ? () => CG.openFile(repo.byPath.get(hop.from)) : null },
+      const text = fitName(name(hop.from), w - 16, 12, 600);
+      const g = s("g", { class: level === "file" ? "clickable" : "", "aria-label": name(hop.from), onclick: level === "file" ? () => CG.openFile(repo.byPath.get(hop.from)) : null },
         s("rect", { x: x - w / 2, y: y - 17, width: w, height: 34, rx: 17, style: "fill:var(--panel);stroke:var(--ink);stroke-width:1.5" }),
-        s("text", { x, y: y + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, text));
+        text ? s("text", { x, y: y + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, text) : null);
       return CG.hover(g, () => (level === "file" ? CG.fileCard(repo.byPath.get(hop.from)) : CG.moduleCard(repo.modules.find((m) => m.id === hop.from), { hint: "" })));
     });
     return s("svg", { width: W, height: H, style: "display:block;margin:0 auto" }, edges, nodes);
@@ -89,7 +84,8 @@
       const color = v === null || v === undefined ? "var(--cx)" : `color-mix(in srgb, var(--good) ${v}%, var(--bad))`;
       const name = ht > 24 ? fitName(m.name, w - 16, 12, 600) : null;
       const note = name && ht > 40 && CG.textWidth(text(m), 11) <= w - 16 ? text(m) : null;
-      const g = s("g", { class: "clickable", onclick: () => CG.go("files", "module:" + m.id) },
+      if (w <= 0 || ht <= 0) return null;
+      const g = s("g", { class: "clickable", "aria-label": m.name, onclick: () => CG.go("files", "module:" + m.id) },
         s("rect", { x: leaf.x0, y: leaf.y0, width: w, height: ht, rx: 6, style: `fill:${color};opacity:.85` }),
         name ? s("text", { x: leaf.x0 + 8, y: leaf.y0 + 17, "font-size": 12, "font-weight": 600, style: "fill:#fff" }, name) : null,
         note ? s("text", { x: leaf.x0 + 8, y: leaf.y0 + 32, "font-size": 11, style: "fill:#fff;opacity:.92" }, note) : null);
@@ -111,6 +107,7 @@
     const names = [...ids].filter(risky).sort((a, b) => f.churn[b] * f.cog[b] - f.churn[a] * f.cog[a]).slice(0, 8).map((i) => {
       const text = base(f.path[i]), w = CG.textWidth(text, 11, 600), px = x(f.churn[i]), py = y(f.cog[i]);
       const lx = px + w + 12 > W ? px - w - 9 : px + 9;
+      if (lx < left || lx + w > W - 4 || py < top + 30 || py > H - bottom - 23) return null;
       if (placed.some((q) => lx < q[0] + q[2] && lx + w > q[0] && Math.abs(py - q[1]) < 14)) return null;
       placed.push([lx, py, w]);
       return s("text", { class: "halo", x: lx, y: py + 4, "font-size": 11, "font-weight": 600, style: "pointer-events:none" }, text);
@@ -125,7 +122,7 @@
       s("text", { class: "muted-t", x: 11, y: (H - bottom) / 2, "text-anchor": "middle", "font-size": 11, transform: `rotate(-90 11 ${(H - bottom) / 2})` }, "how hard its hardest method is →"),
       ids.map((i) => {
         const bad = risky(i);
-        return CG.hover(s("circle", { class: "clickable", cx: x(f.churn[i]), cy: y(f.cog[i]), r: bad ? 5.5 : 3, style: `fill:${bad ? "var(--bad)" : "var(--accent)"};opacity:${bad ? 0.9 : 0.4}`, onclick: () => CG.openFile(i) }),
+        return CG.hover(s("circle", { class: "clickable", "aria-label": f.path[i], cx: x(f.churn[i]), cy: y(f.cog[i]), r: bad ? 5.5 : 3, style: `fill:${bad ? "var(--bad)" : "var(--accent)"};opacity:${bad ? 0.9 : 0.4}`, onclick: () => CG.openFile(i) }),
           () => CG.fileCard(i, { rows: [["Changed", `${fmt(f.churn[i])} times ${repo.window.phrase}`], ["Hardest method", `scores ${f.cog[i]} (limit ${limit})`], ["Meaning", bad ? "hard to read and changed often: simplify first" : f.cog[i] > limit ? "hard to read but rarely changed" : f.churn[i] >= hot ? "changed often but easy to read" : "calm and readable"]] }));
       }),
       corner("hard and busy: fix first", W - 18, top + 16, "end", true), both("hard, rarely changed", "hard and busy: fix first") ? corner("hard, rarely changed", left + 8, top + 16, "start") : null,
@@ -138,11 +135,17 @@
     const W = Math.min(820, width), bw = Math.min(220, W * 0.34), row = 42, H = Math.max(left.length, right.length) * row + 34;
     const yl = (k) => 38 + k * row + (H - 34 - left.length * row) / 2, yr = (k) => 38 + k * row + (H - 34 - right.length * row) / 2;
     const max = Math.max(...flows.map((f) => f.n));
-    const box = (x, y, name) => CG.hover(s("g", {}, s("rect", { x, y: y - 15, width: bw, height: 30, rx: 9, style: "fill:var(--soft)" }), s("text", { x: x + bw / 2, y: y + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, fitName(name, bw - 12, 12, 600) || "…")), () => ({ title: name }));
+    const box = (x, y, name) => {
+      const text = fitName(name, bw - 12, 12, 600);
+      return CG.hover(s("g", { "aria-label": name },
+        s("rect", { x, y: y - 15, width: bw, height: 30, rx: 9, style: "fill:var(--soft)" }),
+        text ? s("text", { x: x + bw / 2, y: y + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, text) : null),
+      () => ({ title: name, text: ["This module is part of the architecture rule."], hint: "Select a connecting line to inspect the imports." }));
+    };
     return s("svg", { width: W, height: H, style: "display:block;margin:0 auto" },
       flows.map((f) => {
         const a = yl(left.indexOf(f.from)), b = yr(right.indexOf(f.to)), x1 = bw + 4, x2 = W - bw - 4, mid = (x1 + x2) / 2;
-        return CG.hover(s("g", { class: "clickable", onclick: () => onpick(f) }, s("path", { d: `M${x1},${a} C${mid},${a} ${mid},${b} ${x2},${b}`, fill: "none", "stroke-width": 3 + 11 * Math.sqrt(f.n / max), style: `stroke:${f.declared ? "var(--bad)" : "var(--watch-fill)"};opacity:.6` })),
+        return CG.hover(s("g", { class: "clickable", "aria-label": `${f.from} → ${f.to}`, onclick: () => onpick(f) }, s("path", { d: `M${x1},${a} C${mid},${a} ${mid},${b} ${x2},${b}`, fill: "none", "stroke-width": 3 + 11 * Math.sqrt(f.n / max), style: `stroke:${f.declared ? "var(--bad)" : "var(--watch-fill)"};opacity:.6` })),
           () => ({ title: `${f.from} → ${f.to}`, text: [f.message], rows: [["Imports that break it", fmt(f.n)], ["Rule from", f.declared ? "the repository itself" : "a common layering convention"]], hint: "Click to list them" }));
       }),
       left.map((t, k) => box(0, yl(k), t)), right.map((t, k) => box(W - bw, yr(k), t)),

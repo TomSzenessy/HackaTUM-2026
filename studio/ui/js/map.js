@@ -122,6 +122,23 @@
       ctx.translate(view.x, view.y);
       ctx.scale(view.k, view.k);
       const tokens = new Map(), tone = (name) => tokens.get(name) || tokens.set(name, css(name)).get(name);
+      const frame = canvas.getBoundingClientRect();
+      const overlays = [legend, side].map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.height);
+      const placed = [];
+      const font = css("--sans");
+      const label = (text, x, y, size) => {
+        ctx.font = `600 ${size / view.k}px ${font}`;
+        const w = ctx.measureText(text).width * view.k;
+        const cx = frame.left + x * view.k + view.x, cy = frame.top + y * view.k + view.y;
+        const box = { left: cx - w / 2 - 3, right: cx + w / 2 + 3, top: cy - size / 2 - 3, bottom: cy + size / 2 + 3 };
+        if (box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom) return;
+        const intersects = (other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
+        if (overlays.some(intersects) || placed.some(intersects)) return;
+        placed.push(box);
+        ctx.textAlign = "center"; ctx.textBaseline = "middle";
+        ctx.lineWidth = 4 / view.k; ctx.lineJoin = "round"; ctx.strokeStyle = tone("--panel"); ctx.strokeText(text, x, y);
+        ctx.fillStyle = tone("--ink"); ctx.fillText(text, x, y);
+      };
       const grouped = state.layout !== "meaning";
       const lit = focus();
       if (grouped) for (const g of layout.groups) {
@@ -184,29 +201,20 @@
           const mid = line(a, b, tone(cut ? "--bad" : "--accent"), cut ? 4.5 : 3, 0.95, 0.2, cut);
           arrow(mid, b, tone(cut ? "--bad" : "--accent"), 14);
         });
-        loop.hops.forEach((x, k) => label(ctx, loop.level === "module" ? CG.moduleById(x.from) : base(x.from), points[k][0], points[k][1], tone, 13));
+        loop.hops.forEach((x, k) => label(loop.level === "module" ? CG.moduleById(x.from) : base(x.from), points[k][0], points[k][1], 13));
       }
       if (state.finding?.pair) {
         const [a, b] = state.finding.pair;
         line(at(a), at(b), tone("--watch-fill"), 3, 1, 0.2, true);
-        for (const i of [a, b]) label(ctx, base(f.path[i]), current[i * 3], current[i * 3 + 1], tone, 12);
+        for (const i of [a, b]) label(base(f.path[i]), current[i * 3], current[i * 3 + 1], 12);
       }
+      if (state.selected !== null) label(base(f.path[state.selected]), current[state.selected * 3], current[state.selected * 3 + 1] - current[state.selected * 3 + 2] - 12 / view.k, 13);
       if (!loop && !state.finding?.pair) {
-        const placed = [];
         for (const g of layout.groups) {
           if (grouped && g.r * view.k < 22) continue;
-          const text = g.name, size = clamp(grouped ? g.r * view.k / 6 : 12, 10, 14);
-          const sx = g.x * view.k + view.x, sy = (grouped ? g.y - g.r * 0.72 : g.y) * view.k + view.y, w = text.length * size * 0.58;
-          if (placed.some((q) => Math.abs(q[0] - sx) < (q[2] + w) / 2 && Math.abs(q[1] - sy) < size + 4)) continue;
-          placed.push([sx, sy, w]);
-          label(ctx, text, g.x, grouped ? g.y - g.r * 0.72 : g.y, tone, size);
+          label(g.name, g.x, grouped ? g.y - g.r * 0.72 : g.y, clamp(grouped ? g.r * view.k / 6 : 12, 10, 14));
         }
       }
-      if (state.selected !== null) label(ctx, base(f.path[state.selected]), current[state.selected * 3], current[state.selected * 3 + 1] - current[state.selected * 3 + 2] - 12 / view.k, tone, 13);
-    };
-    const label = (ctx, text, x, y, tone, size) => {
-      ctx.font = `600 ${size / view.k}px Inter, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.lineWidth = 4 / view.k; ctx.lineJoin = "round"; ctx.strokeStyle = tone("--panel"); ctx.strokeText(text, x, y); ctx.fillStyle = tone("--ink"); ctx.fillText(text, x, y);
     };
 
     const moveTo = (target) => {
@@ -230,7 +238,7 @@
       const c = colour[state.color];
       legend.replaceChildren(h("b", {}, c.label), h("div", { class: "stack", style: "gap:2px;margin-top:6px" }, c.legend.map(([value, text, token, count]) =>
         h("button", { class: "row", style: `gap:7px;flex-wrap:nowrap;opacity:${state.isolate === null || state.isolate === value ? 1 : 0.4}`, onclick: () => { state.isolate = state.isolate === value ? null : value; drawLegend(); draw(); } },
-          h("span", { class: "dot", style: `background:var(${token})` }), h("span", { class: "ellipsis" }, text), count ? h("span", { class: "muted num" }, fmt(count)) : null))),
+          h("span", { class: "dot", style: `background:var(${token})` }), h("span", { class: "wrap" }, text), count ? h("span", { class: "muted num" }, fmt(count)) : null))),
         h("p", { class: "muted", style: "margin-top:6px" }, state.layout === "meaning" ? "Close dots read alike." : "Click a colour to isolate it. Scroll to zoom."));
     };
 
@@ -291,10 +299,22 @@
     });
     canvas.addEventListener("pointerup", (e) => {
       const box = canvas.getBoundingClientRect();
-      if (drag && !drag.moved) { state.selected = pick(e.clientX - box.left, e.clientY - box.top); state.blast = false; state.finding = null; drawSide(); draw(); }
+      if (drag && !drag.moved) {
+        const x = e.clientX - box.left, y = e.clientY - box.top;
+        state.selected = pick(x, y);
+        state.blast = false;
+        state.finding = null;
+        drawSide();
+        draw();
+        if (e.pointerType === "touch" && state.selected === null) {
+          const group = describe(x, y);
+          if (group) CG.card.show(canvas, group.card(), e.clientX, e.clientY, "touch");
+        }
+      }
       drag = null;
     });
-    canvas.addEventListener("pointerleave", leave);
+    canvas.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") leave(); });
+    canvas.addEventListener("pointercancel", () => { drag = null; leave(); });
     canvas.addEventListener("dblclick", () => { if (state.selected !== null) CG.openFile(state.selected); });
     const zoom = (factor, mx = W / 2, my = H / 2) => {
       const k = clamp(view.k * factor, 0.2, 30);

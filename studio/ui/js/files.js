@@ -28,7 +28,7 @@
       return CG.hover(h("button", { class: "node", onclick: () => CG.openFile(j) },
         CG.moduleDot(j), h("span", { style: "min-width:0" }, h("b", {}, base(f.path[j])), h("small", {}, f.mod[j] === f.mod[i] ? "same module" : CG.moduleName(j))),
         h("span", { class: "small " + (mutual ? "status-improve" : "muted") }, mutual ? "↺ both ways" : "L" + line)),
-        () => CG.fileCard(j, { rows: [["Import", `${base(f.path[from])} line ${line} imports ${base(f.path[to])}`], ["Module", CG.moduleName(j)], ["Lines", fmt(f.loc[j])], ...(mutual ? [["Note", "they import each other"]] : [])] }));
+        () => CG.fileCard(j, { rows: [["Import", `${base(f.path[from])} line ${line} imports ${base(f.path[to])}`], ["Module", CG.moduleName(j)], ["Lines", fmt(f.loc[j])], ...(mutual ? [["Note", "they import each other"]] : [])] }), true);
     });
     const area = side === "out" ? "l" : "r";
     return { nodes, count: shown.length, head: h("div", { class: `row between ${area}-head` }, h("h3", {}, title), h("span", { class: "small muted" }, rows.length > limit ? `top ${limit} of ${fmt(rows.length)}` : fmt(rows.length))),

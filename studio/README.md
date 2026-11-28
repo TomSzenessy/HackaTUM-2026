@@ -1,5 +1,5 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/ui/** studio/tests/responsive.cjs -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -23,6 +23,8 @@ Every criterion page explains what is counted, labels `Good` / `Watch` threshold
 and shows the live 0–100 score formula and weight contribution directly in **How it is measured & scored**.
 Arrows on a file page run from what it imports, through the file, to what imports it. Counts from Git
 history name the time span they cover.
+Chart labels appear when their full names fit. Hover, Tab, or tap a mark to read its name and details.
+On touch screens, tap a chart action or a file dependency a second time to open it.
 
 > Status: active. A check that cannot be measured is shown as **Not measured** and its weight is excluded from the overall total.
 > **Architecture rules weight:** `intended` has weight `1.0` (out of `10.1` total when all 15 checks are measured, i.e. ~10% of the overall score). When a repository states no enforced rules and has no detected layer convention, `intended` is marked not measured and excluded from the weighted average rather than penalized.
@@ -108,6 +110,14 @@ documents are passed separately through `IntendedContext.doc_files`.
 
 ```bash
 cd studio && ../.venv/bin/python -m pytest -q tests
+```
+
+With Studio running and a completed analysis, run the Chromium layout and
+interaction checks from the repository root. Install Playwright and Chromium
+with `npm ci --prefix web` and `web/node_modules/.bin/playwright install chromium`.
+
+```bash
+node studio/tests/responsive.cjs http://127.0.0.1:4177 .agent/reviews/studio-responsive
 ```
 
 Reports, clones and caches (`data/`, `repos/`, `cache/`) are never committed.
