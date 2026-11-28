@@ -19,7 +19,10 @@ artifact contract (`report.json` + `code_snippets.json`):
    `subprocess` `git` (fast single-pass `git log` forensics and detached
    `git worktree` snapshot diffs), and the `openai` SDK (OpenAI-compatible
    `temperature=0` LLM Judge and optional EmbeddingGemma 2 endpoint).
-2. **Interactive UI (`web/`):** checkGPT, React 19 + Vite + strict TypeScript
+2. **Interactive UI (`studio/`, primary):** checkGPT Studio, a local Python
+   server plus page (Overview, Fix first, Files/Code, Map, Similarity, History)
+   that reuses the engine; it replaces `web/` (#62, owner decision 2026-11-28).
+   **Legacy UI (`web/`, deprecated, removal by 2026-12-31):** checkGPT, React 19 + Vite + strict TypeScript
    with a hand-written design system and a custom SVG layered architecture map
    (started from the "Strata" interface design), loading static JSON bundles
    directly from `web/public/data/<repo>/` with zero live backend required at

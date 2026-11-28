@@ -223,6 +223,7 @@ quality_oracle = "Deterministic pytest suite covering AST parsing, Tarjan SCC cy
 setup = [["python3", "-m", "pip", "install", "-r", "requirements.txt"]]
 verification = [["python3", "-m", "pytest", "-q", "tests"]]
 
+# DEPRECATED(remove-by=2026-12-31, use=studio): web/ is replaced by checkGPT Studio (#62); code stays until removal.
 [[surfaces]]
 id = "web"
 path = "web"
@@ -241,12 +242,18 @@ routes = ["/"]
 [[surfaces]]
 id = "studio"
 path = "studio"
-kind = "code"
+kind = "web"
 owner = "TomSzenessy"
 status = "active"
 quality_oracle = "Pytest over a small fixture repository (imports, circles, copies, findings that point at real lines, file comparison, the server's file boundary) plus a visual review of the page against a real analysis"
 setup = [["python3", "-m", "pip", "install", "-r", "requirements.txt"]]
 verification = [["python3", "-m", "pytest", "-q", "tests"]]
+
+# Run from studio/, so PYTHONPATH=.. lets `-m studio.server` resolve the package.
+[surfaces.preview]
+command = ["env", "PYTHONPATH=..", "../.venv/bin/python", "-m", "studio.server", "--port", "{port}"]
+url = "http://127.0.0.1:{port}"
+routes = ["/"]
 
 [[skills]]
 package = "Jakeschincariol/replica-skill@product-recon"

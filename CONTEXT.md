@@ -124,10 +124,14 @@ instead of embedding an entire repository.
 classifying architectural drift into **Healthy Evolution**, **AI-Induced Decay**,
 or **Mixed**.
 
+**Studio**: checkGPT Studio (`studio/`), the primary UI: a local server and page
+that analyse a repository with the engine and explain the results. It replaces
+the deprecated `web/` app (#62).
+
 **Static Output Contract**: the pair of static files (`report.json` +
 `code_snippets.json`) under `web/public/data/<repo>/`, projected from the
 engine's native contract (`engine/core/models.py`) by `engine/export/ui_export.py` into the
-web types (`web/src/types.ts`) so the UI needs zero live backend at demo time.
+web types (`web/src/types.ts`) so the deprecated `web/` UI needs zero live backend at demo time.
 
 ## Resolution rule
 

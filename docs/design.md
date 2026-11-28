@@ -1,5 +1,8 @@
 # Visual direction and UX design
 
+> The primary UI is now checkGPT Studio (`studio/`, #62); the legacy `web/` UI
+> this document's tokens were written for is deprecated until its removal on 2026-12-31.
+
 <!-- index: design | Visual direction, design tokens, and UX principles for checkGPT | Designing, modifying, or reviewing any UI surface. -->
 <!-- covers: web/src/styles.css web/src/components/** web/src/pages/** -->
 

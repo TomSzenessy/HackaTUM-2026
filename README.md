@@ -14,9 +14,10 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engin
 .venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --baseline-date 2025-02-28 --no-llm
 .venv/bin/python -m engine.export.ui_export --report /tmp/out/artemis/report.json --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
 
-# 3. Launch the checkGPT web UI (web/: React 19 + Vite; ships with 3 flagship repos ready to explore):
-cd web && npm ci && npm run dev      # http://localhost:4100
-cd web && npm test                   # Vitest unit tests
+# 3. Launch checkGPT Studio (studio/, the primary UI): analyse a repository, then serve it.
+.venv/bin/python -m studio.pipeline --add /path/to/repo --set ai=false --set meaning=false
+.venv/bin/python -m studio.server    # http://127.0.0.1:4177
+# The legacy React UI in web/ is DEPRECATED (remove-by 2026-12-31); use Studio instead.
 
 # 4. Run full repository verification (kit checks, engine tests, web TypeScript + Vite build):
 make verify
@@ -203,7 +204,8 @@ work against.
 | `.agents/` | Everything you add to the project, one file each: skills, agent roles, rules, checks, commands, MCP routes, packs, and the fresh-agent benchmark. |
 | `.claude/`, `.mcp.json` | Generated from `.agents/` for each agent tool; never edited by hand. |
 | `engine/` | The checkGPT analysis pipeline (Python 3.11+): tree-sitter parsing, graph and scoring rules, Git forensics, DuckDB, embeddings, and the LLM Judge. It writes the static bundles the web UI reads. See [`docs/architecture/engine.md`](./docs/architecture/engine.md). |
-| `web/` | The checkGPT web UI (React 19, Vite, TypeScript): a zero-backend single-page app that reads `web/public/data/`. See [`docs/architecture/web.md`](./docs/architecture/web.md) and [`docs/design.md`](./docs/design.md). |
+| `studio/` | checkGPT Studio, the primary UI: a local Python server and page that analyse a repository and show Overview, Fix first, Files/Code, Map, Similarity, and History. See [`studio/README.md`](./studio/README.md). |
+| `web/` | **Deprecated** (replaced by Studio, #62; removal by 2026-12-31): the legacy React 19 + Vite single-page app that reads `web/public/data/`. See [`docs/architecture/web.md`](./docs/architecture/web.md) and [`docs/design.md`](./docs/design.md). |
 | `docs/` | One owner document per concern; [`docs/README.md`](./docs/README.md) is the generated index. |
 | `tools/` | `repoctl` (standard-library Python 3.11+) and the small focused modules it is split into. |
 | `.githooks/`, `.github/` | The commit gate, CI, the weekly gardener, and issue forms. |
@@ -215,8 +217,8 @@ evidence that it was fixed -- not in a Markdown backlog on the side. See
 
 ## Requirements
 
-Python 3.11+ and git for `engine/` and the kit; Node.js with npm for `web/`
-(`npm ci` installs from `web/package-lock.json`). Optional: the GitHub CLI
+Python 3.11+ and git for `engine/` and the kit; Node.js with npm only for the
+deprecated `web/` (`npm ci` installs from `web/package-lock.json`). Optional: the GitHub CLI
 (`gh`) for issues and `make github-sync`, and Node for the Playwright MCP route.
 Project toolchains are declared per surface in `project.toml`.
 

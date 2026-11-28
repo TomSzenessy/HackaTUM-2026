@@ -1,5 +1,9 @@
 # Interactive Web UI (`web/`)
 
+> **Deprecated (#62):** `web/` is replaced by checkGPT Studio (`studio/`, see
+> [`studio/README.md`](../../studio/README.md)). The code stays until its removal date,
+> 2026-12-31; new UI work goes to Studio.
+
 <!-- index: design | checkGPT editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. -->
 <!-- covers: web/src/** web/package.json web/vite.config.ts web/index.html web/tsconfig.json web/tsconfig.app.json web/tsconfig.node.json web/package-lock.json web/public/favicon.svg web/public/data/** web/scripts/** web/DESIGN.md -->
 

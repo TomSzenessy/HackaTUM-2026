@@ -34,9 +34,10 @@ source code.
   forensics, scoring) are 100% deterministic with a reproducible SHA-256 hash.
   The LLM Judge (`temperature=0`, strict JSON) receives ONLY the Top 10 ranked
   findings plus exact code slices—never whole files or full repositories.
-- **Zero live backend at demo time:** The offline Python engine exports static
-  `report.json` and `code_snippets.json` bundles under `web/public/data/<repo>/`,
-  which the React web app loads directly.
+- **Local-first UI:** checkGPT Studio (`studio/`, start with
+  `python3 -m studio.pipeline --add <repo>` then `python3 -m studio.server`) is the
+  primary UI and reuses the engine locally. The legacy `web/` app, which loaded
+  static bundles under `web/public/data/<repo>/`, is deprecated (#62).
 - **Selective embeddings (Gatekeeper):** EmbeddingGemma 2 / OpenAI-compatible
   embeddings (with deterministic local TF-IDF fallback offline) run only on
   DuckDB-filtered suspicious classes (`loc > 300 AND fan_in > 5 AND lcom > 0.7`)
@@ -52,7 +53,7 @@ source code.
 ## Success evidence
 
 - `make verify` passes cleanly across both registered surfaces (`engine` pytest
-  suite and `web` strict TypeScript + Vite production build).
+  suite and the `web` build while `web/` still exists; `studio` has its own pytest suite).
 - Repeated runs of `python -m engine.run --repo <path> --out <dir> --no-llm`
   produce byte-identical `determinism_hash` values and populate all 4 DuckDB
   tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`).
