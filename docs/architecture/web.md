@@ -20,7 +20,10 @@ The web app reads a smaller, presentation-shaped projection written by
   (at most 28 modules, smaller ones folded into one `other:<layer>` node per layer;
   the 12 key files per module plus every cited file; module edges, co-change
   edges, and up to 400 file edges), ranked `findings` with 0–100 `impact_score`,
-  and `snapshot_diff`.
+  `snapshot_diff`, per-file `file_inspections` (imports, callers, semantically
+  similar files, co-change partners, related docs), and optional
+  `semantic_insights` (cross-module twins, undocumented hotspots, concept
+  queries).
 - `web/public/data/<slug>/code_snippets.json` — full source of every file a
   finding cites, so every evidence line range resolves.
 
@@ -31,7 +34,12 @@ Regenerate one repository:
 .venv/bin/python -m engine.ui_export --report /tmp/out/artemis/report.json \
   --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis \
   --slug artemis --name ls1intum/Artemis --description "..." --out web/public/data
+.venv/bin/python -m engine.enrich_bundles --data-root web/public/data
 ```
+
+The last pass replaces fallback TF-IDF peers with real neural embeddings for
+every shipped file and fills `semantic_insights`; it rewrites each bundle's
+`report.json` in place.
 
 ## Routes and components
 
@@ -48,14 +56,14 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/find
 | `src/lib/contrast.ts` | WCAG contrast maths used by `contrast.test.ts`. |
 | `src/lib/validate.ts` | Runtime contract checks (`assertReport`, `assertSummaries`, `assertSnippets`): a file that parses but misses fields the views dereference raises `ContractError` and shows the error screen. |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
-| `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |
-| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with blast radius (transitive dependents, precomputed on the full graph), a map highlight toggle (#14), and File X-Ray sections (imports, callers, DuckDB-similar files, co-change partners, related repo docs) when `file_inspections` are present (#32). |
+| `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, semantic bottleneck radar (concept pills, cross-module twins, undocumented hotspots), diff teaser. |
+| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with blast radius (transitive dependents, precomputed on the full graph), a map highlight toggle (#14), and File X-Ray sections (imports, callers, neural similar files, co-change partners, related repo docs) when `file_inspections` are present (#32). A `/files/<file>` deep link opens that file's X-Ray directly, and similar-file rows jump to a known file in the same view. |
 | `src/pages/FindingsPage.tsx` | Ranked findings index. |
 | `src/pages/CasePage.tsx` | Case file (`rank / findings.length`): deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
 | `src/pages/EvolutionPage.tsx` | Baseline vs current drift. |
 | `src/components/ArchitectureMap.tsx` | SVG layered map (frontend → controller → service → repository bands), cycle/violation/co-change edge styles, hover isolate, keyboard focus. |
 | `src/components/CodeViewer.tsx` | Tokenised source with the cited range highlighted and revealed. Rows have a fixed 18 px height; files over 400 lines are windowed (visible rows plus 30 overscan, spacers for the rest). An empty snippet renders "This file is empty."; an absent one says it is not in the snapshot. |
-| `src/components/CommandPalette.tsx` | `⌘K` search across views, findings, modules and repos. |
+| `src/components/CommandPalette.tsx` | `⌘K` search across views, findings, files (path, language, symbols, related docs and similar peers), modules and repos; choosing a file opens its X-Ray. |
 | `src/components/Rail.tsx` | Left navigation rail with the finding count. |
 | `src/components/RepoSwitcher.tsx` | Repository option list (`role="option"`, `aria-selected`). |
 | `src/components/FindingTrace.tsx` | Affected-surface trace on the case page: the finding's modules, files, and edges. |

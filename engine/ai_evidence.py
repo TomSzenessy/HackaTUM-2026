@@ -26,7 +26,6 @@ _TRAILER = re.compile(r"^co-authored-by:\s*(.+)$", re.IGNORECASE | re.MULTILINE)
 _TOOL = re.compile(r"\b(" + "|".join(AI_TOOLS) + r")", re.IGNORECASE)
 _AI_AUTHOR = re.compile(r"(devin|copilot|claude|cursor|codex|jules|sweep)[-\w]*\[bot\]|^(devin|claude|codex)\b", re.IGNORECASE)
 
-
 def tools_in_commit(author: str, body: str) -> set[str]:
     """AI tools a commit declares through its trailers or its author account."""
     tools = {AI_TOOLS[m.group(1).lower()] for line in _TRAILER.findall(body) for m in [_TOOL.search(line)] if m}
@@ -34,7 +33,6 @@ def tools_in_commit(author: str, body: str) -> set[str]:
         found = _TOOL.search(author)
         tools.add(AI_TOOLS[found.group(1).lower()] if found else "AI agent")
     return tools
-
 
 def analyze_ai_assistance(
     repo_root: Path, since: str, tracked_files: set[str], max_commits: int = 20000

@@ -234,6 +234,61 @@ export interface FileInspection {
   embedding_source?: string | null
 }
 
+export interface SemanticTwin {
+  file_a: string
+  module_a: string
+  module_a_name: string
+  file_b: string
+  module_b: string
+  module_b_name: string
+  similarity: number
+  has_direct_import: boolean
+  blast_files_combined: number
+  why: string
+}
+
+export interface UndocumentedHotspot {
+  file_id: string
+  module_id: string
+  module_name: string
+  hotspot_score: number
+  churn: number
+  loc: number
+  blast_files: number
+  blast_modules: number
+  has_test_file: boolean
+  has_explicit_doc: boolean
+  best_doc_sim: number
+  best_doc_path: string | null
+  best_doc_title: string | null
+}
+
+export interface SemanticConceptHit {
+  file_id: string
+  module_id: string
+  module_name: string
+  similarity: number
+  blast_files: number
+  hotspot_score: number
+}
+
+export interface SemanticConceptQuery {
+  label: string
+  query: string
+  hits: SemanticConceptHit[]
+}
+
+export interface SemanticInsights {
+  backend: string
+  model: string
+  dimensions: number
+  embedded_files: number
+  embedded_docs: number
+  cross_module_twins: SemanticTwin[]
+  undocumented_hotspots: UndocumentedHotspot[]
+  concept_queries: SemanticConceptQuery[]
+}
+
 export interface RepositoryReport {
   meta: RepoMeta
   health_scores: HealthScores
@@ -245,6 +300,7 @@ export interface RepositoryReport {
   findings: Finding[]
   snapshot_diff: SnapshotDiff
   file_inspections?: Record<string, FileInspection>
+  semantic_insights?: SemanticInsights
 }
 
 export type CodeSnippets = Record<string, string>
