@@ -8,6 +8,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -23,9 +24,11 @@ from engine.filters import discover_archunit_files, discover_source_files
 from engine.git_forensics import analyze_git_history
 from engine.graph import build_dependency_graph
 from engine.judge import run_llm_judge
+from engine.roles import classify_roles
 from engine.models import ArchitectureReport, ReportMeta
 from engine.parser import extract_archunit_rules, parse_source_file
 from engine.scoring import (
+    apply_precision_gate,
     build_architecture_graph,
     compute_determinism_hash,
     compute_health_scores,
@@ -54,6 +57,7 @@ def run_pipeline(
     baseline_date: str | None = None,
 ) -> ArchitectureReport:
     """Execute Stages 1-5 deterministically + Phase 3 embeddings/diff + LLM Judge + static export."""
+    started = time.perf_counter()
     repo_root = repo_root.resolve()
     out_dir = out_dir.resolve()
     db_file = db_path.resolve() if db_path else (out_dir / "analysis.duckdb")
@@ -181,7 +185,7 @@ def run_pipeline(
 
     # Stage 5: Deterministic scoring, ruthless Top K selection, health scores, determinism hash
     base_findings = rank_top_findings(parsed_files, graph, git_data, top_k=top_k * 2)
-    merged = base_findings + extra_findings
+    merged = apply_precision_gate(base_findings + extra_findings, classify_roles(parsed_files))
     merged.sort(key=lambda f: (-f.score, f.id))
     det_findings = merged[:top_k]
 
@@ -237,6 +241,7 @@ def run_pipeline(
             max_commits=max_commits,
         )
 
+    report.meta.pipeline_runtime_sec = round(time.perf_counter() - started, 1)
     snippets = collect_code_snippets(repo_root, report)
     export_static_artifacts(out_dir, report, snippets)
     return report

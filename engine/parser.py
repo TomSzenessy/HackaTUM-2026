@@ -57,6 +57,7 @@ class ArchUnitRule:
 
 
 _PARSERS: dict[str, object] = {}
+_ACCESSOR_NAME = re.compile(r"^(get|set|is|has)[A-Z0-9_]")
 
 
 def _get_cached_parser(language: str):
@@ -81,6 +82,13 @@ def compute_lcom(fields: set[str], methods: list[MethodInfo]) -> float:
     where m = number of methods, a = number of fields, mA = methods accessing field A.
     Clamped to [0.0, 1.0]. Returns 0.0 when m <= 1 or a == 0.
     """
+    # Accessors and constructors touch one field each by construction; counting them made every
+    # entity look like a god class (LCOM ~ 1.0) (#3). Judge cohesion on behavioural methods only.
+    methods = [
+        method for method in methods
+        if not (_ACCESSOR_NAME.match(method.method_name) and method.loc <= 4)
+        and method.method_name not in ("constructor", method.class_name)
+    ]
     m = len(methods)
     a = len(fields)
     if m <= 1 or a == 0:

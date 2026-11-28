@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
@@ -27,7 +28,10 @@ from engine.models import (
     ScoreBreakdown,
     SeverityLevel,
 )
+import networkx as nx
+
 from engine.parser import ParsedFile
+from engine.roles import allowed, classify_roles
 
 
 @dataclass
@@ -285,6 +289,89 @@ def compute_health_scores(
     )
 
 
+MAX_CYCLE_CUTS = 5
+_MISPLACED_METHOD = re.compile(r"\.(\w+)\(\)")
+_ACCESSOR_NAME = re.compile(r"^(get|set|is|has)[A-Z0-9_]")
+
+
+def module_cycle_cuts(
+    graph: GraphAnalysis, roles: dict[str, str]
+) -> list[tuple[list[str], list[tuple[str, str, list]], int, int]]:
+    """Per module SCC, the cheapest set of module edges whose removal makes the group acyclic (#4).
+
+    Edges whose import originates in an application entry point (or generated/test code) are
+    ignored: the composition root imports every module by design. The cut is a greedy weighted
+    feedback-arc set: repeatedly remove the edge with the fewest imports among edges that still lie
+    on a cycle, ties broken by module ids, until the group is acyclic. Only edges that remain
+    necessary are kept (a later removal can make an earlier one redundant).
+    """
+    imports: dict[tuple[str, str], list] = defaultdict(list)
+    for e in graph.edges:
+        if e.source_module == e.target_module:
+            continue
+        if not allowed("cycle", roles.get(e.source_file, "logic")):
+            continue
+        imports[(e.source_module, e.target_module)].append(e)
+
+    digraph = nx.DiGraph()
+    for (a, b), edges in imports.items():
+        digraph.add_edge(a, b, weight=len(edges))
+
+    results = []
+    sccs = sorted(
+        (sorted(c) for c in nx.strongly_connected_components(digraph) if len(c) > 1),
+        key=lambda c: (-len(c), c),
+    )
+    for scc in sccs:
+        sub = digraph.subgraph(scc).copy()
+        removed: list[tuple[str, str]] = []
+        while True:
+            cyclic = [c for c in nx.strongly_connected_components(sub) if len(c) > 1]
+            if not cyclic:
+                break
+            on_cycle = [
+                (a, b) for comp in cyclic for a, b in sub.subgraph(comp).edges()
+            ]
+            a, b = min(on_cycle, key=lambda ab: (sub.edges[ab]["weight"], ab))
+            sub.remove_edge(a, b)
+            removed.append((a, b))
+        # Drop cuts that turned out unnecessary once later edges were removed.
+        for edge in list(reversed(removed)):
+            sub.add_edge(*edge, weight=len(imports[edge]))
+            if any(len(c) > 1 for c in nx.strongly_connected_components(sub)):
+                sub.remove_edge(*edge)
+            else:
+                removed.remove(edge)
+        removed.sort(key=lambda ab: (len(imports[ab]), ab))
+        cuts = [
+            (a, b, sorted(imports[(a, b)], key=lambda e: (e.source_file, e.import_line)))
+            for a, b in removed[:MAX_CYCLE_CUTS]
+        ]
+        total_imports = sum(len(imports[edge]) for edge in removed)
+        results.append((scc, cuts, len(removed), total_imports))
+    return results
+
+
+def apply_precision_gate(
+    findings: list[DeterministicFinding], roles: dict[str, str]
+) -> list[DeterministicFinding]:
+    """Drop findings raised on file roles their category does not fit, and accessor/constructor
+    'misplaced methods' (#3)."""
+    kept: list[DeterministicFinding] = []
+    for f in findings:
+        primary = f.evidence_refs[0].file if f.evidence_refs else None
+        if primary and not allowed(f.category, roles.get(primary, "logic")):
+            continue
+        if f.category == "misplaced_method":
+            match = _MISPLACED_METHOD.search(f.title)
+            method = match.group(1) if match else ""
+            cls = f.title.split("Move ", 1)[-1].split(".", 1)[0] if "Move " in f.title else ""
+            if _ACCESSOR_NAME.match(method) or method == cls or method == "constructor":
+                continue
+        kept.append(f)
+    return kept
+
+
 def rank_top_findings(
     parsed_files: list[ParsedFile],
     graph: GraphAnalysis,
@@ -295,16 +382,10 @@ def rank_top_findings(
     by_path = {pf.source.rel_path: pf for pf in parsed_files}
     candidates: list[DeterministicFinding] = []
 
-    # 1. Module-level circular dependencies
-    for idx, scc in enumerate(graph.module_cycles, start=1):
+    # 1. Module-level circular dependencies, reported as the few edges to cut (#4).
+    roles = classify_roles(parsed_files)
+    for idx, (scc, cuts, total_cuts, total_imports) in enumerate(module_cycle_cuts(graph, roles), start=1):
         scc_set = set(scc)
-        cycle_edges = [
-            e
-            for e in graph.edges
-            if e.source_module in scc_set
-            and e.target_module in scc_set
-            and e.source_module != e.target_module
-        ]
         reach = max(1, sum(graph.module_fan_in.get(m, 0) for m in scc))
         churn = max(
             1,
@@ -319,46 +400,65 @@ def rank_top_findings(
 
         evidence: list[EvidenceRef] = []
         affected_edges: list[str] = []
-        for e in cycle_edges[:4]:
-            evidence.append(
-                EvidenceRef(
-                    file=e.source_file,
-                    start_line=e.import_line,
-                    end_line=e.import_line,
-                    note=f"{e.source_module} imports {e.target_module} ({PurePosixPath(e.target_file).name})",
+        for src_m, tgt_m, edges in cuts:
+            affected_edges.append(f"mod:{src_m}->{tgt_m}")
+            for e in edges[:2]:
+                if len(evidence) >= 6:
+                    break
+                evidence.append(
+                    EvidenceRef(
+                        file=e.source_file,
+                        start_line=e.import_line,
+                        end_line=e.import_line,
+                        note=f"cut {src_m} -> {tgt_m}: imports {PurePosixPath(e.target_file).name}",
+                    )
                 )
-            )
-            affected_edges.append(f"mod:{e.source_module}->{e.target_module}")
 
-        labels = " <-> ".join(m.split(":", 1)[-1] for m in scc[:4])
-        if len(scc) > 4:
-            labels += f" (+{len(scc) - 4} more)"
+        def short(module: str) -> str:
+            return module.split(":", 1)[-1]
+
+        cut_text = "; ".join(
+            f"{short(a)} -> {short(b)} ({len(edges)} import{'s' if len(edges) != 1 else ''})"
+            for a, b, edges in cuts
+        )
+        first_cut = cuts[0] if cuts else None
+        title = (
+            f"Break the {len(scc)}-module cycle: cut {short(first_cut[0])} -> {short(first_cut[1])}"
+            + (f" (+{total_cuts - 1} more edge{'s' if total_cuts > 2 else ''})" if total_cuts > 1 else "")
+            if first_cut
+            else f"Circular module dependency across {len(scc)} modules"
+        )
 
         candidates.append(
             DeterministicFinding(
                 id=f"cycle-mod-{idx}",
                 category="cycle",
                 severity=_severity_label(score, "cycle"),
-                title=f"Circular module dependency: {labels}",
+                title=title,
                 score=score,
                 score_breakdown=ScoreBreakdown(
                     severity=round(sev, 2), reach=float(reach), churn=float(churn)
                 ),
                 deterministic_facts=[
-                    f"Tarjan SCC detected a {len(scc)}-module cycle involving: {', '.join(scc)}.",
-                    f"{len(cycle_edges)} cross-module import edges close this cycle.",
-                    f"Combined Fan-In reach = {reach}, combined Git churn = {churn} commits.",
+                    f"Tarjan SCC: {len(scc)} modules are mutually dependent ({', '.join(short(m) for m in scc[:8])}"
+                    + (f", +{len(scc) - 8} more" if len(scc) > 8 else "") + ").",
+                    (
+                        f"Weighted feedback-arc cut: removing {total_cuts} module edge(s) ({total_imports} import(s)) "
+                        "breaks every cycle in this group"
+                        + (f"; the {len(cuts)} thinnest are: {cut_text}." if total_cuts > len(cuts) else f": {cut_text}.")
+                    ),
+                    f"Combined Fan-In reach = {reach}, churn = {churn} commits.",
                 ],
                 affected_nodes=list(scc),
                 affected_edges=sorted(set(affected_edges)),
                 evidence_refs=evidence,
                 default_diagnosis=(
-                    f"Modules {', '.join(scc)} form a strongly connected dependency cycle, "
-                    "preventing independent compilation, testing, and modular extraction."
+                    f"{len(scc)} modules depend on each other in a loop, so none can be built, tested or "
+                    f"changed in isolation. Untangling it takes {total_cuts} edge cut(s); the thinnest are: {cut_text}."
                 ),
                 default_fix=(
-                    "Extract shared domain types/interfaces into a lower-level contract module "
-                    "and invert the weakest back-edge using dependency inversion or domain events."
+                    "Invert or remove the listed edges: move the shared type into the lower module, "
+                    "depend on an interface or the target module's API package, or publish a domain event."
                 ),
             )
         )
@@ -466,6 +566,8 @@ def rank_top_findings(
     # 4. Architectural hotspots (high LOC + Fan-In + LCOM + Churn)
     for pf in parsed_files:
         rel = pf.source.rel_path
+        if not allowed("hotspot", roles.get(rel, "logic")):
+            continue
         fan_in = graph.file_fan_in.get(rel, 0)
         churn = git_data.file_churn.get(rel, 0)
         if pf.loc < HOTSPOT_MIN_LOC and not (fan_in >= HOTSPOT_MIN_FAN_IN and pf.lcom >= HOTSPOT_MIN_LCOM):
@@ -488,7 +590,11 @@ def rank_top_findings(
                 id=f"hotspot-{hashlib.sha1(rel.encode()).hexdigest()[:8]}",
                 category="hotspot",
                 severity=_severity_label(score, "hotspot"),
-                title=f"Low-cohesion god-file hotspot: {PurePosixPath(rel).name}",
+                title=(
+                    f"Low-cohesion god-file hotspot: {PurePosixPath(rel).name}"
+                    if pf.lcom >= HOTSPOT_MIN_LCOM
+                    else f"High-reach complexity hotspot: {PurePosixPath(rel).name}"
+                ),
                 score=score,
                 score_breakdown=ScoreBreakdown(
                     severity=round(sev, 2), reach=float(reach), churn=float(eff_churn)

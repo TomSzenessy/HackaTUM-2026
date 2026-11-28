@@ -36,6 +36,7 @@ class ReportMeta(BaseModel):
     llm_output_tokens: int = Field(default=0, ge=0)
     llm_cost_eur: float = Field(default=0.0, ge=0.0)
     archunit_rules_detected: int = Field(default=0, ge=0)
+    pipeline_runtime_sec: float = Field(default=0.0, ge=0.0)
     generated_at: str
 
 
