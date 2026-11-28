@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { RepoBundle, RepoSummary } from '../types'
 
 const bundleCache = new Map<string, RepoBundle>()
@@ -52,22 +52,43 @@ export async function loadBundle(slug: string): Promise<RepoBundle> {
   if (active) return active
 
   const request = Promise.all([
-    fetchJson<RepoBundle['report']>(`data/${slug}/report.json`),
-    fetchJson<RepoBundle['snippets']>(`data/${slug}/code_snippets.json`),
+    fetchJson<RepoBundle['report']>(`data/${encodeURIComponent(slug)}/report.json`),
+    fetchJson<RepoBundle['snippets']>(`data/${encodeURIComponent(slug)}/code_snippets.json`),
     fetchJson<RepoSummary[]>('data/repositories.json'),
-  ]).then(([report, snippets, summaries]) => {
-    const summary = summaries.find((item) => item.slug === slug)
-    if (!summary) throw new Error(`Unknown repository: ${slug}`)
-    const bundle = { report, snippets, summary }
-    bundleCache.set(slug, bundle)
-    inFlight.delete(slug)
-    return bundle
-  })
+  ])
+    .then(([report, snippets, summaries]) => {
+      const summary = summaries.find((item) => item.slug === slug)
+      if (!summary) throw new Error(`Unknown repository: ${slug}`)
+      const bundle = { report, snippets, summary }
+      bundleCache.set(slug, bundle)
+      return bundle
+    })
+    .finally(() => {
+      // A failed request must not be remembered, or a retry would replay the rejection.
+      inFlight.delete(slug)
+    })
 
   inFlight.set(slug, request)
   return request
 }
 
+/** Test hook: forget cached and in-flight bundles. */
+export function resetBundleCache(): void {
+  bundleCache.clear()
+  inFlight.clear()
+}
+
+interface BundleState {
+  slug: string
+  bundle: RepoBundle | null
+  error: string | null
+}
+
+/**
+ * Loads the bundle for `slug`. Results are keyed by slug, so a slow response for an
+ * earlier repo can never be shown for the current one, and a render that already has a
+ * new slug never exposes the previous repo's bundle.
+ */
 export function useRepoBundle(
   slug: string,
   repositories: RepoSummary[],
@@ -77,48 +98,27 @@ export function useRepoBundle(
   loading: boolean
   error: string | null
 } {
-  const [bundle, setBundle] = useState<RepoBundle | null>(() => bundleCache.get(slug) ?? null)
-  const [loading, setLoading] = useState(!bundleCache.has(slug))
-  const [error, setError] = useState<string | null>(null)
-  const mounted = useRef(true)
+  const [state, setState] = useState<BundleState | null>(null)
 
   useEffect(() => {
-    mounted.current = true
-    return () => {
-      mounted.current = false
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!enabled || !repositories.length) return
-    const cached = bundleCache.get(slug)
-    if (cached) {
-      setBundle(cached)
-      setLoading(false)
-      setError(null)
-      return
-    }
-
+    if (!enabled || !repositories.length || bundleCache.has(slug)) return
     let alive = true
-    setLoading(true)
-    setBundle(null)
     loadBundle(slug)
-      .then((next) => {
-        if (!alive) return
-        setBundle(next)
-        setLoading(false)
-        setError(null)
+      .then((bundle) => {
+        if (alive) setState({ slug, bundle, error: null })
       })
       .catch((cause: Error) => {
-        if (!alive) return
-        setError(cause.message)
-        setLoading(false)
+        if (alive) setState({ slug, bundle: null, error: cause.message })
       })
-
     return () => {
       alive = false
     }
   }, [slug, repositories, enabled])
+
+  const cached = bundleCache.get(slug) ?? null
+  const current = state && state.slug === slug ? state : null
+  const bundle = cached ?? current?.bundle ?? null
+  const error = bundle ? null : (current?.error ?? null)
 
   // Warm the other two repositories after the first paint so switching is instant.
   useEffect(() => {
@@ -133,5 +133,5 @@ export function useRepoBundle(
     return () => window.clearTimeout(timer)
   }, [slug, repositories, enabled])
 
-  return { bundle, loading, error }
+  return { bundle, loading: !bundle && !error, error }
 }
