@@ -17,6 +17,17 @@ export function assertReport(value: unknown): asserts value is RepositoryReport 
   need(isObject(r.health_scores) && typeof (r.health_scores as Record<string, unknown>).overall_score === 'number', 'health_scores missing')
   const graph = r.graph as Record<string, unknown>
   need(isObject(graph) && ['modules', 'files', 'edges'].every((k) => Array.isArray(graph[k])), 'graph.modules/files/edges missing')
+  const edgeTypes = ['import', 'co_change_hidden', 'http_call']
+  const zones = ['frontend', 'controller', 'service', 'repository']
+  for (const edge of graph.edges as unknown[]) {
+    need(isObject(edge) && typeof edge.source_id === 'string' && typeof edge.target_id === 'string', 'edge without endpoints')
+    const type = (edge as Record<string, unknown>).edge_type
+    need(typeof type === 'string' && edgeTypes.includes(type), `unknown edge_type ${String(type)}`)
+    for (const key of ['source_zone', 'target_zone']) {
+      const zone = (edge as Record<string, unknown>)[key]
+      need(zone === undefined || (typeof zone === 'string' && zones.includes(zone)), `unknown ${key} ${String(zone)}`)
+    }
+  }
   need(Array.isArray(r.findings), 'findings missing')
   for (const f of r.findings as unknown[]) {
     need(isObject(f) && typeof f.id === 'string' && Array.isArray(f.evidence_refs), 'finding without id or evidence_refs')

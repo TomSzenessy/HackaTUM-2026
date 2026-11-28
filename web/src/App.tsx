@@ -11,7 +11,6 @@ import { AtlasPage } from './pages/AtlasPage'
 import { CasePage } from './pages/CasePage'
 import { EvolutionPage } from './pages/EvolutionPage'
 import { FindingsPage } from './pages/FindingsPage'
-import { OverviewPage } from './pages/OverviewPage'
 
 export default function App() {
   const { route, navigate } = useRoute()
@@ -34,7 +33,6 @@ export default function App() {
   useEffect(() => {
     if (!bundle) return
     const labels: Record<string, string> = {
-      overview: 'Overview',
       atlas: 'System atlas',
       files: 'System atlas',
       findings: 'Findings',
@@ -108,13 +106,6 @@ export default function App() {
           onOpenSearch={() => setPaletteOpen(true)}
         />
         <div className="view" key={pageKey}>
-          {route.name === 'overview' && (
-            <OverviewPage
-              bundle={bundle}
-              repositories={repositories}
-              navigate={navigate}
-            />
-          )}
           {atlasRoute && (
             <AtlasPage
               bundle={bundle}

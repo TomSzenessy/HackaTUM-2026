@@ -11,7 +11,6 @@ import {
   AtlasIcon,
   EvolutionIcon,
   FindingsIcon,
-  OverviewIcon,
   SearchIcon,
 } from './Icons'
 
@@ -30,7 +29,7 @@ interface Command {
   label: string
   description: string
   hint?: string
-  icon: 'overview' | 'atlas' | 'findings' | 'evolution' | 'finding' | 'module' | 'repo'
+  icon: 'atlas' | 'findings' | 'evolution' | 'finding' | 'module' | 'repo'
   keywords: string
   action: () => void
 }
@@ -38,7 +37,6 @@ interface Command {
 const groupOrder: Command['group'][] = ['Go to', 'Findings', 'Modules', 'Repositories']
 
 function CommandGlyph({ kind }: { kind: Command['icon'] }) {
-  if (kind === 'overview') return <OverviewIcon size={17} />
   if (kind === 'atlas' || kind === 'module') return <AtlasIcon size={17} />
   if (kind === 'findings' || kind === 'finding') return <FindingsIcon size={17} />
   if (kind === 'evolution') return <EvolutionIcon size={17} />
@@ -69,20 +67,10 @@ export function CommandPalette({
 
     const goTo: Command[] = [
       {
-        id: 'go-overview',
-        group: 'Go to',
-        label: 'Overview',
-        description: 'Health, system map and top findings',
-        hint: 'G O',
-        icon: 'overview',
-        keywords: 'home dashboard health',
-        action: closeAnd(() => navigate({ repo: currentRepo.slug, name: 'overview' })),
-      },
-      {
         id: 'go-atlas',
         group: 'Go to',
         label: 'System atlas',
-        description: 'All modules and dependency edges',
+        description: 'Zones, modules, files and data flow',
         hint: 'G A',
         icon: 'atlas',
         keywords: 'graph map modules architecture',
@@ -146,7 +134,7 @@ export function CommandPalette({
         hint: `${formatSigned(repo.delta)}`,
         icon: 'repo',
         keywords: `${repo.name} ${repo.languages.join(' ')}`,
-        action: closeAnd(() => navigate({ repo: repo.slug, name: 'overview' })),
+        action: closeAnd(() => navigate({ repo: repo.slug, name: 'atlas' })),
       }))
 
     return [...goTo, ...findings, ...modules, ...repos]

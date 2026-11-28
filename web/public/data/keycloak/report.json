@@ -32,7 +32,12 @@
   "snapshot_label": "94ec",
   "headline": "A sound structure,",
   "headline_emphasis": "with a few load-bearing seams.",
-  "lede": "3 module cycle groups and the ranked findings below are computed deterministically from imports, git history and size metrics. Start with: Low-cohesion complexity hotspot: Profile.java (CC 52, changed 37x)."
+  "lede": "3 module cycle groups and the ranked findings below are computed deterministically from imports, git history and size metrics. Start with: Low-cohesion complexity hotspot: Profile.java (CC 52, changed 37x).",
+  "http_links": {
+   "calls": 347,
+   "matched": 221,
+   "routes": 349
+  }
  },
  "health_scores": {
   "overall_score": 85.3,
@@ -210,7 +215,7 @@
     "id": "java:operator",
     "name": "operator",
     "full_name": "java · java:operator",
-    "layer": "service",
+    "layer": "controller",
     "loc": 5656,
     "file_count": 54,
     "fan_in": 0,
@@ -288,7 +293,7 @@
     "id": "java:server-spi",
     "name": "server-spi",
     "full_name": "java · java:server-spi",
-    "layer": "service",
+    "layer": "repository",
     "loc": 19671,
     "file_count": 228,
     "fan_in": 34,
@@ -18488,6 +18493,30 @@
     "is_cycle": false,
     "is_layer_violation": false,
     "is_intended_mismatch": false
+   },
+   {
+    "id": "http:web:js/libs/keycloak-admin-client->java:services@frontend->controller",
+    "source_id": "web:js/libs/keycloak-admin-client",
+    "target_id": "java:services",
+    "weight": 220,
+    "edge_type": "http_call",
+    "is_cycle": false,
+    "is_layer_violation": false,
+    "is_intended_mismatch": false,
+    "source_zone": "frontend",
+    "target_zone": "controller"
+   },
+   {
+    "id": "http:web:js/libs/keycloak-admin-client->java:services@frontend->service",
+    "source_id": "web:js/libs/keycloak-admin-client",
+    "target_id": "java:services",
+    "weight": 1,
+    "edge_type": "http_call",
+    "is_cycle": false,
+    "is_layer_violation": false,
+    "is_intended_mismatch": false,
+    "source_zone": "frontend",
+    "target_zone": "service"
    }
   ]
  },

@@ -167,19 +167,24 @@ def _is_archunit_file(fname: str) -> bool:
     return fname.endswith(".java") and ("Architecture" in fname or "ArchUnit" in fname or "ArchTest" in fname)
 
 
-def discover_source_files(repo_root: Path, archunit_out: list[Path] | None = None) -> list[SourceFile]:
+def discover_source_files(
+    repo_root: Path, archunit_out: list[Path] | None = None, include_dirs: frozenset[str] = frozenset()
+) -> list[SourceFile]:
     """Deterministically walk repo_root and return filtered SourceFile objects.
 
     Pass `archunit_out` to collect ArchUnit test files in the same single directory walk (#30).
+    `include_dirs` re-admits excluded directory names (HTTP detection reads `resources/`, #41); the
+    analysis itself never passes it.
     """
     repo_root = repo_root.resolve()
+    excluded_dirs = EXCLUDED_DIRS - include_dirs
     discovered: list[SourceFile] = []
     package_roots: set[str] = set()
 
     for dirpath, dirnames, filenames in os.walk(repo_root):
         # Prune excluded directories in-place (sorted for determinism)
         dirnames[:] = sorted(
-            d for d in dirnames if d not in EXCLUDED_DIRS and not d.startswith(".")
+            d for d in dirnames if d not in excluded_dirs and not d.startswith(".")
         )
         if "package.json" in filenames:
             rel_dir = Path(dirpath).relative_to(repo_root).as_posix()

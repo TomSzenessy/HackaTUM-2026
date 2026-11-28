@@ -1,8 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { Route, RouteName } from '../types'
+import type { Layer, Route, RouteName } from '../types'
+import { layerOrder } from './format'
 
 const DEFAULT_REPO = 'artemis'
-const routeNames: RouteName[] = ['overview', 'atlas', 'files', 'findings', 'finding', 'evolution']
+const routeNames: RouteName[] = ['atlas', 'files', 'findings', 'finding', 'evolution']
+
+/** Open zones in canonical order; unknown names and duplicates are dropped. */
+function parseZones(value: string | null): Layer[] {
+  const wanted = new Set((value ?? '').split(','))
+  return layerOrder.filter((layer) => wanted.has(layer))
+}
 
 function decodeId(encoded: string): string {
   try {
@@ -34,8 +41,10 @@ export function parseRoute(hash = window.location.hash): Route {
     if (fileId) route.fileId = fileId
     if (symbolId && fileId) route.symbolId = symbolId
     if (findingId) route.findingId = findingId
-    const view = params.get('view')
-    if (view === 'files' || view === 'modules') route.atlasView = view
+    const zones = parseZones(params.get('zones'))
+    if (zones.length) route.zones = zones
+    const cluster = params.get('cluster')
+    if (cluster && route.moduleId) route.cluster = cluster
     if (findingId && evidence && /^\d+$/.test(evidence) && Number.isSafeInteger(Number(evidence))) {
       route.evidenceIndex = Number(evidence)
     }
@@ -46,7 +55,8 @@ export function parseRoute(hash = window.location.hash): Route {
     return { repo, name: 'files', fileId: decodeId(rest) }
   }
 
-  const name = (routeNames.includes(section as RouteName) ? section : 'overview') as RouteName
+  // The Overview page is gone; old links and unknown sections land on the Atlas.
+  const name = (routeNames.includes(section as RouteName) ? section : 'atlas') as RouteName
   return { repo, name }
 }
 
@@ -62,7 +72,10 @@ export function routeToHash(route: Route): string {
     if (route.findingId && route.evidenceIndex !== undefined) {
       params.set('evidence', String(route.evidenceIndex))
     }
-    if (route.atlasView) params.set('view', route.atlasView)
+    if (route.zones?.length) {
+      params.set('zones', layerOrder.filter((layer) => route.zones?.includes(layer)).join(','))
+    }
+    if (route.cluster && route.moduleId) params.set('cluster', route.cluster)
     const modulePath = route.moduleId ? `/${encodeURIComponent(route.moduleId)}` : ''
     return `#/${route.repo}/atlas${modulePath}${params.size ? `?${params}` : ''}`
   }

@@ -17,7 +17,8 @@ FindingCategory = Literal[
 ]
 
 SeverityLevel = Literal["critical", "high", "medium", "low"]
-EdgeType = Literal["import", "cochange", "layer_violation", "archunit_violation"]
+# "http_call" is display-only (#41): added by the UI export, never produced by the analysis graph.
+EdgeType = Literal["import", "cochange", "layer_violation", "archunit_violation", "http_call"]
 GraphLevel = Literal["module", "file"]
 DriftClassification = Literal["Healthy Evolution", "AI-Induced Decay", "Mixed"]
 

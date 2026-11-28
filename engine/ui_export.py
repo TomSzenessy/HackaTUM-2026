@@ -27,23 +27,16 @@ from typing import Any, Literal
 from engine.cost import naive_llm_baseline
 from pydantic import BaseModel, Field
 
-from engine.filters import SourceFile
+from engine.filters import SourceFile, discover_source_files
+from engine.http_links import HTTP_SOURCE_DIRS, detect_http_links
+from engine.http_links import ui_edges as http_ui_edges
 from engine.models import ArchitectureReport, CodeSnippets, FileInspection, FileSymbol
 from engine.parser import parse_source_file
+from engine.zones import file_zone, module_zones, ui_layer
 
 MAX_MODULES = 28  # beyond this the layered plate stops being readable; the rest fold per layer
 FILES_PER_MODULE = 12
 MAX_FILE_EDGES = 400
-
-_LAYER_MAP = {
-    "client": "frontend",
-    "web": "controller",
-    "service": "service",
-    "shared": "service",
-    "unknown": "service",
-    "repository": "repository",
-    "domain": "repository",
-}
 
 _CLASSIFICATION = {
     "Healthy Evolution": "healthy_evolution",
@@ -56,12 +49,6 @@ _CLASSIFICATION_LABEL = {
     "mixed": "Mixed signals",
 }
 _TEST_NAME = re.compile(r"^(?P<stem>.+?)(Test|Tests|IT|IntegrationTest|\.spec|\.test)$")
-
-
-def _ui_layer(layer: str, language: str) -> str:
-    if language in ("typescript", "tsx") and layer in ("client", "shared"):
-        return "frontend"
-    return _LAYER_MAP.get(layer, "service")
 
 
 def _short(module_id: str) -> str:
@@ -254,17 +241,19 @@ def build_ui_bundle(
         if m not in keep:
             keep.append(m)
     kept_ids = {m.id for m in keep}
+    # Zone = the area holding most of the module's lines (#41); folded modules keep their layer.
+    zones = module_zones((f.module, f.id, f.layer, f.language, f.loc) for f in g.files)
     folded: dict[str, list] = defaultdict(list)
     for m in g.modules:
         if m.id not in kept_ids:
-            folded[_ui_layer(m.layer, m.language)].append(m)
+            folded[ui_layer(m.layer, m.language)].append(m)
 
     def module_of(module_id: str, layer: str | None = None) -> str:
         if module_id in kept_ids:
             return module_id
         for m in g.modules:
             if m.id == module_id:
-                return f"other:{_ui_layer(m.layer, m.language)}"
+                return f"other:{ui_layer(m.layer, m.language)}"
         return f"other:{layer or 'service'}"
 
     file_by_id = {f.id: f for f in g.files}
@@ -280,7 +269,7 @@ def build_ui_bundle(
             "id": m.id,
             "name": _short(m.id),
             "full_name": f"{m.language} · {m.id}",
-            "layer": _ui_layer(m.layer, m.language),
+            "layer": zones.get(m.id) or ui_layer(m.layer, m.language),
             "loc": m.loc,
             "file_count": m.file_count,
             "fan_in": m.fan_in,
@@ -413,6 +402,25 @@ def build_ui_bundle(
             ],
         })
 
+    # --- HTTP call edges (#41): display-only, added after findings so no finding can reference them ---
+    http_edges: list[dict[str, Any]] = []
+    http_stats: dict[str, int] | None = None
+    if repo_root is not None:
+        http_files = discover_source_files(repo_root, include_dirs=HTTP_SOURCE_DIRS)
+        texts = _snapshot_sources(repo_root, report.meta.commit_sha, {f.rel_path for f in http_files})
+        module_by_file = {f.rel_path: f.module for f in http_files}
+        zone_by_file = {f.rel_path: file_zone(f.rel_path, f.layer, f.language) for f in http_files}
+        known_modules = {m.id for m in g.modules}
+        links = detect_http_links(texts.items())
+        http_edges = http_ui_edges(
+            links,
+            lambda path: module_of(module_by_file[path]) if module_by_file[path] in known_modules else None,
+            chosen,
+            node_ids,
+            zone_by_file.__getitem__,
+        )
+        http_stats = links.stats()
+
     # --- snapshot diff ---
     d = report.snapshot_diff
     if d is not None:
@@ -500,6 +508,7 @@ def build_ui_bundle(
             "headline": head,
             "headline_emphasis": emphasis,
             "lede": lede,
+            **({"http_links": http_stats} if http_stats is not None else {}),
         },
         "health_scores": {
             "overall_score": hs.overall,
@@ -512,7 +521,7 @@ def build_ui_bundle(
                 "modularity_score": 0.0, "evolutionary_stability": 0.0,
             },
         },
-        "graph": {"modules": ui_modules, "files": ui_files, "edges": ui_edges},
+        "graph": {"modules": ui_modules, "files": ui_files, "edges": ui_edges + http_edges},
         "findings": ui_findings,
         "snapshot_diff": diff,
         "file_inspections": inspections,

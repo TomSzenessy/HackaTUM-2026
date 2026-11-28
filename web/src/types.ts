@@ -7,7 +7,7 @@ export type FindingCategory =
   | 'divergent_change'
   | 'misplaced_method'
   | 'docs_drift'
-export type EdgeType = 'import' | 'co_change_hidden'
+export type EdgeType = 'import' | 'co_change_hidden' | 'http_call'
 export type DiffClassification = 'healthy_evolution' | 'mixed' | 'ai_induced_decay'
 
 export interface RepoSummary {
@@ -58,6 +58,8 @@ export interface RepoMeta {
   import_resolution?: Record<string, number>
   /** Reading the whole analysed source with the judge model, for contrast with llm_cost_eur. */
   naive_llm?: { tokens: number; cost_eur: number; context_windows: number }
+  /** Statically detected HTTP links between frontend callers and backend routes. */
+  http_links?: { calls: number; matched: number; routes: number }
   snapshot_label: string
   headline: string
   headline_emphasis: string
@@ -103,6 +105,9 @@ export interface GraphEdge {
   is_cycle: boolean
   is_layer_violation: boolean
   is_intended_mismatch: boolean
+  /** http_call only: zone of the calling file and of the matched route file. */
+  source_zone?: Layer
+  target_zone?: Layer
 }
 
 export interface EvidenceRef {
@@ -255,7 +260,7 @@ export interface RepoBundle {
   snippets: CodeSnippets
 }
 
-export type RouteName = 'overview' | 'atlas' | 'files' | 'findings' | 'finding' | 'evolution'
+export type RouteName = 'atlas' | 'files' | 'findings' | 'finding' | 'evolution'
 
 export interface Route {
   repo: string
@@ -264,6 +269,9 @@ export interface Route {
   moduleId?: string
   fileId?: string
   symbolId?: string
-  atlasView?: 'modules' | 'files'
+  /** Zones expanded into their modules on the Atlas. */
+  zones?: Layer[]
+  /** Cluster (sub-directory of the module) the Atlas is zoomed into. */
+  cluster?: string
   evidenceIndex?: number
 }

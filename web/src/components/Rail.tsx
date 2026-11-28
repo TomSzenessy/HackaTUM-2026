@@ -5,7 +5,6 @@ import {
   EvolutionIcon,
   FindingsIcon,
   LogoMark,
-  OverviewIcon,
 } from './Icons'
 
 interface RailProps {
@@ -16,7 +15,6 @@ interface RailProps {
 
 const items = [
   { name: 'atlas' as const, label: 'Atlas', icon: AtlasIcon },
-  { name: 'overview' as const, label: 'Overview', icon: OverviewIcon },
   { name: 'findings' as const, label: 'Findings', icon: FindingsIcon },
   { name: 'evolution' as const, label: 'Evolution', icon: EvolutionIcon },
 ]

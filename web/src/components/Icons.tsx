@@ -28,17 +28,6 @@ export function LogoMark({ size = 30, ...props }: IconProps) {
   )
 }
 
-export function OverviewIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <rect x="3.5" y="3.5" width="7" height="7" />
-      <rect x="13.5" y="3.5" width="7" height="7" />
-      <rect x="3.5" y="13.5" width="7" height="7" />
-      <path d="M13.5 17h7M17 13.5v7" />
-    </svg>
-  )
-}
-
 export function AtlasIcon(props: IconProps) {
   return (
     <svg {...base(props)}>

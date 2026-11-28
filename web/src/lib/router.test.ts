@@ -8,7 +8,7 @@ describe('router', () => {
   })
 
   it('parses the main views', () => {
-    for (const name of ['overview', 'atlas', 'findings', 'evolution'] as const) {
+    for (const name of ['atlas', 'findings', 'evolution'] as const) {
       expect(parseRoute(`#/calcom/${name}`)).toEqual({ repo: 'calcom', name })
     }
   })
@@ -25,8 +25,22 @@ describe('router', () => {
     expect(parseRoute(hash)).toEqual({ repo: 'artemis', name: 'atlas', moduleId: 'java:a/b' })
   })
 
-  it('falls back to overview for unknown sections', () => {
-    expect(parseRoute('#/artemis/nonsense')).toEqual({ repo: 'artemis', name: 'overview' })
+  it('sends unknown sections and the removed overview page to the Atlas', () => {
+    expect(parseRoute('#/artemis/nonsense')).toEqual({ repo: 'artemis', name: 'atlas' })
+    expect(parseRoute('#/calcom/overview')).toEqual({ repo: 'calcom', name: 'atlas' })
+  })
+
+  it('round-trips open zones in canonical order and drops unknown ones', () => {
+    const route = parseRoute('#/artemis/atlas?zones=service,bogus,frontend,frontend')
+    expect(route).toEqual({ repo: 'artemis', name: 'atlas', zones: ['frontend', 'service'] })
+    expect(routeToHash(route)).toBe('#/artemis/atlas?zones=frontend%2Cservice')
+    expect(parseRoute('#/artemis/atlas?zones=')).toEqual({ repo: 'artemis', name: 'atlas' })
+  })
+
+  it('keeps the cluster only together with a module', () => {
+    const route = { repo: 'artemis', name: 'atlas', moduleId: 'java:core', cluster: 'domain/model', zones: ['repository'] } as const
+    expect(parseRoute(routeToHash(route))).toEqual(route)
+    expect(parseRoute('#/artemis/atlas?cluster=x')).toEqual({ repo: 'artemis', name: 'atlas' })
   })
 
   it('round-trips exact file, symbol and finding references through an Atlas URL', () => {
@@ -36,7 +50,8 @@ describe('router', () => {
       moduleId: 'java:core/account',
       fileId: 'accounts/Find+Update #1?.tsx',
       symbolId: 'method:12:15:foo & bar',
-      atlasView: 'files',
+      cluster: 'domain',
+      zones: ['controller', 'service'],
       findingId: 'finding/1',
       evidenceIndex: 2,
     } as const

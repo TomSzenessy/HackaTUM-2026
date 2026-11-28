@@ -1,29 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FileInspection, FileSymbol, Finding, GraphEdge, RepoBundle, Route } from '../types'
-import { ArchitectureMap, MiniEdgeLegend } from '../components/ArchitectureMap'
+import type { FileInspection, Finding, GraphEdge, Layer, RepoBundle, Route } from '../types'
 import { CodeViewer } from '../components/CodeViewer'
-import { ModuleFileMap } from '../components/ModuleFileMap'
+import { FileSymbolMap } from '../components/FileSymbolMap'
+import { CLUSTER_NODE_LIMIT, ModuleZoom } from '../components/ModuleZoom'
+import { ZoneMap, type ZoneFindingCount } from '../components/ZoneMap'
+import { arrowNavigation, ZoomLayer } from '../components/ZoomLayer'
 import {
   ArrowLeftIcon,
-  ArrowRightIcon,
   ArrowUpRightIcon,
   CloseIcon,
-  FileIcon,
   LayersIcon,
 } from '../components/Icons'
 import { SeverityMark } from '../components/Primitives'
+import { buildZones, clusterFiles, effectiveOpenZones, orderedSymbols, symbolId, toggleZone } from '../lib/atlas'
 import { useSource } from '../lib/data'
 import {
   basename,
   categoryShort,
   cn,
   dirname,
+  formatDelta,
   formatNumber,
   healthTone,
   layerLabels,
   layerOrder,
-  lowerFirst,
 } from '../lib/format'
+import { useKeydown } from '../lib/hooks'
 
 interface AtlasPageProps {
   bundle: RepoBundle
@@ -31,61 +33,52 @@ interface AtlasPageProps {
   navigate: (route: Route) => void
 }
 
-function symbolId(symbol: FileSymbol) {
-  return `${symbol.kind}:${symbol.start_line}:${symbol.end_line}:${symbol.name}`
-}
+type AtlasTarget = Omit<Route, 'repo' | 'name'>
 
 export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
   const { report, summary } = bundle
   const { graph } = report
   const baseRoute = { repo: summary.slug, name: 'atlas' } as const
   const [blastFileId, setBlastFileId] = useState<string | null>(null)
-  const [overviewOpen] = useState(() => window.matchMedia('(min-width: 1021px)').matches)
+  const [minimapOpen] = useState(() => window.matchMedia('(min-width: 1021px)').matches)
   const selectedFinding = report.findings.find((finding) => finding.id === route.findingId)
   const activeEvidence = Math.min(route.evidenceIndex ?? 0, (selectedFinding?.evidence_refs.length ?? 0) - 1)
   const evidence = selectedFinding?.evidence_refs[activeEvidence]
   const fileById = useMemo(() => new Map(graph.files.map((file) => [file.id, file])), [graph.files])
   const fileByPath = useMemo(() => new Map(graph.files.map((file) => [file.path, file])), [graph.files])
+  const moduleById = useMemo(() => new Map(graph.modules.map((module) => [module.id, module])), [graph.modules])
+  const zones = useMemo(() => buildZones(graph.modules), [graph.modules])
+
+  // What the inspector shows (it also follows a finding's evidence file) ...
   const selectedFile = (route.fileId ? fileById.get(route.fileId) : undefined) ??
     (evidence ? fileByPath.get(evidence.file_path) : undefined)
-  const selectedModuleId = selectedFile?.module_id ?? route.moduleId
-  const selectedModule = graph.modules.find((module) => module.id === selectedModuleId)
-  const moduleFiles = graph.files.filter((file) => file.module_id === selectedModule?.id)
+  const selectedModule = moduleById.get(selectedFile?.module_id ?? route.moduleId ?? '')
+  // ... and which graph level is zoomed into (only what the URL asks for).
+  const levelFile = route.fileId ? fileById.get(route.fileId) : undefined
+  const levelModule = moduleById.get(levelFile?.module_id ?? route.moduleId ?? '')
   const blastActive = Boolean(selectedFile && blastFileId === selectedFile.id)
-  const findingModules = new Set(selectedFinding?.affected_node_ids.map((id) =>
-    fileById.get(id)?.module_id ?? id
-  ))
-  if (selectedModule) findingModules.add(selectedModule.id)
-  const findingCrossesModules = findingModules.size > 1 ||
-    selectedFinding?.affected_edge_ids.some((id) => id.startsWith('mod:'))
-  const fileView = Boolean(selectedModule && !blastActive && (
-    route.atlasView === 'files' || (route.atlasView !== 'modules' && !findingCrossesModules)
-  ))
-  const inspection = selectedFile ? report.file_inspections?.[selectedFile.id] : undefined
-  const symbols = useMemo(() => {
-    const unique = new Map(inspection?.symbols?.map((symbol) => [symbolId(symbol), symbol]))
-    return [...unique.values()].sort((a, b) => a.start_line - b.start_line || b.end_line - a.end_line)
-  }, [inspection])
+  const showModule = Boolean(levelModule && !blastActive)
+  const moduleFiles = useMemo(
+    () => graph.files.filter((file) => file.module_id === levelModule?.id),
+    [graph.files, levelModule?.id],
+  )
+  const clusters = useMemo(() => clusterFiles(moduleFiles), [moduleFiles])
+  const cluster = showModule
+    ? clusters.find((group) => group.id === route.cluster) ??
+      (levelFile && clusters.length > CLUSTER_NODE_LIMIT
+        ? clusters.find((group) => group.files.some((file) => file.id === levelFile.id))
+        : undefined)
+    : undefined
+  const showCluster = Boolean(cluster)
+  const showFile = Boolean(showModule && levelFile)
+
+  const inspection: FileInspection | undefined = selectedFile ? report.file_inspections?.[selectedFile.id] : undefined
+  const symbols = useMemo(() => orderedSymbols(inspection?.symbols), [inspection])
   const selectedSymbol = symbols.find((symbol) => symbolId(symbol) === route.symbolId)
   const sourcePath = evidence?.file_path ?? selectedFile?.path
   const source = useSource(bundle, sourcePath)
   const graphRegion = useRef<HTMLElement>(null)
   const inspectorRegion = useRef<HTMLElement>(null)
-  const inspectedId = selectedFinding?.id ?? selectedFile?.id
-  const graphScope = fileView ? selectedModule?.id : null
-  const previousLocation = useRef({ inspectedId, graphScope })
-
-  useEffect(() => {
-    const previous = previousLocation.current
-    previousLocation.current = { inspectedId, graphScope }
-    if (inspectedId && previous.inspectedId !== inspectedId) {
-      inspectorRegion.current?.focus({ preventScroll: true })
-    } else if (!inspectedId && (
-      previous.graphScope !== graphScope || previous.inspectedId
-    )) {
-      graphRegion.current?.focus({ preventScroll: true })
-    }
-  }, [inspectedId, graphScope])
   const sourceRefs = selectedSymbol && sourcePath ? [{
     file_path: sourcePath,
     start_line: selectedSymbol.start_line,
@@ -96,40 +89,89 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
     finding.affected_node_ids.includes(selectedFile.id) ||
     finding.evidence_refs.some((ref) => ref.file_path === selectedFile.path)
   ) : []
-  const moduleIds = new Set(graph.modules.map((module) => module.id))
-  const moduleEdges = graph.edges.filter((edge) =>
-    moduleIds.has(edge.source_id) && moduleIds.has(edge.target_id)
+
+  const moduleIds = useMemo(() => new Set(graph.modules.map((module) => module.id)), [graph.modules])
+  const moduleEdges: GraphEdge[] = useMemo(
+    () => graph.edges.filter((edge) => moduleIds.has(edge.source_id) && moduleIds.has(edge.target_id)),
+    [graph.edges, moduleIds],
   )
-  const coChangeByModule = new Map<string, GraphEdge>()
-  for (const edge of graph.edges) {
-    if (edge.edge_type !== 'co_change_hidden') continue
-    const a = fileById.get(edge.source_id)?.module_id
-    const b = fileById.get(edge.target_id)?.module_id
-    if (!a || !b || a === b) continue
-    const [source_id, target_id] = [a, b].sort()
-    const id = JSON.stringify(['module-cochange', source_id, target_id])
-    const existing = coChangeByModule.get(id)
-    if (existing) existing.weight += edge.weight
-    else coChangeByModule.set(id, { ...edge, id, source_id, target_id })
-  }
-  const markedCount = moduleEdges.filter((edge) =>
+  const importEdges = moduleEdges.filter((edge) => edge.edge_type === 'import')
+  const hasHttp = moduleEdges.some((edge) => edge.edge_type === 'http_call')
+  const markedCount = importEdges.filter((edge) =>
     edge.is_cycle || edge.is_layer_violation || edge.is_intended_mismatch
   ).length
-  const weakest = [...graph.modules].sort((a, b) => a.health_score - b.health_score).slice(0, 4)
-  const relatedIds = selectedFinding?.affected_node_ids ?? []
-  const affectedModules = [...new Set(relatedIds.map((id) => fileById.get(id)?.module_id ?? id))]
 
-  function open(next: Omit<Route, 'repo' | 'name'> = {}) {
+  // Findings per module and zone, for the marks on cards and nodes.
+  const { zoneFindings, criticalByModule } = useMemo(() => {
+    const critical = new Map<string, number>()
+    const perZone = new Map<Layer, ZoneFindingCount>()
+    for (const finding of report.findings) {
+      const modulesHit = new Set<string>()
+      for (const id of finding.affected_node_ids) {
+        const owner = fileById.get(id)?.module_id ?? id
+        if (moduleById.has(owner)) modulesHit.add(owner)
+      }
+      const layers = new Set<Layer>()
+      for (const id of modulesHit) {
+        layers.add(moduleById.get(id)!.layer)
+        if (finding.severity === 'critical') critical.set(id, (critical.get(id) ?? 0) + 1)
+      }
+      for (const layer of layers) {
+        const entry = perZone.get(layer) ?? { total: 0, critical: 0 }
+        entry.total += 1
+        if (finding.severity === 'critical') entry.critical += 1
+        perZone.set(layer, entry)
+      }
+    }
+    return { zoneFindings: perZone, criticalByModule: critical }
+  }, [report.findings, fileById, moduleById])
+
+  const findingModules = new Set(selectedFinding?.affected_node_ids.map((id) => fileById.get(id)?.module_id ?? id))
+  if (selectedFinding && selectedModule) findingModules.add(selectedModule.id)
+  const findingCrossesModules = findingModules.size > 1 ||
+    Boolean(selectedFinding?.affected_edge_ids.some((id) => id.startsWith('mod:') || id.startsWith('http:')))
+  const affectedModules = [...new Set(selectedFinding?.affected_node_ids.map((id) => fileById.get(id)?.module_id ?? id) ?? [])]
+  const blastZones = blastActive ? (selectedFile?.blast_radius?.modules ?? []).flatMap((id) => moduleById.get(id)?.layer ?? []) : []
+  const openZones = effectiveOpenZones(
+    [...(route.zones ?? []), ...blastZones],
+    levelModule,
+    zones,
+  )
+  const zoneFocusNodes = blastActive ? selectedFile?.blast_radius?.modules : affectedModules
+  const zoneOfCrumb = showModule ? levelModule : undefined
+  const showInspector = Boolean(selectedFinding || selectedFile || selectedModule)
+  const level = showFile ? 'file' : showCluster ? 'cluster' : showModule ? 'module' : 'zones'
+  const health = report.health_scores
+
+  function go(next: AtlasTarget = {}) {
     setBlastFileId(null)
-    navigate({ ...baseRoute, ...next })
+    navigate({ ...baseRoute, zones: openZones.length ? openZones : undefined, ...next })
   }
 
+  const withZone = (layer: Layer) => (openZones.includes(layer) ? openZones : layerOrder.filter((l) => l === layer || openZones.includes(l)))
+
   function selectModule(moduleId: string) {
-    open({ moduleId, atlasView: 'files' })
+    const layer = moduleById.get(moduleId)?.layer
+    go({ moduleId, zones: layer ? withZone(layer) : openZones })
+  }
+
+  function openCluster(clusterId: string) {
+    if (levelModule) go({ moduleId: levelModule.id, cluster: clusterId })
   }
 
   function selectFile(fileId: string) {
-    open({ moduleId: fileById.get(fileId)?.module_id, fileId, atlasView: 'files' })
+    const file = fileById.get(fileId)
+    if (!file) return
+    go({
+      moduleId: file.module_id,
+      fileId,
+      cluster: file.module_id === levelModule?.id ? route.cluster : undefined,
+    })
+  }
+
+  function selectSymbol(id: string | undefined) {
+    if (!levelFile) return
+    go({ moduleId: levelFile.module_id, fileId: levelFile.id, cluster: route.cluster, symbolId: id })
   }
 
   function showFinding(findingId: string, evidenceIndex = 0) {
@@ -137,238 +179,314 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
     if (!finding) return
     const ref = finding.evidence_refs[evidenceIndex]
     const file = ref ? fileByPath.get(ref.file_path) : undefined
-    open({
-      moduleId: file?.module_id ?? selectedModule?.id,
+    const owners = new Set(finding.affected_node_ids.map((id) => fileById.get(id)?.module_id ?? id))
+    const crosses = owners.size > 1 || finding.affected_edge_ids.some((id) => id.startsWith('mod:') || id.startsWith('http:'))
+    const layers = [...owners].flatMap((id) => moduleById.get(id)?.layer ?? [])
+    if (crosses && !(route.findingId === findingId && levelModule)) {
+      // A finding between modules is shown on the zone map with its zones opened.
+      go({
+        findingId,
+        evidenceIndex,
+        zones: layerOrder.filter((layer) => openZones.includes(layer) || layers.includes(layer)),
+      })
+      return
+    }
+    go({
+      moduleId: file?.module_id ?? levelModule?.id ?? [...owners][0],
       fileId: file?.id,
+      cluster: route.cluster,
       findingId,
       evidenceIndex,
-      atlasView: route.findingId === findingId ? route.atlasView : undefined,
     })
   }
 
+  function zoomOut() {
+    if (route.symbolId) selectSymbol(undefined)
+    else if (selectedFinding) go({ moduleId: route.moduleId, fileId: route.fileId, cluster: route.cluster })
+    else if (levelFile) go({ moduleId: levelFile.module_id, cluster: route.cluster })
+    else if (cluster) go({ moduleId: levelModule?.id })
+    else if (levelModule) go({})
+  }
+
+  useKeydown((event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented) return
+    const target = event.target as HTMLElement | null
+    if (target?.closest('input, select, textarea') || document.body.classList.contains('palette-open')) return
+    if (level === 'zones' && !selectedFinding) {
+      // Collapse the zone that holds the focused card.
+      const zone = target?.closest<HTMLElement>('[data-zone]')?.dataset.zone as Layer | undefined
+      const key = (target as HTMLElement | null)?.dataset?.moduleId
+      const layer = zone ?? (key ? moduleById.get(key)?.layer : undefined)
+      if (layer && openZones.includes(layer)) {
+        event.preventDefault()
+        go({ zones: toggleZone(openZones, layer) })
+      }
+      return
+    }
+    if (level !== 'zones' || selectedFinding) {
+      event.preventDefault()
+      zoomOut()
+    }
+  })
+
+  // Focus follows the zoom: into the new level when it opens, back onto its node when it closes.
+  const zoomKey = showFile ? `file:${levelFile?.id}` : showCluster ? `cluster:${cluster?.id}` : showModule ? `module:${levelModule?.id}` : ''
+  const previousZoomKey = useRef(zoomKey)
+  useEffect(() => {
+    const previous = previousZoomKey.current
+    previousZoomKey.current = zoomKey
+    if (previous === zoomKey) return
+    const frame = requestAnimationFrame(() => {
+      const stage = graphRegion.current
+      if (!stage) return
+      if (zoomKey && (!previous || zoomKey.split(':')[0] !== previous.split(':')[0] || previous.length < zoomKey.length)) {
+        const layers = stage.querySelectorAll<HTMLElement>('.zoom-layer:not(.is-covered):not(.is-leaving)')
+        const top = layers[layers.length - 1]
+        const preferred = top?.querySelector<HTMLElement>('[aria-pressed="true"], [aria-current="location"]')
+        ;(preferred ?? top?.querySelector<HTMLElement>('[data-nav]'))?.focus({ preventScroll: true })
+      } else if (previous) {
+        const node = [...stage.querySelectorAll<HTMLElement>('[data-zoom-key]')].find((el) => el.dataset.zoomKey === previous)
+        ;(node ?? stage).focus({ preventScroll: true })
+      }
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [zoomKey])
+
+  const findingId = selectedFinding?.id
+  const previousFinding = useRef(findingId)
+  useEffect(() => {
+    if (findingId && previousFinding.current !== findingId) inspectorRegion.current?.focus({ preventScroll: true })
+    previousFinding.current = findingId
+  }, [findingId])
+
+  const crumbCluster = cluster
+  const scoreTone = healthTone(health.overall_score)
+  const http = report.meta.http_links
+
   return (
-    <main className="page atlas-page atlas-workspace">
+    <main className="page atlas-page atlas-workspace" data-level={level}>
       <header className="atlas-head">
         <div className="atlas-head__copy">
-          <h1>Architecture atlas</h1>
-          <p>{summary.short_name} · {formatNumber(graph.modules.length)} modules · {formatNumber(moduleEdges.length)} dependencies · {formatNumber(markedCount)} flagged</p>
+          <h1>{summary.short_name} atlas</h1>
+          <p>
+            {zones.length} {zones.length === 1 ? 'zone' : 'zones'} · {formatNumber(graph.modules.length)} modules · {formatNumber(importEdges.length)} dependencies
+            {hasHttp && http ? ` · ${formatNumber(http.matched)} HTTP links` : ''} · {formatNumber(markedCount)} flagged
+          </p>
         </div>
-        <details className="atlas-location" open={overviewOpen}>
+        <div
+          className="atlas-health"
+          data-tone={scoreTone}
+          title={`Coupling ${health.coupling_score.toFixed(1)} · Cohesion ${health.cohesion_score.toFixed(1)} · Modularity ${health.modularity_score.toFixed(1)} · Evolutionary stability ${health.evolutionary_stability.toFixed(1)}`}
+        >
+          <span className="atlas-health__label">Overall health</span>
+          <strong className="atlas-health__score">{health.overall_score.toFixed(1)}<small>/100</small></strong>
+          <span className="atlas-health__delta" aria-label={`${formatDelta(health.deltas.overall_score)} versus the baseline snapshot`}>
+            {formatDelta(health.deltas.overall_score)} <span>vs baseline</span>
+          </span>
+        </div>
+      </header>
+
+      {showModule && (
+        <details className="atlas-location" open={minimapOpen}>
           <summary>
             <LayersIcon size={16} />
             <span>Repository map</span>
-            <strong>{selectedModule?.name ?? 'All modules'}</strong>
+            <strong>{levelModule?.name}</strong>
           </summary>
-          <div className="atlas-location__map" aria-label="Repository modules">
-            {layerOrder.map((layer) => {
-              const modules = graph.modules.filter((module) => module.layer === layer)
-              if (!modules.length) return null
-              return (
-                <div className="atlas-location__row" key={layer}>
-                  <span>{layerLabels[layer].label}</span>
-                  <div>
-                    {modules.map((module) => (
-                      <button
-                        key={module.id}
-                        type="button"
-                        data-layer={layer}
-                        title={module.full_name}
-                        aria-label={`${module.name} · ${layerLabels[layer].label}`}
-                        aria-current={module.id === selectedModule?.id ? 'location' : undefined}
-                        onClick={() => selectModule(module.id)}
-                      />
-                    ))}
-                  </div>
+          <div className="atlas-location__map" aria-label="Repository zones and modules">
+            {zones.map((zone) => (
+              <div className="atlas-location__row" key={zone.layer}>
+                <span>{layerLabels[zone.layer].label}</span>
+                <div>
+                  {zone.modules.map((module) => (
+                    <button
+                      key={module.id}
+                      type="button"
+                      data-layer={zone.layer}
+                      title={module.full_name}
+                      aria-label={`${module.name} · ${layerLabels[zone.layer].label}`}
+                      aria-current={module.id === levelModule?.id ? 'location' : undefined}
+                      onClick={() => selectModule(module.id)}
+                    />
+                  ))}
                 </div>
-              )
-            })}
+              </div>
+            ))}
           </div>
         </details>
-      </header>
+      )}
 
       <div className="atlas-toolbar">
         <nav className="atlas-breadcrumb" aria-label="Atlas breadcrumb">
-          <button className="atlas-crumb" type="button" onClick={() => open()} aria-current={!selectedModule ? 'location' : undefined}>
+          <button className="atlas-crumb" type="button" onClick={() => go({ zones: undefined })} aria-current={level === 'zones' && !selectedFinding ? 'location' : undefined}>
             {summary.short_name}
           </button>
-          {selectedModule && <>
-            <span className="atlas-breadcrumb__slash" aria-hidden="true">/</span>
-            <button className="atlas-crumb" type="button" onClick={() => selectModule(selectedModule.id)} aria-current={!selectedFile ? 'location' : undefined}>
-              {selectedModule.name}
+          {zoneOfCrumb && <>
+            <span className="atlas-breadcrumb__slash" aria-hidden="true">›</span>
+            <button className="atlas-crumb" type="button" onClick={() => go({})} data-crumb="zone">
+              {layerLabels[zoneOfCrumb.layer].label}
             </button>
           </>}
-          {sourcePath && <>
-            <span className="atlas-breadcrumb__slash" aria-hidden="true">/</span>
-            {selectedFile ? (
-              <button className="atlas-crumb" type="button" title={sourcePath} onClick={() => selectFile(selectedFile.id)} aria-current={!selectedSymbol ? 'location' : undefined}>
-                {basename(sourcePath)}
-              </button>
-            ) : <span aria-current="location">{basename(sourcePath)}</span>}
+          {showModule && levelModule && <>
+            <span className="atlas-breadcrumb__slash" aria-hidden="true">›</span>
+            <button className="atlas-crumb" type="button" onClick={() => selectModule(levelModule.id)} aria-current={level === 'module' ? 'location' : undefined} data-crumb="module">
+              {levelModule.name}
+            </button>
           </>}
-          {selectedSymbol && <>
-            <span className="atlas-breadcrumb__slash" aria-hidden="true">/</span>
-            <span className="atlas-crumb" aria-current="location">{selectedSymbol.name}</span>
+          {crumbCluster && levelModule && <>
+            <span className="atlas-breadcrumb__slash" aria-hidden="true">›</span>
+            <button className="atlas-crumb" type="button" onClick={() => go({ moduleId: levelModule.id, cluster: crumbCluster.id })} aria-current={level === 'cluster' ? 'location' : undefined} data-crumb="cluster">
+              {crumbCluster.label}
+            </button>
+          </>}
+          {showFile && levelFile && <>
+            <span className="atlas-breadcrumb__slash" aria-hidden="true">›</span>
+            <button className="atlas-crumb" type="button" title={levelFile.path} onClick={() => selectFile(levelFile.id)} aria-current={!selectedSymbol ? 'location' : undefined} data-crumb="file">
+              {basename(levelFile.path)}
+            </button>
+          </>}
+          {showFile && selectedSymbol && <>
+            <span className="atlas-breadcrumb__slash" aria-hidden="true">›</span>
+            <span className="atlas-crumb" aria-current="location" data-crumb="symbol">{selectedSymbol.name}</span>
           </>}
         </nav>
-        <div className="atlas-controls">
-          <div className="segmented" role="group" aria-label="Atlas view">
-            <button
-              type="button"
-              className={cn(!fileView && 'is-active')}
-              aria-pressed={!fileView}
-              onClick={() => {
-                if (selectedFinding) open({
-                  moduleId: selectedModule?.id,
-                  fileId: selectedFile?.id,
-                  findingId: selectedFinding.id,
-                  evidenceIndex: route.evidenceIndex,
-                  atlasView: 'modules',
-                })
-                else open()
-              }}
-            >
-              <LayersIcon size={13} /> Modules
-            </button>
-            <button
-              type="button"
-              className={cn(fileView && 'is-active')}
-              aria-pressed={fileView}
-              disabled={!selectedModule}
-              onClick={() => {
-                if (!selectedModule) return
-                if (selectedFile) open({
-                  moduleId: selectedModule.id,
-                  fileId: selectedFile.id,
-                  symbolId: route.symbolId,
-                  findingId: route.findingId,
-                  evidenceIndex: route.evidenceIndex,
-                  atlasView: 'files',
-                })
-                else selectModule(selectedModule.id)
-              }}
-            >
-              <FileIcon size={13} /> Files
-            </button>
-          </div>
-        </div>
+        {level !== 'zones' && (
+          <button type="button" className="text-action text-action--small atlas-zoomout" onClick={zoomOut}>
+            <ArrowLeftIcon size={13} /> Zoom out <kbd>Esc</kbd>
+          </button>
+        )}
       </div>
 
-      {(route.moduleId && !selectedModule || route.fileId && !selectedFile || route.symbolId && !selectedSymbol || route.findingId && !selectedFinding) && (
+      {(route.moduleId && !moduleById.get(route.moduleId) || route.fileId && !levelFile || route.symbolId && !selectedSymbol || route.findingId && !selectedFinding) && (
         <p className="atlas-notice" role="status">Part of this selection is unavailable in the current snapshot.</p>
       )}
 
-      <div className="atlas-layout">
-        <section ref={graphRegion} tabIndex={-1} className={cn('atlas-stage', fileView && 'is-file-view')} aria-label="Dependency graph">
-          {fileView && selectedModule ? (
-            <>
-              <ModuleFileMap
-                module={selectedModule}
+      <div className={cn('atlas-layout', !showInspector && 'is-solo')}>
+        <section ref={graphRegion} tabIndex={-1} className="atlas-stage" aria-label="Architecture graph" data-level={level}>
+          <div className={cn('zoom-layer is-base', showModule && 'is-covered')} data-level="zones" inert={showModule} onKeyDown={arrowNavigation}>
+            <ZoneMap
+              zones={zones}
+              openZones={openZones}
+              edges={moduleEdges}
+              zoneFindings={zoneFindings}
+              criticalByModule={criticalByModule}
+              selectedModuleId={showModule ? undefined : selectedModule?.id}
+              focusNodeIds={blastActive || (findingCrossesModules && !showModule) ? zoneFocusNodes : undefined}
+              focusEdgeIds={selectedFinding?.affected_edge_ids}
+              onToggleZone={(layer) => navigate({ ...route, zones: toggleZone(openZones, layer) })}
+              onSelectModule={selectModule}
+            />
+          </div>
+
+          <ZoomLayer show={showModule} originKey={levelModule ? `module:${levelModule.id}` : undefined} covered={showCluster || showFile} level="module" label={`Inside module ${levelModule?.name ?? ''}`}>
+            {levelModule && (
+              <ModuleZoom
+                key={levelModule.id}
+                module={levelModule}
+                modules={graph.modules}
                 files={graph.files}
                 edges={graph.edges}
-                selectedFileId={selectedFile?.id}
+                selectedFileId={levelFile?.id}
                 focusNodeIds={selectedFinding?.affected_node_ids}
                 focusEdgeIds={selectedFinding?.affected_edge_ids}
                 onSelectFile={selectFile}
-                height={520}
+                onOpenCluster={openCluster}
+                onOpenModule={selectModule}
               />
-              <MiniEdgeLegend />
-            </>
-          ) : (
-            <div className="atlas-graph-scroll" tabIndex={0} aria-label="Scrollable module graph">
-                <ArchitectureMap
-                  modules={graph.modules}
-                  edges={[...moduleEdges, ...coChangeByModule.values()]}
-                  findings={report.findings}
-                  selectedModuleId={selectedModule?.id}
-                  onSelectModule={selectModule}
-                  focusNodeIds={blastActive ? selectedFile?.blast_radius?.modules : affectedModules}
-                  focusEdgeIds={selectedFinding?.affected_edge_ids}
-                  height={520}
-                  wrap
-                />
-            </div>
-          )}
+            )}
+          </ZoomLayer>
+
+          <ZoomLayer show={showCluster} originKey={cluster ? `cluster:${cluster.id}` : undefined} covered={showFile} level="cluster" label={`Inside cluster ${cluster?.label ?? ''}`}>
+            {levelModule && cluster && (
+              <ModuleZoom
+                key={`${levelModule.id}/${cluster.id}`}
+                module={levelModule}
+                modules={graph.modules}
+                files={graph.files}
+                edges={graph.edges}
+                clusterId={cluster.id}
+                selectedFileId={levelFile?.id}
+                focusNodeIds={selectedFinding?.affected_node_ids}
+                focusEdgeIds={selectedFinding?.affected_edge_ids}
+                onSelectFile={selectFile}
+                onOpenCluster={openCluster}
+                onOpenModule={selectModule}
+              />
+            )}
+          </ZoomLayer>
+
+          <ZoomLayer show={showFile} originKey={levelFile ? `file:${levelFile.id}` : undefined} covered={false} level="file" label={`Inside file ${levelFile ? basename(levelFile.path) : ''}`}>
+            {levelFile && (
+              <FileSymbolMap
+                key={levelFile.id}
+                file={levelFile}
+                symbols={report.file_inspections?.[levelFile.id]?.symbols}
+                selectedSymbolId={route.symbolId}
+                onSelectSymbol={selectSymbol}
+              />
+            )}
+          </ZoomLayer>
         </section>
 
-        <aside ref={inspectorRegion} tabIndex={-1} className="atlas-inspector" aria-label="Inspector">
-          {selectedFinding && (
-            <FindingInspector
-              finding={selectedFinding}
-              activeEvidence={activeEvidence}
-              onSelectEvidence={(index) => showFinding(selectedFinding.id, index)}
-              onClose={() => selectedFile ? selectFile(selectedFile.id) : open()}
-              onOpenCase={() => navigate({ repo: summary.slug, name: 'finding', findingId: selectedFinding.id })}
-            />
-          )}
-          {sourcePath && (
-            <div className="atlas-source">
-              {!selectedFinding && selectedFile && (
-                <div className="atlas-symbols">
-                  {symbols.length > 0 ? (
-                    <label>
-                      <span>Jump to a definition</span>
-                      <select
-                        value={selectedSymbol ? symbolId(selectedSymbol) : ''}
-                        onChange={(event) => open({
-                          moduleId: selectedFile.module_id,
-                          fileId: selectedFile.id,
-                          symbolId: event.target.value || undefined,
-                          atlasView: 'files',
-                        })}
-                      >
-                        <option value="">Whole file</option>
-                        {symbols.map((symbol) => (
-                          <option key={symbolId(symbol)} value={symbolId(symbol)}>
-                            {symbol.name} · {symbol.kind} · L{symbol.start_line}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ) : <p>{inspection?.symbols ? 'No functions or classes detected.' : 'Symbol data is unavailable for this file.'}</p>}
-                </div>
-              )}
-              <CodeViewer
-                filePath={sourcePath}
-                refs={sourceRefs}
-                snippets={source.snippets}
-                highlightLabel={selectedSymbol ? 'definition' : 'cited'}
-                activeIndex={0}
-                loading={source.loading}
-                error={source.error}
-                onRetry={source.retry}
+        {showInspector && (
+          <aside ref={inspectorRegion} tabIndex={-1} className="atlas-inspector" aria-label="Inspector">
+            {selectedFinding && (
+              <FindingInspector
+                finding={selectedFinding}
+                activeEvidence={activeEvidence}
+                onSelectEvidence={(index) => showFinding(selectedFinding.id, index)}
+                onClose={() => go({ moduleId: route.moduleId, fileId: route.fileId, cluster: route.cluster })}
+                onOpenCase={() => navigate({ repo: summary.slug, name: 'finding', findingId: selectedFinding.id })}
               />
-            </div>
-          )}
-          {selectedFile ? (
-            <FileInspector
-              file={selectedFile}
-              moduleName={selectedModule?.name ?? ''}
-              onBack={() => selectModule(selectedFile.module_id)}
-              onShowBlastRadius={() => setBlastFileId(blastActive ? null : selectedFile.id)}
-              blastActive={blastActive}
-              moduleNames={Object.fromEntries(graph.modules.map((module) => [module.id, module.name]))}
-              inspection={inspection}
-              relatedFindings={relatedFindings}
-              onOpenFinding={showFinding}
-            />
-          ) : selectedModule ? (
-            <ModuleInspector
-              module={selectedModule}
-              files={moduleFiles}
-              findings={report.findings}
-              onClose={() => open()}
-              onUnfold={() => selectModule(selectedModule.id)}
-              onSelectFile={selectFile}
-              onOpenFinding={showFinding}
-            />
-          ) : !selectedFinding && (
-            <GuideInspector modules={weakest} findings={report.findings} onSelectModule={selectModule} />
-          )}
-        </aside>
+            )}
+            {sourcePath && (
+              <div className="atlas-source">
+                <CodeViewer
+                  filePath={sourcePath}
+                  refs={sourceRefs}
+                  snippets={source.snippets}
+                  highlightLabel={selectedSymbol ? 'definition' : 'cited'}
+                  activeIndex={0}
+                  loading={source.loading}
+                  error={source.error}
+                  onRetry={source.retry}
+                />
+              </div>
+            )}
+            {selectedFile ? (
+              <FileInspector
+                file={selectedFile}
+                moduleName={selectedModule?.name ?? ''}
+                onBack={() => selectModule(selectedFile.module_id)}
+                onShowBlastRadius={() => setBlastFileId(blastActive ? null : selectedFile.id)}
+                blastActive={blastActive}
+                moduleNames={Object.fromEntries(graph.modules.map((module) => [module.id, module.name]))}
+                inspection={inspection}
+                relatedFindings={relatedFindings}
+                onOpenFinding={showFinding}
+              />
+            ) : selectedModule && (
+              <ModuleInspector
+                module={selectedModule}
+                files={graph.files.filter((file) => file.module_id === selectedModule.id)}
+                findings={report.findings}
+                onClose={() => go({})}
+                onSelectFile={selectFile}
+                onOpenFinding={showFinding}
+              />
+            )}
+          </aside>
+        )}
       </div>
 
       <footer className="atlas-foot">
-        <span>Static import dependencies and Git co-change.</span>
+        <span className="atlas-foot__note">Static imports and detected HTTP calls, not runtime traffic.</span>
+        <span className="atlas-key" aria-label="Arrow legend">
+          <span className="atlas-key__item"><span className="legend-line legend-line--import" /> import</span>
+          {hasHttp && <span className="atlas-key__item"><span className="legend-line legend-line--http" /> HTTP call</span>}
+          <span className="atlas-key__item"><span className="legend-line legend-line--cycle" /> cycle</span>
+          <span className="atlas-key__item"><span className="legend-line legend-line--layer" /> layer break</span>
+        </span>
         <button
           type="button"
           className="text-action text-action--small"
@@ -416,104 +534,11 @@ function FindingInspector({ finding, activeEvidence, onSelectEvidence, onClose, 
   )
 }
 
-function GuideInspector({
-  modules,
-  findings,
-  onSelectModule,
-}: {
-  modules: RepoBundle['report']['graph']['modules']
-  findings: RepoBundle['report']['findings']
-  onSelectModule: (id: string) => void
-}) {
-  return (
-    <div className="inspector inspector--guide">
-      <header className="inspector__head">
-        <span className="eyebrow">Inspector</span>
-        <span className="mono muted">no selection</span>
-      </header>
-      <div className="inspector__scroll">
-        <div className="guide-intro">
-          <h2>Inspect the graph</h2>
-          <p>
-            Select a module to explore its files. Arrow direction follows imports.
-            Thicker lines show more imports between two modules.
-          </p>
-        </div>
-
-        <div className="guide-key">
-          <div className="guide-key__row">
-            <span className="guide-key__node">
-              <span className="health-dot good" />
-            </span>
-            <span>
-              <strong>Node</strong>
-              health dot, LOC and fan-in / out
-            </span>
-          </div>
-          <div className="guide-key__row">
-            <span className="guide-key__line guide-key__line--cycle" />
-            <span>
-              <strong>Cycle</strong>
-              reciprocal import path
-            </span>
-          </div>
-          <div className="guide-key__row">
-            <span className="guide-key__line guide-key__line--layer" />
-            <span>
-              <strong>Layer break</strong>
-              skips a declared boundary
-            </span>
-          </div>
-          <div className="guide-key__row">
-            <span className="guide-key__line guide-key__line--cochange" />
-            <span>
-              <strong>Co-change</strong>
-              shared Git history
-            </span>
-          </div>
-        </div>
-
-        <div className="guide-weakest">
-          <div className="guide-weakest__head">
-            <span className="eyebrow">Lowest health</span>
-            <span className="mono">open</span>
-          </div>
-          {modules.map((module) => (
-            <button
-              type="button"
-              key={module.id}
-              className="weak-module"
-              onClick={() => onSelectModule(module.id)}
-            >
-              <span className={cn('health-dot', healthTone(module.health_score))} />
-              <span className="weak-module__name">{module.name}</span>
-              <span className="weak-module__layer">{lowerFirst(module.layer)}</span>
-              <span className="weak-module__score">{module.health_score}</span>
-              <ArrowUpRightIcon size={13} />
-            </button>
-          ))}
-        </div>
-
-        <div className="guide-note">
-          <SeverityMark severity="critical" withLabel={false} />
-          <span>
-            {findings.filter((finding) => finding.severity === 'critical').length} critical
-            finding
-            {findings.filter((finding) => finding.severity === 'critical').length === 1 ? '' : 's'}{' '}
-            in this snapshot. Critical nodes are marked with a count.
-          </span>
-        </div>
-      </div>
-    </div>
-  )
-}
-
 function ModuleInspector({
   module,
   files,
   findings,
   onClose,
-  onUnfold,
   onSelectFile,
   onOpenFinding,
 }: {
@@ -521,7 +546,6 @@ function ModuleInspector({
   files: RepoBundle['report']['graph']['files']
   findings: RepoBundle['report']['findings']
   onClose: () => void
-  onUnfold: () => void
   onSelectFile: (fileId: string) => void
   onOpenFinding: (id: string) => void
 }) {
@@ -533,7 +557,7 @@ function ModuleInspector({
   return (
     <div className="inspector inspector--module">
       <header className="inspector__head">
-        <span className="eyebrow">Module / {lowerFirst(module.layer)}</span>
+        <span className="eyebrow">Module / {layerLabels[module.layer].label}</span>
         <button type="button" className="icon-button" onClick={onClose} aria-label="Clear selection">
           <CloseIcon size={15} />
         </button>
@@ -583,7 +607,7 @@ function ModuleInspector({
             <span className="archunit-flag__mark">A</span>
             {module.has_archunit_rule ? 'ArchUnit enforced' : 'No ArchUnit rule'}
           </span>
-          <span className="module-flags__layer">{module.layer}</span>
+          <span className="module-flags__layer">{layerLabels[module.layer].label}</span>
         </div>
 
         <div className="module-files">
@@ -648,17 +672,6 @@ function ModuleInspector({
           </div>
         )}
       </div>
-      <footer className="inspector__foot">
-        <button
-          type="button"
-          className="primary-button primary-button--wide"
-          onClick={onUnfold}
-          disabled={!sortedFiles.length}
-        >
-          Unfold {sortedFiles.length} file{sortedFiles.length === 1 ? '' : 's'}
-          <ArrowRightIcon size={15} />
-        </button>
-      </footer>
     </div>
   )
 }

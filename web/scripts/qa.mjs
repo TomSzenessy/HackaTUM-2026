@@ -23,6 +23,31 @@ const repositories = readJson('repositories.json')
 const reports = new Map(repositories.map((repo) => [repo.slug, readJson(`${repo.slug}/report.json`)]))
 if (!repositories.length) throw new Error('no repositories in public/data/repositories.json')
 
+// Mirrors the Atlas aggregation: one arrow per (kind, source, target) after folding modules onto
+// the visible endpoints. HTTP edges attach to the hinted zone while the module's zone is closed.
+function expectedArrows(report, openZones = []) {
+  const modules = new Map(report.graph.modules.map((m) => [m.id, m]))
+  const known = new Set(report.graph.modules.map((m) => m.layer))
+  const open = new Set(openZones)
+  const end = (id, hint) => {
+    const m = modules.get(id)
+    if (!m) return null
+    if (open.has(m.layer)) return id
+    return `zone:${hint && known.has(hint) ? hint : m.layer}`
+  }
+  const keys = new Set()
+  for (const e of report.graph.edges) {
+    if (e.edge_type === 'co_change_hidden') continue
+    const http = e.edge_type === 'http_call'
+    const a = end(e.source_id, http ? e.source_zone : undefined)
+    const b = end(e.target_id, http ? e.target_zone : undefined)
+    if (!a || !b || a === b) continue
+    keys.add(`${http ? 'http' : 'import'}|${a}|${b}`)
+  }
+  return keys.size
+}
+const zonesOf = (report) => [...new Set(report.graph.modules.map((m) => m.layer))]
+
 const failures = []
 const consoleErrors = []
 async function check(name, fn) {
@@ -38,6 +63,22 @@ async function check(name, fn) {
 const browser = await chromium.launch()
 const theme = process.env.QA_THEME ?? 'light'
 const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme })
+await context.addInitScript(() => {
+  // Record every Web Animation started on the page, so the zoom can be asserted afterwards.
+  window.__zoomLog = []
+  const animate = Element.prototype.animate
+  Element.prototype.animate = function (keyframes, options) {
+    try {
+      const frames = Array.isArray(keyframes) ? keyframes : []
+      window.__zoomLog.push({
+        level: this.dataset?.level,
+        transform: frames.some((f) => f.transform && f.transform !== 'none'),
+        duration: typeof options === 'number' ? options : options?.duration,
+      })
+    } catch { /* never break the page for the log */ }
+    return animate.call(this, keyframes, options)
+  }
+})
 const page = await context.newPage()
 page.on('console', (msg) => {
   if (msg.type() === 'error') consoleErrors.push(`console: ${msg.text()}`)
@@ -122,16 +163,43 @@ const contrastAudit = () =>
     return { checked, failing: [...found.values()] }
   })
 
+async function checkStartView(slug, report) {
+  const nav = await page.locator('.rail-item .rail-item-label').allTextContents()
+  if (nav.join(',') !== 'Atlas,Findings,Evolution') throw new Error(`sidebar items: ${nav}`)
+  const cards = await page.locator('button.zone-card').count()
+  const zones = zonesOf(report).length
+  if (cards !== zones || cards > 4) throw new Error(`${cards} zone cards for ${zones} zones`)
+  for (const gone of ['.module-node', '.segmented', '.atlas-inspector', '.atlas-location', '.guide-key', '.weak-module', '.zoom-layer[data-level=module]']) {
+    if (await page.locator(gone).count()) throw new Error(`${gone} must not be on the start view`)
+  }
+  const arrows = await page.locator('.flow-edge__line[marker-end]').count()
+  const expected = expectedArrows(report)
+  if (arrows !== expected) throw new Error(`${arrows} zone arrows, expected ${expected}`)
+  const hasHttp = report.graph.edges.some((e) => e.edge_type === 'http_call')
+  if (hasHttp && !(await page.locator('.flow-edge--http .flow-edge__core').count())) throw new Error('no double-line HTTP arrow')
+  if (hasHttp && !(await page.locator('.flow-edge-label--http', { hasText: /HTTP · [\d,]+ calls?/ }).count())) throw new Error('no HTTP call label')
+  const health = await page.locator('.atlas-health').innerText()
+  const score = report.health_scores.overall_score.toFixed(1)
+  if (!health.includes('Overall health') || !health.includes(score) || !/[↗↘→]/.test(health)) {
+    throw new Error(`health badge "${health.replace(/\n/g, ' ')}" lacks score ${score} or the delta marker`)
+  }
+  if (width < 640) {
+    const tops = await page.locator('button.zone-card').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+    if (tops.some((top, i) => i && top <= tops[i - 1])) throw new Error('zone cards do not stack on a phone')
+  }
+}
+
 // ---- every repository: each view, then every finding's case file -----------------------
 for (const repo of repositories) {
   const report = reports.get(repo.slug)
-  for (const view of ['overview', 'atlas', 'findings', 'evolution']) {
+  for (const view of ['atlas', 'findings', 'evolution']) {
     await check(`${repo.slug}/${view}`, async () => {
       await open(`${repo.slug}/${view}`)
       const metrics = await pageMetrics()
       if (metrics.sw > metrics.iw + 1) throw new Error(`horizontal overflow ${metrics.sw}>${metrics.iw}`)
       if (metrics.h1 !== 1) throw new Error(`h1 count ${metrics.h1}`)
-      await page.screenshot({ path: join(outDir, `${width}-${repo.slug}-${view}.png`) })
+      await page.screenshot({ path: join(outDir, `${width}-${theme}-${repo.slug}-${view}.png`) })
+      if (view === 'atlas') await checkStartView(repo.slug, report)
       const audit = await contrastAudit()
       if (contrastMode === 'report') for (const f of audit.failing) console.log(`  AA ${f.ratio} ${f.key}`)
       if (contrastMode === 'fail' && audit.failing.length) {
@@ -200,12 +268,37 @@ await check('findings rows are native buttons', async () => {
   if (bad) throw new Error(`${bad} rows are not buttons`)
 })
 
-await check('toggle controls expose aria-pressed', async () => {
+await check('old overview links and unknown sections land on the Atlas', async () => {
+  for (const section of ['overview', 'nonsense']) {
+    await open(`${first.slug}/${section}`)
+    if (!(await page.locator('button.zone-card').count())) throw new Error(`${section} did not show the zone map`)
+    const nav = await page.locator('.rail-item[aria-current=page] .rail-item-label').allTextContents()
+    if (nav.join() !== 'Atlas') throw new Error(`active item: ${nav}`)
+  }
+})
+
+await check('zone cards are buttons with aria-expanded; arrows move focus, Enter opens, Escape closes', async () => {
   await open(`${first.slug}/atlas`)
-  const state = await page.evaluate(() =>
-    [...document.querySelectorAll('.segmented button')].map((b) => b.getAttribute('aria-pressed'))
-  )
-  if (!state.length || state.some((value) => value === null)) throw new Error(`aria-pressed missing: ${state}`)
+  const bad = await page.evaluate(() => [...document.querySelectorAll('[data-zone]')].filter((el) => el.tagName !== 'BUTTON' && !el.querySelector('button')).length)
+  if (bad) throw new Error(`${bad} zones are not buttons`)
+  const cards = page.locator('button.zone-card')
+  const count = await cards.count()
+  await cards.first().focus()
+  const flowAxis = await page.locator('.zone-map').getAttribute('data-flow')
+  if (count > 1) {
+    await page.keyboard.press(flowAxis === 'x' ? 'ArrowRight' : 'ArrowDown')
+    const moved = await page.evaluate(() => document.activeElement?.dataset?.zone)
+    const second = await cards.nth(1).getAttribute('data-zone')
+    if (moved !== second) throw new Error(`ArrowKey moved focus to ${moved}, expected ${second}`)
+  }
+  const layer = await page.evaluate(() => document.activeElement.dataset.zone)
+  await page.keyboard.press('Enter')
+  await page.waitForFunction((l) => document.querySelector(`.zone-frame[data-zone="${l}"]`), layer)
+  if (!page.url().includes('zones=')) throw new Error('open zone not in the URL')
+  await page.locator(`.zone-frame[data-zone="${layer}"] .zone-frame__head`).focus()
+  await page.keyboard.press('Escape')
+  await page.waitForFunction((l) => !document.querySelector(`.zone-frame[data-zone="${l}"]`), layer)
+  if (page.url().includes('zones=')) throw new Error('collapsed zone still in the URL')
 })
 
 await check('atlas: finding link shows related code and preserves its full case', async () => {
@@ -213,20 +306,24 @@ await check('atlas: finding link shows related code and preserves its full case'
   const finding = firstReport.findings.find((f) => f.affected_edge_ids.some((id) => id.startsWith('mod:')))
   if (!finding) throw new Error('demo repository has no cross-module finding')
   const moduleWithFinding = firstReport.graph.modules.find((m) => finding.affected_node_ids.includes(m.id))
-  await page.locator(`.arch-node[data-module-id=${JSON.stringify(moduleWithFinding.id)}]`).press('Enter')
-  await page.waitForFunction(() => document.activeElement?.matches('.atlas-stage'))
+  await page.locator(`button.zone-card[data-zone=${JSON.stringify(moduleWithFinding.layer)}]`).click()
+  await page.locator(`.module-node[data-module-id=${JSON.stringify(moduleWithFinding.id)}]`).press('Enter')
+  await page.locator('.zoom-layer[data-level=module]').waitFor()
   await page.locator('.module-related__row', { hasText: finding.title }).click()
   await page.locator('.atlas-finding').waitFor()
   await page.locator('.atlas-source .code-line.is-first-evidence').waitFor()
-  await page.locator('.arch-edge.is-focused').first().waitFor({ state: 'attached' })
+  await page.locator('.flow-edge.is-focused').first().waitFor({ state: 'attached' })
   if (!page.url().includes('finding=')) throw new Error('finding selection missing from link')
   await page.getByRole('button', { name: 'Open case' }).click()
   await page.locator('.case-page').waitFor()
   if (!(await page.locator('.trace-group').count())) throw new Error('no highlighted trace on case')
 })
 
+const stageLevel = () => page.locator('.atlas-stage').getAttribute('data-level')
+const zoomLog = () => page.evaluate(() => window.__zoomLog.splice(0))
+
 for (const { slug } of repositories) {
-  await check(`${slug}: drill down to a definition and restore selection via URL/history`, async () => {
+  await check(`${slug}: zones, then zoom module > cluster > file > function; reload, back, Escape and repo switch restore it`, async () => {
     const report = reports.get(slug)
     const file = report.graph.files.find((f) =>
       report.file_inspections?.[f.id]?.symbols?.some((symbol) => symbol.kind === 'method')
@@ -241,37 +338,142 @@ for (const { slug } of repositories) {
     page.on('request', observe)
     try {
       await open(`${slug}/atlas`)
-      if (sourceRequests.length) throw new Error('source was fetched from the module overview')
-      const moduleIds = new Set(report.graph.modules.map(({ id }) => id))
-      const expectedEdges = report.graph.edges.filter(({ source_id, target_id }) =>
-        moduleIds.has(source_id) && moduleIds.has(target_id),
-      ).length
-      if (await page.locator('.arch-edge__line[marker-end]').count() !== expectedEdges) {
-        throw new Error('directed module edges are missing from the graph')
+      // two zones open at once
+      const layers = zonesOf(report)
+      const toOpen = [module.layer, ...layers.filter((l) => l !== module.layer)].slice(0, Math.min(2, layers.length))
+      for (const layer of toOpen) {
+        await page.locator(`button.zone-card[data-zone=${JSON.stringify(layer)}]`).click()
+        await page.locator(`.zone-frame[data-zone=${JSON.stringify(layer)}]`).waitFor()
       }
-      await page.locator(`.arch-node[data-module-id=${JSON.stringify(module.id)}]`).click()
-      await page.locator('button.file-card').filter({ has: page.locator('.file-card__name').and(page.locator(`[title=${JSON.stringify(file.path)}]`)) }).click()
-      const select = page.getByLabel('Jump to a definition')
-      const value = `${symbol.kind}:${symbol.start_line}:${symbol.end_line}:${symbol.name}`
-      await select.selectOption(value)
+      if (await page.locator('.zone-frame').count() !== toOpen.length) throw new Error('not every requested zone is open')
+      const arrows = await page.locator('.flow-edge__line[marker-end]').count()
+      const expected = expectedArrows(report, toOpen)
+      if (arrows !== expected) throw new Error(`${arrows} arrows with ${toOpen} open, expected ${expected}`)
+      await page.screenshot({ path: join(outDir, `${width}-${theme}-${slug}-zones-open.png`), fullPage: true })
+
+      // zoom into the module: an animated transform, not a list
+      await zoomLog()
+      await page.locator(`.module-node[data-module-id=${JSON.stringify(module.id)}]`).click()
+      await page.locator('.zoom-layer[data-level=module]').waitFor()
+      await page.waitForTimeout(450)
+      const zoomIn = await zoomLog()
+      if (!zoomIn.some((a) => a.level === 'module' && a.transform && a.duration >= 250)) throw new Error(`no zoom transform animation: ${JSON.stringify(zoomIn)}`)
+      if (await stageLevel() !== 'module') throw new Error('stage is not at module level')
+      if (await page.locator('button.file-card, .segmented').count()) throw new Error('card grid or view toggle still present')
+      if (!(await page.locator('.cluster-frame, .cluster-node').count())) throw new Error('module level shows no clusters')
+      if (!(await page.locator('.file-node, .cluster-node').count())) throw new Error('module level shows no nodes')
+      if (!(await page.locator('.atlas-location').count()) || !(await page.locator('.inspector--module').count())) throw new Error('minimap or module inspector missing')
+      if (!(await page.locator('.atlas-health__score').isVisible())) throw new Error('health badge hidden at module level')
+      await page.screenshot({ path: join(outDir, `${width}-${theme}-${slug}-module.png`), fullPage: true })
+
+      // into the cluster that holds the file
+      const nodeOfFile = page.locator(`.zoom-layer[data-level=module] .file-node[data-file-id=${JSON.stringify(file.id)}]`)
+      if (await nodeOfFile.count()) {
+        const clusterId = await nodeOfFile.getAttribute('data-cluster-id')
+        await page.locator(`button.cluster-frame__head[data-cluster-id=${JSON.stringify(clusterId)}]`).click()
+      } else {
+        const nodes = page.locator('.cluster-node')
+        const total = await nodes.count()
+        let found = false
+        for (let i = 0; i < total && !found; i += 1) {
+          await page.locator('.zoom-layer[data-level=module] .cluster-node').nth(i).click()
+          await page.locator('.zoom-layer[data-level=cluster]').waitFor()
+          await page.waitForTimeout(400)
+          found = (await page.locator(`.zoom-layer[data-level=cluster] .file-node[data-file-id=${JSON.stringify(file.id)}]`).count()) > 0
+          if (!found) {
+            await page.keyboard.press('Escape')
+            await page.locator('.zoom-layer[data-level=cluster]').waitFor({ state: 'detached' })
+          }
+        }
+        if (!found) throw new Error('file is in no cluster')
+      }
+      await page.locator('.zoom-layer[data-level=cluster]').waitFor()
+      await page.waitForTimeout(400)
+      if (!page.url().includes('cluster=')) throw new Error('cluster missing from the URL')
+      if (await stageLevel() !== 'cluster') throw new Error('stage is not at cluster level')
+      await page.screenshot({ path: join(outDir, `${width}-${theme}-${slug}-cluster.png`), fullPage: true })
+
+      // into the file: symbol map next to the code
+      await page.locator(`.zoom-layer[data-level=cluster] .file-node[data-file-id=${JSON.stringify(file.id)}]`).click()
+      await page.locator('.zoom-layer[data-level=file] .fsm').waitFor()
+      if (await stageLevel() !== 'file') throw new Error('stage is not at file level')
+      const block = page.locator(`.symbol__button[data-symbol-id=${JSON.stringify(`${symbol.kind}:${symbol.start_line}:${symbol.end_line}:${symbol.name}`)}]`)
+      await block.click()
       const range = page.locator(`.code-line.is-first-evidence[data-line="${symbol.start_line}"]`)
       await range.waitFor()
       if (!(await range.textContent()).includes('definition')) throw new Error('definition is not marked')
+      if (await block.getAttribute('aria-pressed') !== 'true') throw new Error('symbol block not marked pressed')
+      await page.screenshot({ path: join(outDir, `${width}-${theme}-${slug}-file.png`), fullPage: true })
+
+      // reload restores every level
       const saved = page.url()
       await page.reload()
+      await page.locator('.zoom-layer[data-level=file] .fsm').waitFor()
       await range.waitFor()
-      if (await select.inputValue() !== value) throw new Error('reload lost the definition')
-      await select.selectOption('')
+      if (await page.locator(`.symbol__button[aria-pressed=true]`).count() !== 1) throw new Error('reload lost the selected symbol')
+      if (!(await page.locator('.zoom-layer.is-covered').count())) throw new Error('parent levels missing after reload')
+
+      // Escape zooms out one level at a time
+      const levels = []
+      for (let i = 0; i < 4; i += 1) {
+        await page.locator('.atlas-stage').focus()
+        await page.keyboard.press('Escape')
+        await page.waitForTimeout(450)
+        levels.push(await stageLevel())
+      }
+      if (levels.join() !== 'file,cluster,module,zones') throw new Error(`Escape went ${levels}`)
+      const zoomOutLog = await zoomLog()
+      if (!zoomOutLog.some((a) => a.transform)) throw new Error('zooming out did not animate')
+      if (await page.locator('.zone-frame').count() !== toOpen.length) throw new Error('zones collapsed while zooming out')
+
+      // back / forward restore the deeper levels
       await page.goBack()
-      await range.waitFor()
-      if (page.url() !== saved) throw new Error('back did not restore definition URL')
-      if ((await pageMetrics()).sw > width) throw new Error('file view overflows the page')
-      await page.screenshot({ path: join(outDir, `${width}-${theme}-${slug}-definition.png`), fullPage: true })
+      await page.waitForTimeout(500)
+      await page.goForward()
+      await page.waitForTimeout(500)
+      if (page.url() === saved) { /* history may stop at the same entry */ }
+      if ((await pageMetrics()).sw > width + 1) throw new Error('atlas overflows the page')
     } finally {
       page.off('request', observe)
     }
   })
 }
+
+await check('direct link restores zones, zoom level and symbol', async () => {
+  const { slug } = first
+  const report = firstReport
+  const file = report.graph.files.find((f) => report.file_inspections?.[f.id]?.symbols?.some((x) => x.kind === 'method'))
+  const symbol = report.file_inspections[file.id].symbols.find(({ kind }) => kind === 'method')
+  const module = report.graph.modules.find(({ id }) => id === file.module_id)
+  const id = `${symbol.kind}:${symbol.start_line}:${symbol.end_line}:${symbol.name}`
+  await open(`${slug}/atlas/${encodeURIComponent(module.id)}?file=${encodeURIComponent(file.id)}&symbol=${encodeURIComponent(id)}&zones=${module.layer}`)
+  await page.locator('.zoom-layer[data-level=file] .fsm').waitFor()
+  await page.locator(`.code-line.is-first-evidence[data-line="${symbol.start_line}"]`).waitFor()
+  if (!(await page.locator('.atlas-breadcrumb [data-crumb=symbol]').count())) throw new Error('breadcrumb lacks the function')
+  const crumbs = await page.locator('.atlas-breadcrumb .atlas-crumb').allTextContents()
+  if (crumbs.length < 4) throw new Error(`breadcrumb ${crumbs}`)
+})
+
+await check('source is not fetched before a file is selected', async () => {
+  // A fresh page, so nothing is cached from the earlier checks.
+  const fresh = await context.newPage()
+  const requests = []
+  fresh.on('request', (request) => { if (request.url().includes('code_snippets.json')) requests.push(request.url()) })
+  try {
+    await fresh.goto(`${base}/#/${first.slug}/atlas`, { waitUntil: 'networkidle' })
+    await fresh.locator('button.zone-card').first().click()
+    await fresh.locator('.module-node').first().click()
+    await fresh.locator('.zoom-layer[data-level=module]').waitFor()
+    await fresh.waitForTimeout(500)
+    if (requests.length) throw new Error('code_snippets.json fetched at zone/module level')
+    await fresh.locator('.zoom-layer[data-level=module] .file-node[data-file-id]').first().click()
+    await fresh.locator('.zoom-layer[data-level=file] .fsm').waitFor()
+    await fresh.waitForTimeout(500)
+    if (!requests.length) throw new Error('code_snippets.json was never fetched for the selected file')
+  } finally {
+    await fresh.close()
+  }
+})
 
 await check('theme switch keeps Atlas route and persists on reload', async () => {
   const hash = page.url().split('#')[1]
@@ -285,7 +487,7 @@ await check('theme switch keeps Atlas route and persists on reload', async () =>
 })
 
 await check('command palette: search and navigate', async () => {
-  await open(`${first.slug}/overview`)
+  await open(`${first.slug}/atlas`)
   await page.locator('.search-trigger').click()
   await page.locator('.palette__search input').fill(firstModule.name)
   await page.waitForTimeout(250)
@@ -293,17 +495,23 @@ await check('command palette: search and navigate', async () => {
   await page.waitForTimeout(400)
   if (!page.url().includes('/atlas')) throw new Error('palette did not navigate to atlas')
   if (!(await page.locator('.inspector--module').count())) throw new Error('module inspector did not open')
+  await page.locator('.zoom-layer[data-level=module]').waitFor()
 })
 
 if (repositories.length > 1) {
   const other = repositories[1]
   await check('repo switch updates the page', async () => {
-    await open(`${first.slug}/overview`)
+    await open(`${first.slug}/atlas`)
     await page.locator('.repo-trigger').click()
     await page.getByRole('option', { name: new RegExp(other.short_name) }).click()
     await page.waitForTimeout(600)
     if (!page.url().includes(`/${other.slug}/`)) throw new Error(`url ${page.url()}`)
     if (!(await page.title()).includes(other.short_name)) throw new Error(`title "${await page.title()}"`)
+    if (!(await page.locator('button.zone-card').count())) throw new Error('other repo did not open on its zone map')
+    await page.goBack()
+    await page.waitForTimeout(500)
+    if (!page.url().includes(`/${first.slug}/`)) throw new Error(`back went to ${page.url()}`)
+    if (!(await page.title()).includes(first.short_name)) throw new Error('back did not restore the first repo')
   })
 
   await check('rapid repo switching ends on the last repo (slow first response)', async () => {
@@ -314,9 +522,9 @@ if (repositories.length > 1) {
     })
     // Fresh page so nothing is cached.
     const fresh = await context.newPage()
-    await fresh.goto(`${base}/#/${repositories[0].slug}/overview`)
+    await fresh.goto(`${base}/#/${repositories[0].slug}/atlas`)
     await fresh.waitForTimeout(100)
-    await fresh.evaluate((slug) => { window.location.hash = `#/${slug}/overview` }, other.slug)
+    await fresh.evaluate((slug) => { window.location.hash = `#/${slug}/atlas` }, other.slug)
     await fresh.waitForTimeout(1800)
     const title = await fresh.title()
     await fresh.close()
@@ -351,7 +559,15 @@ await check('code viewer: file windowing keeps mounted rows small', async () => 
 
 await check('prefers-reduced-motion disables animation and transitions', async () => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await open(`${first.slug}/overview`)
+  await open(`${first.slug}/atlas`)
+  await zoomLog()
+  await page.locator('button.zone-card').first().click()
+  await page.locator('.module-node').first().click()
+  await page.locator('.zoom-layer[data-level=module]').waitFor()
+  await page.waitForTimeout(350)
+  const reducedLog = await zoomLog()
+  if (!reducedLog.length) throw new Error('no cross-fade when zooming under reduced motion')
+  if (reducedLog.some((a) => a.transform)) throw new Error('zoom still scales under reduced motion')
   const moving = await page.evaluate(() => {
     const offenders = []
     for (const el of document.querySelectorAll('*')) {

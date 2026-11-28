@@ -30,10 +30,11 @@ export const classificationLabels: Record<DiffClassification, string> = {
   ai_induced_decay: 'AI-induced decay',
 }
 
+/** `layer` in the bundle means the zone of the architecture a module belongs to. */
 export const layerLabels: Record<Layer, { index: string; label: string }> = {
-  frontend: { index: '01', label: 'Surface' },
-  controller: { index: '02', label: 'Interface' },
-  service: { index: '03', label: 'Domain' },
+  frontend: { index: '01', label: 'Frontend' },
+  controller: { index: '02', label: 'API' },
+  service: { index: '03', label: 'Business logic' },
   repository: { index: '04', label: 'Data' },
 }
 
