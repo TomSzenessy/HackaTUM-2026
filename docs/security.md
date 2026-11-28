@@ -130,6 +130,10 @@ known slow German legal site with a documented manual-review exception; a 403,
 
 - Pin dependencies and action revisions; generate lockfiles; review licenses and
   install scripts; enable dependency/security updates.
+- This project: Dependabot watches GitHub Actions and pip (`engine/`, `studio/`). The
+  npm entry and the CI Node step left with the deprecated `web/` app (#62). Studio's
+  Playwright checks install from `studio/tests/package.json`, which Dependabot does
+  not watch: audit its lockfile by hand before a release.
 - Give CI least privilege, no unnecessary secrets, read-only credentials by
   default, and isolated untrusted pull-request execution.
 - Run the package manager's native audit on the committed lockfile before a

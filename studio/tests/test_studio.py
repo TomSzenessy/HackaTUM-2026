@@ -142,6 +142,16 @@ def test_a_renamed_import_still_shows_where_it_is_used(tmp_path):
     assert use["lines"] == list(range(5, 50)) and use["decl"][0] == 1
 
 
+def test_parallel_parse_matches_one_by_one_in_input_order(tmp_path):
+    for n in range(5):
+        (tmp_path / f"m{n}.py").write_text(f"class M{n}:\n    def run(self, x):\n        return x + {n}\n")
+    files = [SourceFile(f"m{n}.py", tmp_path / f"m{n}.py", "python", "", "") for n in range(5)]
+    files.insert(2, SourceFile("gone.py", tmp_path / "gone.py", "python", "", ""))  # unreadable: left out, not fatal
+    parsed = pipeline.parse_units(files, lambda *_: None)
+    assert parsed == [source.parse_or_none(f) for f in files]
+    assert parsed[2] is None and [u.path for u in parsed if u] == [f"m{n}.py" for n in range(5)]
+
+
 @pytest.mark.parametrize("path,expected", [
     ("src/app.py", "app_render.py"),
     ("src/__init__.py", "init_render.py"),
