@@ -16,7 +16,7 @@ _PLACEHOLDER = re.compile(r"^<[^>]*>$")
 
 
 def _default_env_path() -> Path:
-    return Path(__file__).resolve().parents[1] / ".env"
+    return Path(__file__).resolve().parents[2] / ".env"  # engine/core/envfile.py -> repository root
 
 
 def read_env_file(path: Path | None = None) -> dict[str, str]:

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.filters import SourceFile
-from engine.parser import parse_source_file
+from engine.core.code import SourceFile
+from engine.analysis.parser import parse_source_file
 
 
 def _parse(tmp_path: Path, rel: str, text: str, language: str):

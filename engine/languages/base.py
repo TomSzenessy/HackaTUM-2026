@@ -12,8 +12,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from engine.filters import SourceFile
-    from engine.parser import ParsedFile
+    from engine.core.code import SourceFile
+    from engine.core.code import ParsedFile
 
 
 @dataclass(frozen=True)

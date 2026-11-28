@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.config import LAYER_RULES
-from engine.filters import discover_source_files
-from engine.graph import build_dependency_graph
+from engine.core.config import LAYER_RULES
+from engine.analysis.filters import discover_source_files
+from engine.analysis.graph import build_dependency_graph
 from engine.intended import (
     DEFAULT_SOURCES,
     IntendedContext,
@@ -21,7 +21,8 @@ from engine.intended import (
 )
 from engine.intended.adapters import from_archunit_rule, from_layer_rule, from_module_api_rule
 from engine.intended.model import FileFacts
-from engine.parser import ArchUnitRule, ModuleApiRule, parse_source_file
+from engine.analysis.parser import parse_source_file
+from engine.intended.archunit_rules import ArchUnitRule, ModuleApiRule
 from engine.tests.test_architecture_characterization import FIXTURES, _snapshot, _write
 
 
@@ -219,7 +220,7 @@ def test_comparison_is_idempotent_and_deterministic(tmp_path: Path) -> None:
 
 
 def test_declared_origins_match_the_old_hash_input(tmp_path: Path) -> None:
-    from engine.parser import extract_archunit_rules, extract_module_api_rules
+    from engine.intended.archunit_rules import extract_archunit_rules, extract_module_api_rules
 
     parsed, ctx = _repo(tmp_path, "java_declared")
     _, intended, _ = analyze_architecture(tmp_path, parsed, ctx)

@@ -12,7 +12,7 @@ import re
 from functools import lru_cache
 from pathlib import PurePosixPath
 
-from engine.parser import MethodInfo, ParsedFile
+from engine.core.code import MethodInfo, ParsedFile
 
 ROLES = ("logic", "entity", "dto", "constants", "generated", "test", "config", "entrypoint")
 

@@ -2,7 +2,7 @@
 
 Three steps, each replaceable on its own:
 
-1. actual graph: `engine.graph.build_dependency_graph(parsed_files)`, imports only
+1. actual graph: `engine.analysis.graph.build_dependency_graph(parsed_files)`, imports only
 2. intended graph: `build_intended_graph(...)` from providers (`IntendedSource`) and metrics (`IntendedMetric`)
 3. comparison: `compare_architectures(intended, actual)`, which checks every actual edge against the
    rules and fills the rule fields of `actual`
@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from pathlib import Path
 
-from engine.graph import GraphAnalysis, build_dependency_graph
+from engine.analysis.graph import GraphAnalysis, build_dependency_graph
 from engine.intended.build import build_intended_graph
 from engine.intended.compare import ArchitectureComparison, EdgeViolation, compare_architectures
 from engine.intended.mapping import map_rules_to_modules
@@ -33,8 +33,9 @@ from engine.intended.sources import (
     LayerConventionSource,
 )
 from engine.intended.workspace import WorkspaceDependencySource
-from engine.filters import SourceFile, discover_doc_files, discover_source_files
-from engine.parser import ParsedFile
+from engine.analysis.filters import discover_doc_files, discover_source_files
+from engine.core.code import SourceFile
+from engine.core.code import ParsedFile
 
 
 def discover_with_context(repo_root: Path) -> tuple[list[SourceFile], IntendedContext]:

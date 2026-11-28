@@ -1,4 +1,4 @@
-"""Rows for the intended-architecture tables of `engine.db.AnalysisDB` (#39).
+"""Rows for the intended-architecture tables of `engine.core.db.AnalysisDB` (#39).
 
 Pure functions from the intended architecture and the per-edge rule check to DuckDB rows, so
 the pipeline only inserts them and tests can check them without a database.

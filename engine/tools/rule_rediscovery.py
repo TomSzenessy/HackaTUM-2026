@@ -11,7 +11,7 @@ rules (`extract_module_api_rules`) are compared with that inference:
   internal subpackages (service, repository, web, ...), i.e. candidate rules, with evidence
 
 Usage:
-    python -m engine.rule_rediscovery --repo /path/to/Artemis
+    python -m engine.tools.rule_rediscovery --repo /path/to/Artemis
 """
 
 from __future__ import annotations
@@ -21,9 +21,11 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from engine.graph import GraphAnalysis
+from engine.analysis.graph import GraphAnalysis
 from engine.intended import analyze_architecture, discover_with_context
-from engine.parser import ModuleApiRule, ParsedFile, parse_source_file
+from engine.analysis.parser import parse_source_file
+from engine.core.code import ParsedFile
+from engine.intended.archunit_rules import ModuleApiRule
 
 INTERNAL_HINTS = ("service", "repository", "web", "internal", "impl", "config")
 

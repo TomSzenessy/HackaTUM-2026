@@ -8,15 +8,15 @@ from typing import TYPE_CHECKING
 
 import networkx as nx
 
-from engine.graph import has_layered_convention
+from engine.analysis.graph import has_layered_convention
 from engine.intended.mapping import map_rules_to_modules
 from engine.intended.metrics import DEFAULT_METRICS, IntendedMetric
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedContext, IntendedRule
 from engine.intended.sources import DEFAULT_SOURCES, IntendedSource
-from engine.parser import ParsedFile
+from engine.core.code import ParsedFile
 
 if TYPE_CHECKING:
-    from engine.graph import GraphAnalysis
+    from engine.analysis.graph import GraphAnalysis
 
 
 def build_intended_graph(

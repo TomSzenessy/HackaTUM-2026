@@ -11,9 +11,9 @@ It only reads static JSON from `web/public/data/`; there is no server and no key
 
 ## Web data contract
 
-The engine's native `report.json` (`engine/models.py`) is the full analysis.
+The engine's native `report.json` (`engine/core/models.py`) is the full analysis.
 The web app reads a smaller, presentation-shaped projection written by
-`engine/ui_export.py` (types in `web/src/types.ts`):
+`engine/export/ui_export.py` (types in `web/src/types.ts`):
 
 - `web/public/data/repositories.json` — switcher summaries (slug, name, score, drift class).
 - `web/public/data/<slug>/report.json` — `meta`, `health_scores`, `graph`
@@ -31,10 +31,10 @@ Regenerate one repository:
 
 ```bash
 .venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --no-llm
-.venv/bin/python -m engine.ui_export --report /tmp/out/artemis/report.json \
+.venv/bin/python -m engine.export.ui_export --report /tmp/out/artemis/report.json \
   --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis \
   --slug artemis --name ls1intum/Artemis --description "..." --out web/public/data
-.venv/bin/python -m engine.enrich_bundles --data-root web/public/data
+.venv/bin/python -m engine.export.enrich_bundles --data-root web/public/data
 ```
 
 The last pass replaces fallback TF-IDF peers with real neural embeddings for

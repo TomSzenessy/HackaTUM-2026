@@ -10,7 +10,7 @@ from typing import Literal
 
 import networkx as nx
 
-from engine.parser import ParsedFile
+from engine.core.code import ParsedFile
 
 RuleKind = Literal["forbidden", "allowed_only", "allowed", "only_depends_on", "only_accessed_by"]
 ANY_NODE = "*"  # intended-graph node for "any code outside the rule's target"
@@ -24,7 +24,7 @@ class FileFacts:
     layer: str
     package: str | None
     class_name: str  # file stem, the public type of a Java file
-    module: str = ""  # the actual module (`engine.filters.infer_module`), node id of the actual module graph
+    module: str = ""  # the actual module (`engine.languages.conventions.infer_module`), node id of the actual module graph
 
     @classmethod
     def of(cls, pf: ParsedFile) -> FileFacts:
@@ -41,11 +41,11 @@ class FileFacts:
 class Selector:
     """A set of files; every field that is set must match (logical AND), an empty selector matches all.
 
-    - `layer`: the inferred layer (`engine.filters.infer_layer`) equals it
+    - `layer`: the inferred layer (`engine.languages.conventions.infer_layer`) equals it
     - `package_contains`: the Java package contains it (ArchUnit `..repository..` patterns)
     - `package_prefix`: the Java package is it or one of its subpackages (module boundaries)
     - `path_glob`: the repository-relative path matches it (`fnmatch`, for languages without packages)
-    - `module`: the actual module (`engine.filters.infer_module`) equals it, e.g. `java:exam`
+    - `module`: the actual module (`engine.languages.conventions.infer_module`) equals it, e.g. `java:exam`
     - `path_regex`: the repository-relative path matches it (`re.search`, dependency-cruiser)
     - `any_of`: at least one of these selectors matches (a layer defined by several packages)
     - `not_any`: none of these selectors matches (exceptions: `!pattern`, `pathNot`)
@@ -196,8 +196,8 @@ class IntendedContext:
     """
 
     archunit_files: list[Path] = field(default_factory=list)
-    doc_files: list[Path] = field(default_factory=list)  # Markdown docs (engine.filters.discover_doc_files)
-    # rule and build files by kind, from `engine.filters.discover_source_files(config_out=...)`:
+    doc_files: list[Path] = field(default_factory=list)  # Markdown docs (engine.analysis.filters.discover_doc_files)
+    # rule and build files by kind, from `engine.analysis.filters.discover_source_files(config_out=...)`:
     # "package_json", "biome", "eslint", "dependency_cruiser", "nx_project", "importlinter", "setup_cfg",
     # "pyproject", "tach"
     config_files: dict[str, list[Path]] = field(default_factory=dict)

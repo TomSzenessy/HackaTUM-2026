@@ -13,8 +13,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Protocol, runtime_checkable
 
-from engine.config import LAYER_RULES
-from engine.graph import has_layered_convention
+from engine.core.config import LAYER_RULES
+from engine.analysis.graph import has_layered_convention
 from engine.intended.adapters import from_archunit_rule, from_layer_rule, from_module_api_rule
 from engine.intended.archunit import extract_generic_archunit_rules
 from engine.intended.docs import read_documents, rules_from_docs
@@ -22,7 +22,8 @@ from engine.intended.ecosystems import GoInternalSource, ImportLinterSource, Tac
 from engine.intended.lint import BiomeSource, DependencyCruiserSource, EslintSource, NxSource
 from engine.intended.workspace import Workspace, WorkspaceDependencySource
 from engine.intended.model import FileFacts, IntendedContext, IntendedRule
-from engine.parser import ParsedFile, extract_archunit_rules, extract_module_api_rules
+from engine.core.code import ParsedFile
+from engine.intended.archunit_rules import extract_archunit_rules, extract_module_api_rules
 
 
 @runtime_checkable
@@ -38,7 +39,7 @@ class IntendedSource(Protocol):
 class JavaArchUnitSource:
     """ArchUnit rules from the collected ArchUnit test files.
 
-    The original `noClasses()` package pair and module-API test hierarchies (`engine.parser`), plus
+    The original `noClasses()` package pair and module-API test hierarchies (`engine.analysis.parser`), plus
     the other common forms (`engine.intended.archunit`): package lists, `classes().should().only...`
     and `layeredArchitecture()`.
     """

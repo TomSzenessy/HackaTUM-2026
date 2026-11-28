@@ -17,11 +17,11 @@ from pathlib import Path
 
 import networkx as nx
 
-from engine.git_forensics import analyze_git_history
-from engine.models import ArchitectureReport, DriftClassification, HotspotShift, SnapshotDiff
+from engine.analysis.git_forensics import analyze_git_history
+from engine.core.models import ArchitectureReport, DriftClassification, HotspotShift, SnapshotDiff
 from engine.intended import analyze_architecture, discover_with_context
-from engine.parser import parse_source_file
-from engine.scoring import compute_health_scores
+from engine.analysis.parser import parse_source_file
+from engine.evaluation.scoring import compute_health_scores
 
 
 _DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")

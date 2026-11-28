@@ -10,16 +10,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from engine.config import (
+from engine.core.config import (
     DEFAULT_LLM_MODEL,
     JUDGE_MAX_TOKENS,
     JUDGE_TIMEOUT_SECONDS,
     LLM_PRICE_EUR_PER_1M_INPUT,
     LLM_PRICE_EUR_PER_1M_OUTPUT,
 )
-from engine.envfile import get_setting
-from engine.models import Finding
-from engine.scoring import DeterministicFinding
+from engine.core.envfile import get_setting
+from engine.core.models import Finding
+from engine.evaluation.scoring import DeterministicFinding
 
 
 @dataclass
@@ -117,7 +117,7 @@ def parse_judgments(content: str) -> dict[str, dict[str, str]]:
 def default_cache_dir() -> Path:
     """Judge answers are cached outside git (#7): CHECKGPT_CACHE_DIR or <project>/.cache/checkgpt/judge."""
     override = os.environ.get("CHECKGPT_CACHE_DIR")
-    return Path(override) if override else Path(__file__).resolve().parents[1] / ".cache" / "checkgpt" / "judge"
+    return Path(override) if override else Path(__file__).resolve().parents[2] / ".cache" / "checkgpt" / "judge"
 
 
 def judge_cache_key(model: str, determinism_hash: str, payload: list[dict]) -> str:

@@ -7,10 +7,10 @@ and generates a clean, seamless standalone HTML explorer (with optional `--serve
 
 Usage:
     # Build standalone interactive HTML on any repo (auto-picks fastest real neural backend):
-    .venv/bin/python -m engine.embedding_lab --repo . --out docs/architecture/embedding-lab.html
+    .venv/bin/python -m engine.tools.embedding_lab --repo . --out docs/architecture/embedding-lab.html
 
     # Build AND serve with live natural-language neural search on http://127.0.0.1:8787:
-    .venv/bin/python -m engine.embedding_lab --repo . --out docs/architecture/embedding-lab.html --serve --port 8787
+    .venv/bin/python -m engine.tools.embedding_lab --repo . --out docs/architecture/embedding-lab.html --serve --port 8787
 """
 
 from __future__ import annotations
@@ -32,8 +32,8 @@ from urllib.parse import parse_qs, urlparse
 
 import duckdb
 
-from engine.embeddings import DEFAULT_HF_EMBEDDING_MODEL, DEFAULT_TRUNCATE_DIM, embed_texts_detailed
-from engine.envfile import get_setting
+from engine.evaluation.embeddings import DEFAULT_HF_EMBEDDING_MODEL, DEFAULT_TRUNCATE_DIM, embed_texts_detailed
+from engine.core.envfile import get_setting
 
 EXT_TO_TYPE: dict[str, str] = {
     ".py": "python",

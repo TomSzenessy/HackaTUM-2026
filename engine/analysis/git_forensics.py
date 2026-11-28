@@ -10,7 +10,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from engine.config import (
+from engine.core.config import (
     COCHANGE_MAX_FILES_PER_COMMIT,
     COCHANGE_MIN_COMMITS,
     COCHANGE_MIN_CONFIDENCE,

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from engine.graph import GraphAnalysis, ResolvedEdge
+from engine.analysis.graph import GraphAnalysis, ResolvedEdge
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedRule
 
 

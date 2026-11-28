@@ -5,8 +5,8 @@ head ref in temporary detached worktrees, then reports new/removed cross-module 
 module cycles, and boundary violations, each with file:line evidence from the head side.
 
 Usage:
-    python -m engine.pr_check --repo /path/to/Artemis --base origin/develop --head HEAD
-    python -m engine.pr_check --repo . --base main --head feature --json
+    python -m engine.tools.pr_check --repo /path/to/Artemis --base origin/develop --head HEAD
+    python -m engine.tools.pr_check --repo . --base main --head feature --json
 """
 
 from __future__ import annotations
@@ -18,11 +18,11 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from engine.graph import GraphAnalysis
+from engine.analysis.graph import GraphAnalysis
 from engine.intended import analyze_architecture, discover_with_context
-from engine.parser import parse_source_file
-from engine.roles import classify_roles
-from engine.scoring import module_cycle_cuts
+from engine.analysis.parser import parse_source_file
+from engine.analysis.roles import classify_roles
+from engine.evaluation.scoring import module_cycle_cuts
 
 
 @dataclass

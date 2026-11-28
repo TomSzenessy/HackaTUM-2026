@@ -1,7 +1,7 @@
 """Map the intended rules onto the actual modules (#39).
 
 The rules speak in selectors (layers, package fragments, globs); the actual graph speaks in
-modules (`engine.filters.infer_module`). This module resolves every active rule to the
+modules (`engine.languages.conventions.infer_module`). This module resolves every active rule to the
 actual module pairs it constrains, so the intended graph and the actual graph share the
 same nodes and can be compared edge by edge.
 

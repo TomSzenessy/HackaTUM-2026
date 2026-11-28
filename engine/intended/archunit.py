@@ -1,6 +1,6 @@
 """ArchUnit rules beyond the single `noClasses()` package pair (#39).
 
-`engine.parser.extract_archunit_rules` keeps reading the original form
+`engine.intended.archunit_rules.extract_archunit_rules` keeps reading the original form
 `noClasses().that().resideInAPackage(A).should().dependOnClassesThat().resideInAPackage(B)`
 (its `ArchUnitRule` objects stay the hash input). This module reads the other common forms from
 the same ArchUnit test files, generic over projects:
@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from engine.intended.model import IntendedRule, Selector
-from engine.parser import _ARCHUNIT_RULE_RE
+from engine.intended.archunit_rules import _ARCHUNIT_RULE_RE
 
 _START = re.compile(r"\b(noClasses|classes|layeredArchitecture)\s*\(\s*\)")
 _STRING = re.compile(r'"((?:\\.|[^"\\])*)"')
@@ -206,7 +206,7 @@ def extract_generic_archunit_rules(files: list[Path], repo_root: Path, provider:
             source = source or Selector()
             if kind == "noClasses":
                 if _ARCHUNIT_RULE_RE.search(stmt):
-                    continue  # the original form, read by engine.parser.extract_archunit_rules
+                    continue  # the original form, read by engine.intended.archunit_rules.extract_archunit_rules
                 if not re.match(r"\s*\.(dependOnClassesThat|accessClassesThat)\s*\(\s*\)", tail):
                     continue
                 target, ok = _packages(tail, constants)

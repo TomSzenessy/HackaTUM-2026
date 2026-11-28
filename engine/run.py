@@ -12,33 +12,33 @@ import time
 from datetime import datetime, timezone
 from pathlib import Path
 
-from engine.config import DEFAULT_LLM_MODEL
-from engine.ai_evidence import analyze_ai_assistance
-from engine.cost import estimate_tokens
-from engine.db import AnalysisDB
-from engine.envfile import get_setting
-from engine.diff import compute_snapshot_diff, resolve_commit_before_date
-from engine.embeddings import (
+from engine.core.config import DEFAULT_LLM_MODEL
+from engine.history.ai_evidence import analyze_ai_assistance
+from engine.evaluation.cost import estimate_tokens
+from engine.core.db import AnalysisDB
+from engine.core.envfile import get_setting
+from engine.history.diff import compute_snapshot_diff, resolve_commit_before_date
+from engine.evaluation.embeddings import (
     DEFAULT_TRUNCATE_DIM,
     build_file_inspections,
     detect_divergent_change_clusters,
     detect_misplaced_methods,
 )
-from engine.exporter import collect_code_snippets, export_static_artifacts
-from engine.filters import discover_doc_files, discover_source_files
-from engine.git_forensics import analyze_git_history
-from engine.judge import run_llm_judge
-from engine.roles import classify_roles
-from engine.models import ArchitectureReport, ReportMeta
-from engine.graph import build_dependency_graph
+from engine.export.exporter import collect_code_snippets, export_static_artifacts
+from engine.analysis.filters import discover_doc_files, discover_source_files
+from engine.analysis.git_forensics import analyze_git_history
+from engine.evaluation.judge import run_llm_judge
+from engine.analysis.roles import classify_roles
+from engine.core.models import ArchitectureReport, ReportMeta
+from engine.analysis.graph import build_dependency_graph
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
 from engine.intended.storage import (
     edge_rule_names,
     intended_module_edge_rows,
     intended_rule_rows,
 )
-from engine.parser import parse_source_file
-from engine.scoring import (
+from engine.analysis.parser import parse_source_file
+from engine.evaluation.scoring import (
     apply_precision_gate,
     build_architecture_graph,
     compute_determinism_hash,

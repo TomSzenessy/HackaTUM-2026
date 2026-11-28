@@ -10,8 +10,8 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable
 
-from engine.config import LLM_PRICE_EUR_PER_1M_INPUT
-from engine.filters import SourceFile
+from engine.core.config import LLM_PRICE_EUR_PER_1M_INPUT
+from engine.core.code import SourceFile
 
 CHARS_PER_TOKEN = 4
 CONTEXT_WINDOW_TOKENS = 200_000

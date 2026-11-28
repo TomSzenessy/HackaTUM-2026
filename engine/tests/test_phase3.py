@@ -9,7 +9,7 @@ from conftest import run_git
 
 import duckdb
 
-from engine.diff import classify_drift
+from engine.history.diff import classify_drift
 from engine.run import run_pipeline
 
 
@@ -185,7 +185,7 @@ def test_drift_classifier_healthy_vs_decay() -> None:
 
 
 def test_duckdb_vector_upsert_and_sql_cosine_search(tmp_path: Path) -> None:
-    from engine.db import AnalysisDB
+    from engine.core.db import AnalysisDB
 
     db = AnalysisDB(tmp_path / "vec_test.duckdb")
     try:
@@ -217,7 +217,7 @@ def test_duckdb_vector_upsert_and_sql_cosine_search(tmp_path: Path) -> None:
 
 
 def test_file_inspections_populated_with_docs_and_exported(tmp_path: Path) -> None:
-    from engine.ui_export import build_ui_bundle
+    from engine.export.ui_export import build_ui_bundle
 
     repo = tmp_path / "docrepo"
     repo.mkdir()

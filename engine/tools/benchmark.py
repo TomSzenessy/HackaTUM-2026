@@ -10,7 +10,7 @@ no embeddings) and reports the rank of each seeded defect and recall@10 / recall
 - hotspot: a 25-branch method appended to a widely imported logic file
 
 Usage:
-    python -m engine.benchmark --repo /path/to/Artemis --per-kind 5
+    python -m engine.tools.benchmark --repo /path/to/Artemis --per-kind 5
 """
 
 from __future__ import annotations
@@ -24,10 +24,11 @@ from pathlib import Path, PurePosixPath
 
 import networkx as nx
 
-from engine.filters import discover_source_files
-from engine.graph import build_dependency_graph
-from engine.parser import ParsedFile, parse_source_file
-from engine.roles import classify_roles
+from engine.analysis.filters import discover_source_files
+from engine.analysis.graph import build_dependency_graph
+from engine.analysis.parser import parse_source_file
+from engine.core.code import ParsedFile
+from engine.analysis.roles import classify_roles
 from engine.run import run_pipeline
 
 MARKER = "checkgpt-seeded-defect"

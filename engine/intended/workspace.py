@@ -1,7 +1,7 @@
 """TypeScript/JavaScript workspace facts shared by the lint providers (#39).
 
 `Workspace` knows the repository's workspace packages (`package.json` names and folders) and
-tsconfig path aliases (`engine.graph.build_ts_workspace`). It turns the two kinds of patterns
+tsconfig path aliases (`engine.languages.typescript.build_ts_workspace`). It turns the two kinds of patterns
 lint configs use into selectors:
 
 - file globs (`files`, `includes`, zones): relative to the config's folder, `**` and `{a,b}` aware
@@ -21,9 +21,9 @@ from dataclasses import dataclass, field
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 
-from engine.graph import _normalise, _read_jsonc, build_ts_workspace
+from engine.languages.typescript import _normalise, _read_jsonc, build_ts_workspace
 from engine.intended.model import FileFacts, IntendedContext, IntendedRule, Selector
-from engine.parser import ParsedFile
+from engine.core.code import ParsedFile
 
 
 def rel_dir(repo_root: Path, path: Path) -> str:

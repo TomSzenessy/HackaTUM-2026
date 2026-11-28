@@ -4,7 +4,7 @@ Runs the deterministic pipeline (no LLM, no embeddings) several times with diffe
 `--max-commits` values and reports the Jaccard similarity of the top-K finding sets.
 
 Usage:
-    python -m engine.stability --repo /path/to/Artemis --max-commits 800 1000 1200
+    python -m engine.tools.stability --repo /path/to/Artemis --max-commits 800 1000 1200
 """
 
 from __future__ import annotations

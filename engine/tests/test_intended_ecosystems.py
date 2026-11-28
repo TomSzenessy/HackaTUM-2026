@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from engine.intended import analyze_architecture, discover_with_context
-from engine.parser import parse_source_file
+from engine.analysis.parser import parse_source_file
 from engine.tests.test_architecture_characterization import _write
 
 # web -> services -> repo; repo imports web (breaks the layers), billing and orders import each other.

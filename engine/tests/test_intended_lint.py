@@ -10,7 +10,7 @@ from engine.intended import analyze_architecture, discover_with_context
 from engine.intended.archunit import package_selector
 from engine.intended.jsliteral import JsSource
 from engine.intended.model import Selector
-from engine.parser import parse_source_file
+from engine.analysis.parser import parse_source_file
 from engine.tests.test_architecture_characterization import _write
 
 
@@ -251,7 +251,7 @@ def test_docs_name_workspace_packages_by_package_name_or_folder(tmp_path: Path) 
 
 
 def test_snapshot_entry_points_see_the_same_rule_sources(tmp_path: Path) -> None:
-    from engine.diff import _analyze_snapshot_metrics
+    from engine.history.diff import _analyze_snapshot_metrics
 
     _write(tmp_path, {**MONO, "biome.json": BIOME})
     metrics = _analyze_snapshot_metrics(tmp_path, "HEAD")

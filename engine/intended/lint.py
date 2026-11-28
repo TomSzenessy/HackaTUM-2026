@@ -23,11 +23,11 @@ import re
 from fnmatch import fnmatchcase
 from pathlib import Path
 
-from engine.graph import _read_jsonc
+from engine.languages.typescript import _read_jsonc
 from engine.intended.jsliteral import JsSource
 from engine.intended.model import IntendedContext, IntendedRule, Selector
 from engine.intended.workspace import Workspace, expand_braces, rel_dir, rel_file
-from engine.parser import ParsedFile
+from engine.core.code import ParsedFile
 
 _OFF = ("off", 0, "0", "ignore", "none")
 

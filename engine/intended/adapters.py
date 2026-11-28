@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from engine.config import LayerRule
+from engine.core.config import LayerRule
 from engine.intended.model import IntendedRule, Selector
-from engine.parser import ArchUnitRule, ModuleApiRule
+from engine.intended.archunit_rules import ArchUnitRule, ModuleApiRule
 
 
 def from_layer_rule(rule: LayerRule, provider: str = "layer-convention") -> IntendedRule:

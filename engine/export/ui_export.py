@@ -6,7 +6,7 @@ key files per module, normalised 0-100 scores, and only the source files the fin
 Everything here is a pure, deterministic projection of the native report.
 
 Usage:
-    python -m engine.ui_export --report out/artemis/report.json --snippets out/artemis/code_snippets.json \
+    python -m engine.export.ui_export --report out/artemis/report.json --snippets out/artemis/code_snippets.json \
         --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis \
         --description "Learning platform ..." --out web/public/data
 """
@@ -22,10 +22,10 @@ from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
 
-from engine.cost import naive_llm_baseline
+from engine.evaluation.cost import naive_llm_baseline
 from pydantic import BaseModel, Field
 
-from engine.models import ArchitectureReport, CodeSnippets
+from engine.core.models import ArchitectureReport, CodeSnippets
 
 MAX_MODULES = 28  # beyond this the layered plate stops being readable; the rest fold per layer
 FILES_PER_MODULE = 12

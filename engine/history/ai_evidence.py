@@ -14,8 +14,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from engine.git_forensics import parse_numstat_path
-from engine.models import AiAssistance, AiTouchedFile
+from engine.analysis.git_forensics import parse_numstat_path
+from engine.core.models import AiAssistance, AiTouchedFile
 
 AI_TOOLS = {
     "claude": "Claude", "anthropic": "Claude", "copilot": "Copilot", "cursor": "Cursor",

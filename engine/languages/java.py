@@ -6,13 +6,16 @@ import re
 from collections import defaultdict
 from dataclasses import replace
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING
+
+from tree_sitter import Node
 
 from engine.languages.base import ResolvedImport
 
-if TYPE_CHECKING:
-    from engine.filters import SourceFile
-    from engine.parser import ParsedFile
+from engine.core.code import (
+    ClassInfo, MethodInfo, ParsedFile, SourceFile, _collect_identifiers, _count_non_blank_loc,
+    _get_cached_parser, _node_text, compute_lcom, cyclomatic_complexity,
+)
+from engine.languages.conventions import infer_layer, infer_module
 
 MIN_BUILD_ROOTS = 3
 
@@ -101,16 +104,12 @@ class JavaPlugin:
     build_markers: tuple[str, ...] = ()  # Maven/Gradle units are found by their `src/main/java` folder
 
     def is_excluded(self, rel_path: str, filename: str) -> bool:
-        return False  # the shared rules in engine.config cover Java (Test.java, IT.java, ...)
+        return False  # the shared rules in engine.core.config cover Java (Test.java, IT.java, ...)
 
     def module_of(self, rel_path: str, language: str) -> str:
-        from engine.filters import infer_module
-
         return infer_module(rel_path, language)
 
     def layer_of(self, rel_path: str, language: str) -> str:
-        from engine.filters import infer_layer
-
         return infer_layer(rel_path, language)
 
     def assign_modules(self, files: list[SourceFile], roots: set[str]) -> list[SourceFile]:
@@ -133,9 +132,123 @@ class JavaPlugin:
         return out
 
     def parse(self, sf: SourceFile, raw: bytes, text: str) -> ParsedFile:
-        from engine.parser import _parse_java
-
         return _parse_java(sf, raw, text)
 
     def resolver(self, parsed_files: list[ParsedFile]) -> JavaResolver:
         return JavaResolver(parsed_files)
+
+
+# --- Parser (tree-sitter) -------------------------------------------------------------------
+
+def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
+    parser = _get_cached_parser("java")
+    tree = parser.parse(raw_bytes)
+    root = tree.root_node
+
+    package_name: str | None = None
+    imports: list[str] = []
+    import_lines: dict[str, int] = {}
+    classes: list[ClassInfo] = []
+    all_methods: list[MethodInfo] = []
+
+    def walk(node: Node, current_class: ClassInfo | None = None) -> None:
+        nonlocal package_name
+        ntype = node.type
+
+        if ntype == "package_declaration":
+            # Extract scoped_identifier or identifier
+            for child in node.children:
+                if child.type in ("scoped_identifier", "identifier"):
+                    package_name = _node_text(child, raw_bytes).strip()
+                    break
+            return
+
+        if ntype == "import_declaration":
+            raw_imp = _node_text(node, raw_bytes).strip()
+            # Normalize "import static foo.Bar.baz;" -> "foo.Bar.baz"
+            cleaned = re.sub(r"^import\s+(?:static\s+)?", "", raw_imp).rstrip(";").strip()
+            if cleaned:
+                imports.append(cleaned)
+                import_lines[cleaned] = node.start_point[0] + 1
+            return
+
+        if ntype in ("class_declaration", "interface_declaration", "enum_declaration", "record_declaration"):
+            name_node = node.child_by_field_name("name")
+            cname = _node_text(name_node, raw_bytes) if name_node else "AnonymousClass"
+            start_l = node.start_point[0] + 1
+            end_l = node.end_point[0] + 1
+            cls_text = _node_text(node, raw_bytes)
+            cls = ClassInfo(
+                name=cname,
+                start_line=start_l,
+                end_line=end_l,
+                loc=_count_non_blank_loc(cls_text),
+            )
+            # Register the enclosing class before its nested classes (#22): the outer god class must
+            # come first so DuckDB/Gatekeeper see it, not its inner Builder.
+            classes.append(cls)
+            if ntype == "record_declaration":
+                params = node.child_by_field_name("parameters")
+                for param in params.children if params is not None else []:
+                    pname = param.child_by_field_name("name")
+                    if param.type == "formal_parameter" and pname is not None:
+                        cls.fields.add(_node_text(pname, raw_bytes))
+            body = node.child_by_field_name("body")
+            if body is not None:
+                for child in body.children:
+                    walk(child, cls)
+            cls.lcom = compute_lcom(cls.fields, cls.methods)
+            return
+
+        if ntype == "field_declaration" and current_class is not None:
+            modifiers = next((c for c in node.children if c.type == "modifiers"), None)
+            if modifiers is not None and "static" in _node_text(modifiers, raw_bytes).split():
+                return  # static members (loggers, constants) are not instance state (#22)
+            for child in node.children:
+                if child.type == "variable_declarator":
+                    vname = child.child_by_field_name("name")
+                    if vname is not None:
+                        current_class.fields.add(_node_text(vname, raw_bytes))
+            return
+
+        if ntype in ("method_declaration", "constructor_declaration"):
+            name_node = node.child_by_field_name("name")
+            mname = _node_text(name_node, raw_bytes) if name_node else "<init>"
+            start_l = node.start_point[0] + 1
+            end_l = node.end_point[0] + 1
+            mloc = _count_non_blank_loc(_node_text(node, raw_bytes))
+            refs: set[str] = set()
+            body = node.child_by_field_name("body")
+            if body is not None:
+                _collect_identifiers(body, raw_bytes, refs)
+            minfo = MethodInfo(
+                class_name=current_class.name if current_class else None,
+                method_name=mname,
+                start_line=start_l,
+                end_line=end_l,
+                loc=mloc,
+                referenced_fields=refs,
+                complexity=cyclomatic_complexity(body, raw_bytes),
+            )
+            all_methods.append(minfo)
+            if current_class is not None:
+                current_class.methods.append(minfo)
+            return
+
+        for child in node.children:
+            walk(child, current_class)
+
+    walk(root)
+
+    file_lcom = max((c.lcom for c in classes), default=0.0)
+    return ParsedFile(
+        source=sf,
+        package_name=package_name,
+        imports=imports,
+        import_lines=import_lines,
+        classes=classes,
+        methods=all_methods,
+        loc=_count_non_blank_loc(text),
+        total_lines=len(text.splitlines()) or 1,
+        lcom=file_lcom,
+    )

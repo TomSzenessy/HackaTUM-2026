@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from engine.models import ArchitectureReport, CodeSnippets
+from engine.core.models import ArchitectureReport, CodeSnippets
 
 
 def collect_code_snippets(repo_root: Path, report: ArchitectureReport) -> CodeSnippets:

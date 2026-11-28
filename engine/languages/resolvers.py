@@ -17,7 +17,7 @@ from engine.languages.base import ResolvedImport
 
 if TYPE_CHECKING:
     from engine.languages.generic import LanguageSpec
-    from engine.parser import ParsedFile
+    from engine.core.code import ParsedFile
 
 WILDCARD_CAP = 15  # a package/namespace import reaches at most this many files (as for Java `.*`)
 

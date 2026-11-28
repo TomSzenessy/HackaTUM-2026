@@ -2,13 +2,13 @@
 
 Usage:
     # Run an end-to-end live test with local google/embeddinggemma-2 (270M text-only) + DuckDB SQL vector search:
-    python -m engine.embeddings_cli test-live --backend local-st --model google/embeddinggemma-2 --truncate-dim 256
+    python -m engine.tools.embeddings_cli test-live --backend local-st --model google/embeddinggemma-2 --truncate-dim 256
 
     # Inspect vector counts and dimensions stored in an analysis.duckdb file:
-    python -m engine.embeddings_cli stats --db path/to/analysis.duckdb
+    python -m engine.tools.embeddings_cli stats --db path/to/analysis.duckdb
 
     # Semantic nearest-neighbor search directly in DuckDB (`list_cosine_similarity`):
-    python -m engine.embeddings_cli search --db path/to/analysis.duckdb --query "invoice vat tax" --backend local-st
+    python -m engine.tools.embeddings_cli search --db path/to/analysis.duckdb --query "invoice vat tax" --backend local-st
 """
 
 from __future__ import annotations
@@ -20,8 +20,8 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from engine.db import AnalysisDB
-from engine.embeddings import (
+from engine.core.db import AnalysisDB
+from engine.evaluation.embeddings import (
     DEFAULT_HF_EMBEDDING_MODEL,
     DEFAULT_TRUNCATE_DIM,
     cosine_similarity,

@@ -125,7 +125,7 @@ or **Mixed**.
 
 **Static Output Contract**: the pair of static files (`report.json` +
 `code_snippets.json`) under `web/public/data/<repo>/`, projected from the
-engine's native contract (`engine/models.py`) by `engine/ui_export.py` into the
+engine's native contract (`engine/core/models.py`) by `engine/export/ui_export.py` into the
 web types (`web/src/types.ts`) so the UI needs zero live backend at demo time.
 
 ## Resolution rule

@@ -10,15 +10,15 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
-from engine.config import (
+from engine.core.config import (
     HOTSPOT_MIN_FILE_COMPLEXITY,
     HOTSPOT_MIN_LCOM,
     HOTSPOT_MIN_METHOD_COMPLEXITY,
     SEVERITY_WEIGHTS,
 )
-from engine.git_forensics import GitForensics
-from engine.graph import GraphAnalysis
-from engine.models import (
+from engine.analysis.git_forensics import GitForensics
+from engine.analysis.graph import GraphAnalysis
+from engine.core.models import (
     ArchitectureGraph,
     EvidenceRef,
     FileNode,
@@ -31,8 +31,8 @@ from engine.models import (
 )
 import networkx as nx
 
-from engine.parser import ParsedFile
-from engine.roles import allowed, classify_roles
+from engine.core.code import ParsedFile
+from engine.analysis.roles import allowed, classify_roles
 
 
 @dataclass

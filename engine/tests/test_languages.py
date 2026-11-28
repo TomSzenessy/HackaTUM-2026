@@ -6,11 +6,11 @@ from pathlib import Path
 
 import pytest
 
-from engine.filters import discover_source_files
-from engine.graph import build_dependency_graph
+from engine.analysis.filters import discover_source_files
+from engine.analysis.graph import build_dependency_graph
 from engine.languages import language_for, plugin_for, supported_languages
 from engine.languages.generic import generic_layer
-from engine.parser import parse_source_file
+from engine.analysis.parser import parse_source_file
 from engine.tests.test_architecture_characterization import _write
 
 REPOS: dict[str, dict[str, str]] = {

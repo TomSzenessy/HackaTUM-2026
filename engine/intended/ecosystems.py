@@ -17,7 +17,7 @@ from pathlib import Path
 
 from engine.intended.model import IntendedContext, IntendedRule, Selector
 from engine.intended.workspace import rel_file
-from engine.parser import ParsedFile
+from engine.core.code import ParsedFile
 
 try:
     import tomllib

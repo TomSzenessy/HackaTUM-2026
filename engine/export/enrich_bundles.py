@@ -6,7 +6,7 @@ Replaces local-tfidf fallback neighbors in `file_inspections` with real neural 2
 neural concept queries) directly inside each bundle's `report.json`.
 
 Usage:
-    .venv/bin/python -m engine.enrich_bundles --data-root web/public/data
+    .venv/bin/python -m engine.export.enrich_bundles --data-root web/public/data
 """
 
 from __future__ import annotations
@@ -19,8 +19,8 @@ from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from engine.embeddings import DEFAULT_HF_EMBEDDING_MODEL, DEFAULT_TRUNCATE_DIM, embed_texts_detailed
-from engine.envfile import get_setting
+from engine.evaluation.embeddings import DEFAULT_HF_EMBEDDING_MODEL, DEFAULT_TRUNCATE_DIM, embed_texts_detailed
+from engine.core.envfile import get_setting
 
 CONCEPT_QUERIES: dict[str, list[tuple[str, str]]] = {
     "artemis": [

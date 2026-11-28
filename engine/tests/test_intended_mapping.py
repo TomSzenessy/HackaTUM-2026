@@ -5,8 +5,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from engine.db import AnalysisDB
-from engine.filters import discover_source_files
+from engine.core.db import AnalysisDB
+from engine.analysis.filters import discover_source_files
 from engine.intended import (
     IntendedContext,
     IntendedRule,
@@ -21,7 +21,7 @@ from engine.intended.storage import (
     intended_module_edge_rows,
     intended_rule_rows,
 )
-from engine.parser import parse_source_file
+from engine.analysis.parser import parse_source_file
 from engine.tests.test_architecture_characterization import MODULE_ACCESS_BASE, _write
 
 J = "src/main/java/org/acme/app"  # org/acme/app/<module>/... -> java:<module>

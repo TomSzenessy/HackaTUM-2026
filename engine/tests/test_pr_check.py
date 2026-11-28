@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import run_git
-from engine.pr_check import main as pr_main
+from engine.tools.pr_check import main as pr_main
 
 
 def _java(repo: Path, module: str, name: str, body: str = "") -> None:

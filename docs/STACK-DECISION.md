@@ -33,8 +33,8 @@ artifact contract (`report.json` + `code_snippets.json`):
   violation, and rank score is computed deterministically before any model call.
 - **Demo reliability:** Static JSON export decouples expensive 300k+ LOC offline
   analysis from instant browser rendering and repo switching.
-- **Shared contract:** `engine/models.py` (Pydantic v2) is the native analysis;
-  `engine/ui_export.py` projects it into the web types (`web/src/types.ts`).
+- **Shared contract:** `engine/core/models.py` (Pydantic v2) is the native analysis;
+  `engine/export/ui_export.py` projects it into the web types (`web/src/types.ts`).
 
 ## Options considered
 

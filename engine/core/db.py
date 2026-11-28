@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS files_and_methods (
     fan_in INTEGER NOT NULL,
     fan_out INTEGER NOT NULL,
     churn INTEGER NOT NULL,
-    layer VARCHAR NOT NULL DEFAULT 'unknown',  -- inferred architectural layer (filters.infer_layer)
+    layer VARCHAR NOT NULL DEFAULT 'unknown',  -- inferred architectural layer (plugin layer_of)
     complexity INTEGER NOT NULL DEFAULT 1      -- McCabe CC: per method; file row = sum over its methods
 );
 

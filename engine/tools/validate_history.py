@@ -14,7 +14,7 @@ the commit in the window that deleted the most lines of that file. The top 10 re
 compared with ranks 11-50 as a negative control.
 
 Usage:
-    python -m engine.validate_history --repo /path/to/Artemis --before 2025-03-01 [--json out.json]
+    python -m engine.tools.validate_history --repo /path/to/Artemis --before 2025-03-01 [--json out.json]
 """
 
 from __future__ import annotations
@@ -26,11 +26,11 @@ import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from engine.diff import resolve_commit_before_date
-from engine.filters import discover_source_files
-from engine.models import Finding
+from engine.history.diff import resolve_commit_before_date
+from engine.analysis.filters import discover_source_files
+from engine.core.models import Finding
 from engine.intended import analyze_architecture, discover_with_context
-from engine.parser import parse_source_file
+from engine.analysis.parser import parse_source_file
 from engine.run import run_pipeline
 
 CC_DROP = 0.20

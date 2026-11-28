@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import run_git
-from engine.ai_evidence import analyze_ai_assistance, tools_in_commit
+from engine.history.ai_evidence import analyze_ai_assistance, tools_in_commit
 
 
 def test_tools_from_trailers_and_agent_authors() -> None:

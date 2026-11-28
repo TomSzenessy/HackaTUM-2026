@@ -27,8 +27,8 @@ from tree_sitter import Node
 
 
 if TYPE_CHECKING:
-    from engine.filters import SourceFile
-    from engine.parser import ParsedFile
+    from engine.core.code import SourceFile
+    from engine.core.code import ParsedFile
 
 MIN_BUILD_ROOTS = 3
 NAME_TYPES = frozenset({
@@ -470,7 +470,7 @@ def _refs(body: Node | None, src: bytes) -> set[str]:
 
 
 def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> ParsedFile:
-    from engine.parser import ClassInfo, MethodInfo, ParsedFile, _count_non_blank_loc, _get_cached_parser, compute_lcom
+    from engine.core.code import ClassInfo, MethodInfo, ParsedFile, _count_non_blank_loc, _get_cached_parser, compute_lcom
 
     root = _get_cached_parser(spec.grammar).parse(raw).root_node
     imports: list[str] = []

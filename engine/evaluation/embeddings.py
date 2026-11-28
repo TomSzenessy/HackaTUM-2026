@@ -25,12 +25,12 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
 
-from engine.config import SEVERITY_WEIGHTS
-from engine.db import AnalysisDB
-from engine.envfile import get_setting
-from engine.git_forensics import GitForensics
-from engine.graph import GraphAnalysis
-from engine.models import (
+from engine.core.config import SEVERITY_WEIGHTS
+from engine.core.db import AnalysisDB
+from engine.core.envfile import get_setting
+from engine.analysis.git_forensics import GitForensics
+from engine.analysis.graph import GraphAnalysis
+from engine.core.models import (
     CoChangePartner,
     EvidenceRef,
     FileDependencyRef,
@@ -40,8 +40,8 @@ from engine.models import (
     ScoreBreakdown,
     SemanticNeighbor,
 )
-from engine.parser import ClassInfo, MethodInfo, ParsedFile
-from engine.scoring import DeterministicFinding
+from engine.core.code import ClassInfo, MethodInfo, ParsedFile
+from engine.evaluation.scoring import DeterministicFinding
 
 DEFAULT_HF_EMBEDDING_MODEL = "google/embeddinggemma-2"
 DEFAULT_OLLAMA_MODEL = "embeddinggemma-2"
