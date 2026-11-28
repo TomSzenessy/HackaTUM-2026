@@ -718,7 +718,7 @@ def _walk_unit(unit, root, lang):
             word = text_of(node)
             if word != BLANK:
                 seen = refs[word]
-                if len(seen) < 40 and (not seen or seen[-1] != line):
+                if not seen or seen[-1] != line:
                     seen.append(line)
             continue
         if kind in STRINGS:

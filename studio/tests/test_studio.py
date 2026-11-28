@@ -93,6 +93,9 @@ def test_static_snapshot_keeps_all_finding_sources_with_no_optional_budget(works
     a, b = (paths.index(path) for path in ("shop/orders/order.py", "shop/billing/invoice.py"))
     paired = data["code"]["compare"].get(f"{a}|{b}") or data["code"]["compare"][f"{b}|{a}"]
     assert paired["links"].keys() == {"a", "b"}
+    duplicate = next(f for f in main["findings"] if f["c"] == "duplication")
+    assert {mark["file"] for mark in duplicate["sourceMarks"]} == {paths[a], paths[b]}
+    assert all(mark["from"] < mark["to"] and mark["label"] == "Copied method" for mark in duplicate["sourceMarks"])
 
 
 def test_comparison_marks_the_link_and_the_shared_passage(shop):
@@ -112,7 +115,10 @@ def test_comparison_marks_the_link_and_the_shared_passage(shop):
 
 
 def test_a_renamed_import_still_shows_where_it_is_used(tmp_path):
-    text = {"a.py": "from b import Order as Purchase\n\n\ndef make():\n    return Purchase()\n", "b.py": "class Order:\n    pass\n"}
+    text = {
+        "a.py": "from b import Order as Purchase\n\n\ndef make():\n" + "    Purchase()\n" * 45,
+        "b.py": "class Order:\n    pass\n",
+    }
     units = {}
     for rel, content in text.items():
         (tmp_path / rel).write_text(content)
@@ -121,7 +127,7 @@ def test_a_renamed_import_still_shows_where_it_is_used(tmp_path):
     result = compare.compare(units["a.py"], units["b.py"], lines["a.py"], lines["b.py"], {("a.py", "b.py"): 1})
     [use] = result["links"]["a"]["uses"]
     assert use["name"] == "Order (imported as Purchase)"
-    assert use["lines"] == [5] and use["decl"][0] == 1
+    assert use["lines"] == list(range(5, 50)) and use["decl"][0] == 1
 
 
 @pytest.mark.parametrize("path,expected", [

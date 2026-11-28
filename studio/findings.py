@@ -413,6 +413,8 @@ def duplication(x):
                 else f"Move one copy into a shared file under {folder or 'a common folder'}/")
         what = ("They are identical apart from layout." if not differ else
                 "Turn the differences into parameters: " + "; ".join(f"`{a}` (line {i}) vs `{b}` (line {j})" for a, b, i, j in differ[:2]) + ".")
+        marks_a = marks_a or [[keep["start"], keep["end"], "Copied method"]]
+        marks_b = marks_b or [[other["start"], other["end"], "Copied method"]]
         x.add("duplication", f"{keep['file']}:{keep['start']}",
               f"Merge the {len(group)} copies of {keep['name']}()", [m["file"] for m in ordered],
               f"The same {keep['loc']} lines exist {len(group)} times. A fix made in one copy is easy to forget in the others.",
@@ -420,6 +422,7 @@ def duplication(x):
               [["Copies", len(group), ""], ["Lines you can delete", keep["loc"] * (len(group) - 1), ""]],
               [x.src.code(keep["file"], keep["start"], keep["end"], cap=40, marks=marks_a),
                x.src.code(other["file"], other["start"], other["end"], cap=40, marks=marks_b)],
+              sourceMarks=[{"file": m["file"], "from": m["start"], "to": m["end"], "label": "Copied method"} for m in ordered],
               after=x.share(wasted - sum(m["loc"] for m in group[1:]), total), effort="Small" if keep["loc"] <= 25 else "Medium",
               pair=[x.idx[keep["file"]], x.idx[other["file"]]] if not same_file else None)
 

@@ -83,7 +83,8 @@ The same analysis without the page:
 `--add PATH` analyses a folder on this computer, `--known` repeats every earlier analysis, and
 `--set ai=false --set meaning=false` makes a run that calls no model and costs nothing.
 New reports include the full source of files named by findings. Their code view works in a
-static copy, including recorded line highlights. `snapshotBytes` limits additional files
+static copy, including recorded line highlights. A line can show several overlapping
+highlights, for example when a declaration also uses an import. `snapshotBytes` limits additional files
 bundled for optional comparisons. Rerun older reports to build the complete source snapshot
 and apply the current architecture score.
 

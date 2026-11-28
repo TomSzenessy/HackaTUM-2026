@@ -15,20 +15,29 @@
       })), snippet.more ? h("footer", {}, `${fmt(snippet.more)} more lines in the whole file`) : null);
   };
 
-  /* A whole file. `ranges` are {from, to, kind, label}; the first range that covers a line colours it, a label is printed above its first line. */
+  const lineLabels = { import: "Import", use: "Uses an imported name", declared: "Declaration", same: "Identical passage",
+    alike: "Same structure", focus: "Selected lines", problem: "Finding evidence" };
+  const lineColor = (kind) => kind === "focus" ? "var(--accent-soft)" : kind === "problem" ? "var(--watch-soft)" : `var(--k-${kind})`;
+
+  /* All ranges covering a line stay visible, even where their labels overlap. */
   CG.viewer = (path, text, ranges = [], opts = {}) => {
     const lines = text.split("\n");
     if (lines.length > 1 && lines[lines.length - 1] === "") lines.pop();
-    const kinds = Array.from({ length: lines.length + 1 }, () => null), notes = new Map();
+    const kinds = [], notes = new Map();
     for (const r of ranges) {
-      for (let n = r.from; n <= Math.min(r.to, lines.length); n++) kinds[n] ||= r.kind;
+      for (let n = r.from; n <= Math.min(r.to, lines.length); n++) (kinds[n] ??= new Set()).add(r.kind);
       const held = notes.get(r.from) || [];
       if (r.label && r.from <= lines.length && !held.some((x) => x.label === r.label)) notes.set(r.from, [...held, r]);
     }
     const rows = [];
     const pre = h("pre", { style: `max-height:${opts.height || "70vh"}`, tabindex: 0, "aria-label": `Source of ${path}` }, lines.map((line, k) => {
       const no = k + 1;
-      const row = h("div", { class: "ln" + (kinds[no] ? " k-" + kinds[no] : "") }, h("i", {}, no), h("span", {}, line || " "));
+      const marks = [...(kinds[no] || [])];
+      const bands = marks.map((kind, i) => `${lineColor(kind)} ${100 * i / marks.length}% ${100 * (i + 1) / marks.length}%`);
+      const label = marks.map((kind) => lineLabels[kind]).join(", ");
+      const row = h("div", { class: ["ln", ...marks.map((kind) => "k-" + kind)].join(" "),
+        style: marks.length > 1 ? `background:linear-gradient(to bottom,${bands.join(",")})` : null },
+      h("i", { "aria-label": label ? `Line ${no}, ${label}` : null, title: label || null }, no), h("span", {}, line || " "));
       rows[no] = row;
       return [(notes.get(no) || []).map((r) => h("div", { class: "note k-" + r.kind }, r.label)), row];
     }));
@@ -52,8 +61,14 @@
   /* Every place of a file that an action talks about. */
   const spotsOf = (path) => {
     const spots = [];
-    for (const f of CG.findings(CG.state.repo).all) for (const block of f.code) if (block.file === path) {
-      for (const [from, to, label] of block.marks) spots.push({ from, to, label: label || f.crit.title, finding: f });
+    for (const f of CG.findings(CG.state.repo).all) {
+      for (const mark of f.sourceMarks || []) if (mark.file === path) spots.push({ ...mark, finding: f });
+      for (const block of f.code) {
+        if (block.file !== path) continue;
+        const marks = block.marks.length || f.sourceMarks || !block.lines.length
+          ? block.marks : [[block.from, block.from + block.lines.length - 1, f.crit.title]];
+        for (const [from, to, label] of marks) spots.push({ from, to, label: label || f.crit.title, finding: f });
+      }
     }
     /* two actions about the same lines are one place */
     return spots.sort((a, b) => a.from - b.from).filter((x, k, all) => !all.slice(0, k).some((y) => y.from === x.from && y.to === x.to && y.label === x.label));
@@ -85,7 +100,14 @@
   CG.comparison = async (a, b) => {
     const repo = CG.state.repo, f = repo.files;
     const data = await CG.compareFiles(a, b);
-    if (!data) return [CG.noSource(f.path[a]), CG.noSource(f.path[b])];
+    if (!data) {
+      const paths = [f.path[a], f.path[b]], texts = await Promise.all(paths.map(CG.fileText));
+      return [
+        h("p", { class: "card muted" }, "This copy does not include comparison highlights for this pair."),
+        h("div", { class: "grid2 sidebyside" }, paths.map((path, i) =>
+          texts[i] === null ? CG.noSource(path) : CG.viewer(path, texts[i]).el)),
+      ];
+    }
     const names = [base(f.path[a]), base(f.path[b])];
     if (names[0] === names[1]) { names[0] = f.path[a]; names[1] = f.path[b]; }
     const ranges = [[], []], connections = [];
