@@ -1,5 +1,6 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs studio/tests/a11y.cjs -->
+<!-- index: design | checkGPT Studio, the primary UI: pipeline, local server, findings, page and its browser checks | Changing anything under studio/: analysis, findings, server, UI or its tests. -->
+<!-- covers: studio/*.py studio/config.json studio/requirements.txt studio/.gitignore studio/ui/** studio/tests/** -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -31,7 +32,7 @@ The map legend sits below the map on phones and lists every group for the select
 colour setting. Use its buttons to isolate any group.
 
 > Status: active. A check that cannot be measured is shown as **Not measured** and its weight is excluded from the overall total.
-> **Architecture rules weight**. `intended` has weight `1.0` out of `10.1` when all 15 checks are measured. The score and its estimated changes use the share of imports that break enforceable rules stated by the project. If no such rules are recognised, the check is marked **Not measured** and excluded from the weighted average. Folder conventions remain visible in findings.
+> **Architecture rules weight**. `intended` has weight `1.0` out of `10.5` when all 15 checks are measured (weights in `studio/config.json`). The score and its estimated changes use the share of imports that break enforceable rules stated by the project. If no such rules are recognised, the check is marked **Not measured** and excluded from the weighted average. Folder conventions remain visible in findings.
 
 Intended architecture is read by `engine/intended`: ArchUnit tests; Biome, ESLint, dependency-cruiser and Nx
 import boundaries; workspace dependencies; import-linter, Tach, Python architecture tests and banned imports;

@@ -33,3 +33,12 @@ streamed into a language model.
   cent per 300k+ LOC repo), and reproducible CI tests.
 - **Trade-off:** Updating a repo's visualization requires re-running the offline
   CLI (`python -m engine.run --repo <path> --out web/public/data/<name>`).
+
+## Amendment (2026-11-28, #62, #75)
+
+checkGPT Studio (`studio/`) is now the primary UI. It keeps the deterministic core and
+writes static report files (`studio/data/*.json`, readable without a server), but it also
+ships a **local** HTTP server (`studio/server.py`, bound to `127.0.0.1`) to start
+analyses and serve source on demand. "Zero live backend" therefore holds for published
+reports, not for the operator's own Studio session. Security controls for that server are
+in `.security/threat-model.md` (T16–T19).

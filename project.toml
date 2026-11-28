@@ -127,7 +127,7 @@ npm = "10.0"
 group = "verify"
 workflow = ".github/workflows/ci.yml"
 job = "verify"
-digest = "sha256:59bb922519741e5638b8095dd2c104df8c2742449763c103191802e45bb17109"
+digest = "sha256:452a91a5ee1a33531174933f9911d6de9d57d032c07881b725961ac7874cf78d"
 tools = ["python3", "make", "node", "npm"]
 commands = [["make", "verify"]]
 

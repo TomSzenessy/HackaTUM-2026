@@ -29,7 +29,7 @@ Flags below are the live `argparse` definitions; `--help` prints the same.
 | `--embedding-backend {local-st,ollama,openai,local-tfidf}` | `EMBEDDING_BACKEND` from the environment, else auto-detected | Embedding backend. Without a backend, a HuggingFace-style model id (containing `/`) selects `local-st` and a URL selects Ollama or OpenAI-compatible; with neither set, the deterministic TF-IDF fallback runs. |
 | `--embedding-model NAME` | `EMBEDDING_MODEL`, else `google/embeddinggemma-2` for `local-st` | Embedding model name. |
 | `--embedding-url URL` | `EMBEDDING_BASE_URL` | Embedding server URL (Ollama `11434` or an OpenAI-compatible `/v1` base). |
-| `--embedding-dim N` | full dimension | Matryoshka truncation (the documented values are 128, 256, 512, 768). |
+| `--embedding-dim N` | `256` (`DEFAULT_TRUNCATE_DIM`) | Matryoshka truncation (the documented values are 128, 256, 512, 768). |
 | `--baseline SHA-OR-TAG` | none | Historical ref for the snapshot diff; takes precedence over `--baseline-date`. |
 | `--baseline-date YYYY-MM-DD` | none | Historical date; the diff uses the last commit before it. |
 | `--ai-since YYYY-MM-DD` | `2025-03-01` | Count git-declared AI-assisted commits since this date; `''` skips the count. |

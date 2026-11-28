@@ -4,5 +4,5 @@
   "area": ["security", "privacy", "legal", "operations", "platform", "documentation", "web", "game", "media", "data", "repo"],
   "status": ["triage", "ready", "in-progress", "blocked", "fixed", "wont-fix"],
   "gate": ["operator-action", "counsel-review", "provider-evidence", "deployment-evidence", "hardware-validation"],
-  "surface": ["repo", "web", "game", "media", "backend", "data", "docs", "provider", "deployment"]
+  "surface": ["repo", "web", "game", "media", "backend", "data", "docs", "provider", "deployment", "engine", "studio"]
 }
