@@ -244,46 +244,6 @@
       at >= 0 && others[at + 1] ? h("a", { class: "btn ghost", style: "align-self:flex-end", href: CG.href("c", others[at + 1].key) }, `Next: ${others[at + 1].title} →`) : null);
   };
 
-  /* One prompt for a coding agent, written from the actions of the current list (#handoff). */
-  const handoffCard = (pool) => {
-    const live = Boolean(CG.state.live);
-    const count = h("select", { class: "pick", "aria-label": "Number of actions" }, [3, 5, 8, 12].map((n) => h("option", { value: n, selected: n === 5 ? true : null }, `Top ${n}`)));
-    const useModel = h("input", { type: "checkbox", checked: true });
-    const status = h("span", { class: "small muted", "aria-live": "polite" });
-    const out = h("div", { class: "stack" });
-    const go = h("button", { class: "btn sm", disabled: live ? null : true }, "Write prompt");
-    go.addEventListener("click", async () => {
-      const rows = pool().slice(0, Number(count.value));
-      if (!rows.length) { status.textContent = "This list has no actions."; return; }
-      go.disabled = true;
-      status.textContent = useModel.checked ? `Writing a prompt for ${plural(rows.length, "action")}…` : "Filling the template…";
-      try {
-        const r = await CG.api("/api/handoff", { repo: CG.state.repo.meta.slug, ids: rows.map((f) => f.id), ai: useModel.checked });
-        const text = h("textarea", { class: "draft handoff", rows: 18, spellcheck: "false", "aria-label": "Prompt for the coding agent" });
-        text.value = r.prompt;
-        const download = h("button", { class: "btn ghost sm", onclick: () => {
-          const a = h("a", { href: URL.createObjectURL(new Blob([text.value], { type: "text/markdown" })), download: `${CG.state.repo.meta.slug}-fixes.md` });
-          a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-        } }, "Download .md");
-        const copy = h("button", { class: "btn sm", onclick: (e) => {
-          const button = e.currentTarget;
-          (navigator.clipboard ? navigator.clipboard.writeText(text.value) : Promise.reject()).then(() => { button.textContent = "Copied"; }, () => { text.select(); button.textContent = "Press ⌘C"; });
-        } }, "Copy prompt");
-        CG.replace(out,
-          h("div", { class: "row between" }, h("span", { class: "row" }, h("span", { class: "chip " + (r.source === "model" ? "ai" : "") }, r.source === "model" ? `AI · ${r.model}` : "Template · no model"),
-            h("span", { class: "small muted" }, `${plural(r.count, "action")}${r.source === "model" ? ` · $${(r.usd || 0).toFixed(4)}` : ""} · check before handing off`)), h("span", { class: "row" }, download, copy)),
-          r.note ? h("p", { class: "small muted" }, r.note) : null, text);
-        status.textContent = "";
-      } catch (e) { status.textContent = e.message; }
-      go.disabled = false;
-    });
-    return h("section", { class: "card aibox stack" },
-      h("div", { class: "row between" }, h("div", { class: "stack tight" }, h("span", { class: "tag" }, "Hand off to an AI agent"),
-          h("span", { class: "small" }, "Turns the top actions of this list (files, steps, code lines, AI review) into one prompt for Claude Code, Codex or Cursor.")),
-        h("div", { class: "row" }, count, h("label", { class: "row small", style: "gap:5px" }, useModel, "Write with AI"), go)),
-      live ? null : h("p", { class: "small muted" }, "Writing the prompt needs the local server (python -m studio.server)."), status, out);
-  };
-
   CG.views.fix = (id) => {
     const repo = CG.state.repo;
     const { all, top } = CG.findings(repo);
@@ -302,8 +262,8 @@
     const bar = h("div", { class: "row" }, [["top", "Top 15"], ["all", `All ${all.length}`], ...groups.map((g) => [g.id, g.title])].map(([key, text]) =>
       h("button", { class: "chip", "aria-pressed": String(key === filter), onclick: (e) => { filter = key; store.set("fixFilter", key); id = undefined; [...e.currentTarget.parentNode.children].forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); draw(); } }, text)));
     draw();
-    return h("div", { class: "view" }, h("div", { class: "row between" }, h("div", {}, h("h1", {}, "Fix first"), h("p", { class: "muted" }, "Ranked by how far from target, how many files it reaches and how often they change.")), bar),
-      handoffCard(pool),
+    return h("div", { class: "view" }, h("div", { class: "row between" }, h("div", {}, h("h1", {}, "Fix first"), h("p", { class: "muted" }, "Ranked by how far from target, how many files it reaches and how often they change.")),
+        h("div", { class: "row" }, bar, h("a", { class: "btn sm", href: CG.href("export") }, "Export for an AI agent →"))),
       h("div", { class: "split" }, h("div", { class: "card scroll", style: "padding:8px" }, list), detail));
   };
 })();
