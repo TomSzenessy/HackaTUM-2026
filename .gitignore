@@ -54,3 +54,4 @@ playwright-report/
 # Embedded DuckDB artifacts
 *.duckdb
 *.duckdb.wal
+.cache/

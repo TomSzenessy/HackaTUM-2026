@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -112,6 +114,19 @@ def parse_judgments(content: str) -> dict[str, dict[str, str]]:
     return judged
 
 
+def default_cache_dir() -> Path:
+    """Judge answers are cached outside git (#7): CHECKGPT_CACHE_DIR or <project>/.cache/checkgpt/judge."""
+    override = os.environ.get("CHECKGPT_CACHE_DIR")
+    return Path(override) if override else Path(__file__).resolve().parents[1] / ".cache" / "checkgpt" / "judge"
+
+
+def judge_cache_key(model: str, determinism_hash: str, payload: list[dict]) -> str:
+    """Same model + same deterministic analysis + same prompt => same answer, so reuse it."""
+    raw = json.dumps({"model": model, "hash": determinism_hash, "system": SYSTEM_PROMPT, "payload": payload},
+                     sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
 def _warn(message: str) -> None:
     print(f"[checkgpt] LLM judge: {message}", file=sys.stderr)
 
@@ -122,6 +137,8 @@ def run_llm_judge(
     use_llm: bool = True,
     model: str = DEFAULT_LLM_MODEL,
     client: Any | None = None,
+    determinism_hash: str | None = None,
+    cache_dir: Path | None = None,
 ) -> JudgeResult:
     """Enrich Top 10 deterministic findings with LLM diagnosis & fix, or use deterministic fallback.
 
@@ -133,6 +150,19 @@ def run_llm_judge(
     used_model: str | None = None
     in_tokens = 0
     out_tokens = 0
+
+    cache_path: Path | None = None
+    if use_llm and det_findings and determinism_hash:
+        payload_for_key = _build_prompt_payload(repo_root, det_findings)
+        cache_path = (cache_dir or default_cache_dir()) / f"{judge_cache_key(model, determinism_hash, payload_for_key)}.json"
+        if cache_path.is_file():
+            try:
+                cached = json.loads(cache_path.read_text(encoding="utf-8"))
+                llm_map = {k: v for k, v in cached.get("judgments", {}).items() if isinstance(v, dict)}
+                used_model = f"{model} (cached)"
+                use_llm = False  # answered from cache: no request, no spend this run
+            except (OSError, json.JSONDecodeError):
+                cache_path.unlink(missing_ok=True)
 
     if use_llm and det_findings:
         if client is None:
@@ -169,6 +199,11 @@ def run_llm_judge(
                 content = resp.choices[0].message.content or "{}"
                 llm_map = parse_judgments(content)
                 used_model = model
+                if cache_path is not None and llm_map:
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    cache_path.write_text(
+                        json.dumps({"model": model, "judgments": llm_map}, indent=1, sort_keys=True), encoding="utf-8"
+                    )
             except Exception as exc:
                 used_model = f"{model} (fallback: {type(exc).__name__})"
                 _warn(f"request or parse failed ({type(exc).__name__}); using deterministic fallback")

@@ -92,3 +92,18 @@ def test_env_file_placeholders_are_rejected(tmp_path: Path, monkeypatch: pytest.
     assert get_setting("OPENAI_API_KEY", env) == "sk-test-123"
     monkeypatch.setenv("OPENAI_API_KEY", "from-process")
     assert get_setting("OPENAI_API_KEY", env) == "from-process"
+
+
+def test_second_run_is_served_from_cache(tmp_path: Path) -> None:
+    content = json.dumps({"judgments": [{"id": "a", "llm_diagnosis": "Cached D.", "actionable_fix": "Cached F."}]})
+    first_client = FakeClient(content)
+    first = run_llm_judge(tmp_path, [_finding("a")], client=first_client, determinism_hash="sha256:x", cache_dir=tmp_path / "c")
+    assert len(first_client.calls) == 1 and first.cost_eur > 0
+    second_client = FakeClient("should not be called")
+    second = run_llm_judge(tmp_path, [_finding("a")], client=second_client, determinism_hash="sha256:x", cache_dir=tmp_path / "c")
+    assert second_client.calls == []
+    assert second.findings[0].llm_diagnosis == "Cached D." and second.cost_eur == 0
+    assert "cached" in (second.llm_model or "")
+    third_client = FakeClient(content)
+    run_llm_judge(tmp_path, [_finding("a")], client=third_client, determinism_hash="sha256:other", cache_dir=tmp_path / "c")
+    assert len(third_client.calls) == 1  # a different analysis is a cache miss

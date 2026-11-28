@@ -204,6 +204,7 @@ def run_pipeline(
         det_findings=det_findings,
         use_llm=use_llm,
         model=llm_model,
+        determinism_hash=det_hash,
     )
 
     languages = sorted({pf.source.language for pf in parsed_files})
