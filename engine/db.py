@@ -51,7 +51,8 @@ CREATE TABLE IF NOT EXISTS vectors (
     snapshot VARCHAR NOT NULL,
     entity_type VARCHAR NOT NULL,
     entity_id VARCHAR NOT NULL,
-    embedding DOUBLE[]
+    embedding DOUBLE[],
+    PRIMARY KEY (snapshot, entity_type, entity_id)
 );
 """
 
@@ -72,29 +73,33 @@ class AnalysisDB:
         for table in ("files_and_methods", "dependency_edges", "commit_history", "vectors"):
             self.conn.execute(f"DELETE FROM {table} WHERE snapshot = ?", [snapshot])
 
-    def insert_files_and_methods(self, rows: list[tuple[Any, ...]]) -> None:
+    def _bulk_insert(self, table: str, columns: tuple[str, ...], rows: list[tuple[Any, ...]]) -> None:
+        """Columnar bulk insert: one statement with one list parameter per column (#19).
+
+        Row-by-row `executemany` was ~64x slower on 300k+ LOC repositories.
+        """
         if not rows:
             return
-        self.conn.executemany(
-            """
-            INSERT INTO files_and_methods (
-                id, snapshot, path, module, language, class_name, method_name,
-                start_line, end_line, loc, lcom, fan_in, fan_out, churn
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+        column_lists = [list(column) for column in zip(*rows)]
+        select = ", ".join(f"unnest(?) AS {name}" for name in columns)
+        self.conn.execute(
+            f"INSERT INTO {table} ({', '.join(columns)}) SELECT {select}",
+            column_lists,
+        )
+
+    def insert_files_and_methods(self, rows: list[tuple[Any, ...]]) -> None:
+        self._bulk_insert(
+            "files_and_methods",
+            ("id", "snapshot", "path", "module", "language", "class_name", "method_name",
+             "start_line", "end_line", "loc", "lcom", "fan_in", "fan_out", "churn"),
             rows,
         )
 
     def insert_dependency_edges(self, rows: list[tuple[Any, ...]]) -> None:
-        if not rows:
-            return
-        self.conn.executemany(
-            """
-            INSERT INTO dependency_edges (
-                snapshot, source_file, target_file, source_module, target_module,
-                edge_type, is_cycle, is_layer_violation, is_archunit_violation
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
+        self._bulk_insert(
+            "dependency_edges",
+            ("snapshot", "source_file", "target_file", "source_module", "target_module",
+             "edge_type", "is_cycle", "is_layer_violation", "is_archunit_violation"),
             rows,
         )
 
@@ -105,12 +110,9 @@ class AnalysisDB:
             (snap, fp, ch, ts, msg, json.dumps(co_changed))
             for snap, fp, ch, ts, msg, co_changed in rows
         ]
-        self.conn.executemany(
-            """
-            INSERT INTO commit_history (
-                snapshot, file_path, commit_hash, timestamp, message, co_changed_files
-            ) VALUES (?, ?, ?, ?, ?, ?)
-            """,
+        self._bulk_insert(
+            "commit_history",
+            ("snapshot", "file_path", "commit_hash", "timestamp", "message", "co_changed_files"),
             serialized,
         )
 
@@ -118,21 +120,25 @@ class AnalysisDB:
         """Idempotently upsert embeddings into DuckDB's `vectors` table."""
         if not rows:
             return
-        keys = [(snap, etype, eid) for snap, etype, eid, _ in rows]
-        self.conn.executemany(
-            """
-            DELETE FROM vectors
-            WHERE snapshot = ? AND entity_type = ? AND entity_id = ?
-            """,
-            keys,
-        )
-        self.conn.executemany(
-            """
-            INSERT INTO vectors (snapshot, entity_type, entity_id, embedding)
-            VALUES (?, ?, ?, ?)
-            """,
-            rows,
-        )
+        # Last write wins for duplicate keys inside one call, so the primary key never collides (#19).
+        latest: dict[tuple[str, str, str], list[float]] = {}
+        for snap, etype, eid, emb in rows:
+            latest[(snap, etype, eid)] = [float(x) for x in emb]
+        deduped = [(*key, emb) for key, emb in sorted(latest.items())]
+        self.conn.execute("BEGIN TRANSACTION")
+        try:
+            self.conn.executemany(
+                "DELETE FROM vectors WHERE snapshot = ? AND entity_type = ? AND entity_id = ?",
+                [key for key in sorted(latest)],
+            )
+            self.conn.executemany(
+                "INSERT INTO vectors (snapshot, entity_type, entity_id, embedding) VALUES (?, ?, ?, ?)",
+                deduped,
+            )
+            self.conn.execute("COMMIT")
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
 
     def query_vectors(
         self,
@@ -173,35 +179,26 @@ class AnalysisDB:
         Returns list of `(entity_id, cosine_similarity)` ordered descending.
         """
         dim = len(query_embedding)
-        if dim == 0:
+        if dim == 0 or top_k <= 0:
             return []
-        if exclude_id is not None:
-            return self.conn.execute(
-                """
+        # Zero-norm vectors make list_cosine_similarity return NaN, which DuckDB sorts above 1.0;
+        # keep only finite similarities so a degenerate vector can never win a top_k=1 query (#19).
+        return self.conn.execute(
+            """
+            SELECT entity_id, sim FROM (
                 SELECT entity_id,
                        ROUND(list_cosine_similarity(embedding, CAST(? AS DOUBLE[])), 6) AS sim
                 FROM vectors
                 WHERE snapshot = ?
                   AND entity_type = ?
-                  AND entity_id <> ?
+                  AND (? IS NULL OR entity_id <> ?)
                   AND len(embedding) = ?
-                ORDER BY sim DESC, entity_id ASC
-                LIMIT ?
-                """,
-                [query_embedding, snapshot, entity_type, exclude_id, dim, top_k],
-            ).fetchall()
-        return self.conn.execute(
-            """
-            SELECT entity_id,
-                   ROUND(list_cosine_similarity(embedding, CAST(? AS DOUBLE[])), 6) AS sim
-            FROM vectors
-            WHERE snapshot = ?
-              AND entity_type = ?
-              AND len(embedding) = ?
+            )
+            WHERE sim IS NOT NULL AND isfinite(sim)
             ORDER BY sim DESC, entity_id ASC
             LIMIT ?
             """,
-            [query_embedding, snapshot, entity_type, dim, top_k],
+            [query_embedding, snapshot, entity_type, exclude_id, exclude_id, dim, top_k],
         ).fetchall()
 
     def vector_stats(self, snapshot: str | None = None) -> list[dict[str, Any]]:
