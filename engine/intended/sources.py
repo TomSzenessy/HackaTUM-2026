@@ -51,7 +51,7 @@ class JavaArchUnitSource:
         return True  # it reads the context's ArchUnit files; none found means no rules
 
     def extract(self, repo_root: Path, parsed_files: list[ParsedFile], context: IntendedContext) -> list[IntendedRule]:
-        files = context.archunit_files
+        files = context.config_files.get("archunit", [])
         return (
             [from_archunit_rule(r, self.name) for r in extract_archunit_rules(files, repo_root)]
             + [from_module_api_rule(r, self.name) for r in extract_module_api_rules(files, repo_root)]

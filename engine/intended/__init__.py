@@ -40,11 +40,10 @@ from engine.core.code import ParsedFile
 
 def discover_with_context(repo_root: Path) -> tuple[list[SourceFile], IntendedContext]:
     """One walk for the sources and every intended-architecture input, as all entry points need it."""
-    archunit: list[Path] = []
     configs: dict[str, list[Path]] = {}
-    sources = discover_source_files(repo_root, archunit_out=archunit, config_out=configs)
+    sources = discover_source_files(repo_root, config_out=configs)
     docs = [path for _, path in discover_doc_files(repo_root)]
-    return sources, IntendedContext(archunit_files=archunit, doc_files=docs, config_files=configs)
+    return sources, IntendedContext(doc_files=docs, config_files=configs)
 
 
 def analyze_architecture(

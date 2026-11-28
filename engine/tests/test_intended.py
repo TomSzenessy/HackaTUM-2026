@@ -28,9 +28,9 @@ from engine.tests.test_architecture_characterization import FIXTURES, _snapshot,
 
 def _repo(tmp_path: Path, name: str):
     _write(tmp_path, FIXTURES[name])
-    archunit: list[Path] = []
-    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, archunit_out=archunit)]
-    return parsed, IntendedContext(archunit_files=archunit)
+    configs: dict[str, list[Path]] = {}
+    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, config_out=configs)]
+    return parsed, IntendedContext(config_files=configs)
 
 
 def _facts(path: str = "a/X.java", layer: str = "unknown", package: str | None = None, cls: str = "X") -> FileFacts:
@@ -224,5 +224,5 @@ def test_declared_origins_match_the_old_hash_input(tmp_path: Path) -> None:
 
     parsed, ctx = _repo(tmp_path, "java_declared")
     _, intended, _ = analyze_architecture(tmp_path, parsed, ctx)
-    old = extract_archunit_rules(ctx.archunit_files, tmp_path) + extract_module_api_rules(ctx.archunit_files, tmp_path)
+    old = extract_archunit_rules(ctx.config_files["archunit"], tmp_path) + extract_module_api_rules(ctx.config_files["archunit"], tmp_path)
     assert [repr(r) for r in intended.declared_origins()] == [repr(r) for r in old]

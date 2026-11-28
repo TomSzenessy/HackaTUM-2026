@@ -106,6 +106,11 @@ class JavaPlugin:
     def is_excluded(self, rel_path: str, filename: str) -> bool:
         return False  # the shared rules in engine.core.config cover Java (Test.java, IT.java, ...)
 
+    def rule_file_kind(self, filename: str) -> str | None:
+        """ArchUnit test classes carry declared architecture rules (`IntendedContext.config_files["archunit"]`)."""
+        is_archunit = filename.endswith(".java") and any(w in filename for w in ("Architecture", "ArchUnit", "ArchTest"))
+        return "archunit" if is_archunit else None
+
     def module_of(self, rel_path: str, language: str) -> str:
         return infer_module(rel_path, language)
 

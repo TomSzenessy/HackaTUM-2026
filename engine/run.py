@@ -25,13 +25,12 @@ from engine.evaluation.embeddings import (
     detect_misplaced_methods,
 )
 from engine.export.exporter import collect_code_snippets, export_static_artifacts
-from engine.analysis.filters import discover_doc_files, discover_source_files
 from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.judge import run_llm_judge
 from engine.analysis.roles import classify_roles
 from engine.core.models import ArchitectureReport, ReportMeta
 from engine.analysis.graph import build_dependency_graph
-from engine.intended import IntendedContext, build_intended_graph, compare_architectures
+from engine.intended import build_intended_graph, compare_architectures, discover_with_context
 from engine.intended.storage import (
     edge_rule_names,
     intended_module_edge_rows,
@@ -75,11 +74,9 @@ def run_pipeline(
     out_dir = out_dir.resolve()
     db_file = db_path.resolve() if db_path else (out_dir / "analysis.duckdb")
 
-    # Stage 1: Aggressive file filtering + ArchUnit, lint/build config & documentation discovery
-    archunit_files: list[Path] = []
-    config_files: dict[str, list[Path]] = {}
-    source_files = discover_source_files(repo_root, archunit_out=archunit_files, config_out=config_files)  # one walk (#30)
-    doc_files = discover_doc_files(repo_root)
+    # Stage 1: Aggressive file filtering + the files declaring or documenting the intended architecture
+    source_files, context = discover_with_context(repo_root)
+    doc_files = [(path.relative_to(repo_root).as_posix(), path) for path in context.doc_files]
 
     # Stage 2: Deterministic AST parsing (tree-sitter-language-pack)
     parsed_files = [parse_source_file(sf) for sf in source_files]
@@ -91,11 +88,7 @@ def run_pipeline(
     intended = build_intended_graph(  # intended: rules from providers, mapped onto the actual modules
         repo_root,
         parsed_files,
-        IntendedContext(
-            archunit_files=archunit_files,
-            doc_files=[path for _, path in doc_files],
-            config_files=config_files,
-        ),
+        context,
         actual=graph,
     )
     comparison = compare_architectures(intended, graph)  # also flags the violating edges on `graph`
