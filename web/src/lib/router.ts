@@ -2,18 +2,25 @@ import { useEffect, useState } from 'react'
 import type { Route, RouteName } from '../types'
 
 const DEFAULT_REPO = 'artemis'
-const routeNames: RouteName[] = ['overview', 'atlas', 'findings', 'finding', 'evolution']
+const routeNames: RouteName[] = ['overview', 'atlas', 'files', 'findings', 'finding', 'evolution']
 
 export function parseRoute(hash = window.location.hash): Route {
   const clean = hash.replace(/^#\/?/, '')
-  const [repo = DEFAULT_REPO, section = 'overview', identifier] = clean.split('/')
+  const parts = clean.split('/')
+  const repo = parts[0] || DEFAULT_REPO
+  const section = parts[1] || 'overview'
+  const rest = parts.slice(2).join('/')
 
-  if (section === 'case' && identifier) {
-    return { repo, name: 'finding', findingId: identifier }
+  if (section === 'case' && rest) {
+    return { repo, name: 'finding', findingId: rest }
   }
 
-  if (section === 'atlas' && identifier) {
-    return { repo, name: 'atlas', moduleId: identifier }
+  if (section === 'atlas' && rest) {
+    return { repo, name: 'atlas', moduleId: decodeURIComponent(rest) }
+  }
+
+  if (section === 'files' && rest) {
+    return { repo, name: 'files', fileId: decodeURIComponent(rest) }
   }
 
   const name = (routeNames.includes(section as RouteName) ? section : 'overview') as RouteName
@@ -25,7 +32,10 @@ export function routeToHash(route: Route): string {
     return `#/${route.repo}/case/${route.findingId}`
   }
   if (route.name === 'atlas' && route.moduleId) {
-    return `#/${route.repo}/atlas/${route.moduleId}`
+    return `#/${route.repo}/atlas/${encodeURIComponent(route.moduleId)}`
+  }
+  if (route.name === 'files' && route.fileId) {
+    return `#/${route.repo}/files/${encodeURIComponent(route.fileId)}`
   }
   return `#/${route.repo}/${route.name}`
 }

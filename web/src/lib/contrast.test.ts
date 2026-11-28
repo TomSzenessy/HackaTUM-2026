@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import css from '../styles.css?raw'
+// Read the stylesheet from disk: Vitest's CSS pipeline empties `?raw` CSS imports.
+const css: string = readFileSync(new URL('../styles.css', import.meta.url), 'utf8')
 import { contrastRatio } from './contrast'
 
 function token(name: string): string {
