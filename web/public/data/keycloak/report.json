@@ -16,14 +16,14 @@
   "current_date": "2026-11-28",
   "baseline_commit_sha": "cc4a413",
   "baseline_date": "2025-03-01",
-  "determinism_hash": "sha256:abaeccbd7e6cdb3e",
+  "determinism_hash": "sha256:09d5b621079160cb",
   "llm_cost_eur": 0.0,
   "llm_tokens_used": 0,
-  "pipeline_runtime_sec": 112.8,
+  "pipeline_runtime_sec": 74.9,
   "naive_llm": {
-   "tokens": 0,
-   "cost_eur": 0.0,
-   "context_windows": 0
+   "tokens": 7343048,
+   "cost_eur": 1.028,
+   "context_windows": 37
   },
   "import_resolution": {
    "java": 99,
@@ -3775,6 +3775,26 @@
     }
    },
    {
+    "id": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProviderFactory.java",
+    "path": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProviderFactory.java",
+    "module_id": "java:model/infinispan",
+    "loc": 263,
+    "lcom": 0.89,
+    "fan_in": 1,
+    "fan_out": 18,
+    "churn": 2,
+    "hotspot_score": 54,
+    "has_test_file": false,
+    "language": "java",
+    "blast_radius": {
+     "files": 1,
+     "direct": 1,
+     "modules": [
+      "java:model/infinispan"
+     ]
+    }
+   },
+   {
     "id": "model/infinispan/src/main/java/org/keycloak/connections/infinispan/InfinispanConnectionProvider.java",
     "path": "model/infinispan/src/main/java/org/keycloak/connections/infinispan/InfinispanConnectionProvider.java",
     "module_id": "java:model/infinispan",
@@ -4010,29 +4030,6 @@
       "java:model/infinispan",
       "other:service",
       "java:testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers",
-      "other:repository"
-     ]
-    }
-   },
-   {
-    "id": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/stream/BaseRealmPredicate.java",
-    "path": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/stream/BaseRealmPredicate.java",
-    "module_id": "java:model/infinispan",
-    "loc": 33,
-    "lcom": 1.0,
-    "fan_in": 2,
-    "fan_out": 0,
-    "churn": 0,
-    "hotspot_score": 38,
-    "has_test_file": false,
-    "language": "java",
-    "blast_radius": {
-     "files": 39,
-     "direct": 2,
-     "modules": [
-      "java:model/infinispan",
-      "java:testsuite/integration-arquillian/servers/auth-server/services/testsuite-providers",
-      "other:service",
       "other:repository"
      ]
     }
@@ -26730,16 +26727,16 @@
   {
    "rank": 7,
    "id": "divergent-225f465c",
-   "title": "Divergent change (9 unrelated commit clusters): Profile.java",
+   "title": "Divergent change (10 unrelated commit clusters): Profile.java",
    "category": "divergent_change",
    "severity": "high",
    "impact_score": 76,
    "deterministic_facts": [
-    "common/src/main/java/org/keycloak/common/Profile.java was modified in 14 commits spanning 9 semantically disjoint commit-message clusters (local-tfidf:tfidf-128, 128d).",
-    "Representative unrelated change reasons: \"Promote Client v2 to preview (#53215)\" (4x); \"Remove Login v1 theme (#54388)\" (2x); \"Upgrade WebAuthn4j to 0.32.0 with ML-DSA support\" (2x); \"Add generated keys provider for ML-DSA (#55099)\" (1x).",
+    "common/src/main/java/org/keycloak/common/Profile.java was modified in 14 commits spanning 10 semantically disjoint commit-message clusters (local-tfidf:tfidf-128, 128d).",
+    "Representative unrelated change reasons: \"Promote Client v2 to preview (#53215)\" (3x); \"Remove Login v1 theme (#54388)\" (2x); \"Upgrade WebAuthn4j to 0.32.0 with ML-DSA support\" (2x); \"Add generated keys provider for ML-DSA (#55099)\" (1x).",
     "File metrics: LOC=505, LCOM=0.79, Fan-In=252."
    ],
-   "diagnosis": "Profile.java suffers from Divergent Change: unrelated business concerns (9 distinct commit clusters) repeatedly force edits to the same file.",
+   "diagnosis": "Profile.java suffers from Divergent Change: unrelated business concerns (10 distinct commit clusters) repeatedly force edits to the same file.",
    "actionable_fix": "Decompose Profile.java by change axis (one cohesive class/module per independent feature concern) so future changes remain localized.",
    "affected_node_ids": [
     "common/src/main/java/org/keycloak/common/Profile.java",
@@ -26751,42 +26748,12 @@
      "file_path": "common/src/main/java/org/keycloak/common/Profile.java",
      "start_line": 1,
      "end_line": 35,
-     "annotation": "9 disjoint commit themes across 14 commits"
+     "annotation": "10 disjoint commit themes across 14 commits"
     }
    ]
   },
   {
    "rank": 8,
-   "id": "misplaced-be3ff417",
-   "title": "Misplaced method: Move Profile.reset() to BaseRealmPredicate",
-   "category": "misplaced_method",
-   "severity": "high",
-   "impact_score": 76,
-   "deterministic_facts": [
-    "Gatekeeper selected Profile (LOC=464, Fan-In=252, LCOM=0.79).",
-    "Method reset() (lines 540-542) accesses 0 local fields of Profile.",
-    "DuckDB vector search (local-tfidf:tfidf-128, 128d): LOO peer-centroid distance = 0.87; distance to own class Profile = 0.91 vs. nearest target BaseRealmPredicate = 0.49 (margin +0.43)."
-   ],
-   "diagnosis": "Profile.reset() is a semantic outlier inside a low-cohesion class (LCOM=0.79) and aligns much closer with BaseRealmPredicate's domain vocabulary.",
-   "actionable_fix": "Move reset() from Profile into BaseRealmPredicate (model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/stream/BaseRealmPredicate.java) and delegate or update direct callers.",
-   "affected_node_ids": [
-    "common/src/main/java/org/keycloak/common/Profile.java",
-    "java:common",
-    "java:model/infinispan",
-    "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/stream/BaseRealmPredicate.java"
-   ],
-   "affected_edge_ids": [],
-   "evidence_refs": [
-    {
-     "file_path": "common/src/main/java/org/keycloak/common/Profile.java",
-     "start_line": 540,
-     "end_line": 542,
-     "annotation": "Suggested target: BaseRealmPredicate (BaseRealmPredicate.java)"
-    }
-   ]
-  },
-  {
-   "rank": 9,
    "id": "hotspot-e247a0ad",
    "title": "Low-cohesion complexity hotspot: OIDCLoginProtocol.java (CC 78, changed 6x)",
    "category": "hotspot",
@@ -26820,7 +26787,7 @@
    ]
   },
   {
-   "rank": 10,
+   "rank": 9,
    "id": "divergent-47065ebb",
    "title": "Divergent change (5 unrelated commit clusters): KeycloakModelUtils.java",
    "category": "divergent_change",
@@ -26844,6 +26811,36 @@
      "start_line": 1,
      "end_line": 35,
      "annotation": "5 disjoint commit themes across 7 commits"
+    }
+   ]
+  },
+  {
+   "rank": 10,
+   "id": "misplaced-0f0ba1c2",
+   "title": "Misplaced method: Move OIDCLoginProtocol.close() to InfinispanClusterProviderFactory",
+   "category": "misplaced_method",
+   "severity": "high",
+   "impact_score": 68,
+   "deterministic_facts": [
+    "Gatekeeper selected OIDCLoginProtocol (LOC=449, Fan-In=126, LCOM=0.89).",
+    "Method close() (lines 614-616) accesses 0 local fields of OIDCLoginProtocol.",
+    "DuckDB vector search (local-tfidf:tfidf-128, 128d): LOO peer-centroid distance = 0.98; distance to own class OIDCLoginProtocol = 1.08 vs. nearest target InfinispanClusterProviderFactory = 0.54 (margin +0.54)."
+   ],
+   "diagnosis": "OIDCLoginProtocol.close() is a semantic outlier inside a low-cohesion class (LCOM=0.89) and aligns much closer with InfinispanClusterProviderFactory's domain vocabulary.",
+   "actionable_fix": "Move close() from OIDCLoginProtocol into InfinispanClusterProviderFactory (model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProviderFactory.java) and delegate or update direct callers.",
+   "affected_node_ids": [
+    "java:model/infinispan",
+    "java:services",
+    "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProviderFactory.java",
+    "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocol.java"
+   ],
+   "affected_edge_ids": [],
+   "evidence_refs": [
+    {
+     "file_path": "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocol.java",
+     "start_line": 614,
+     "end_line": 616,
+     "annotation": "Suggested target: InfinispanClusterProviderFactory (InfinispanClusterProviderFactory.java)"
     }
    ]
   }

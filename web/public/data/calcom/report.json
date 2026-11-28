@@ -15,14 +15,14 @@
   "current_date": "2026-11-28",
   "baseline_commit_sha": "a2cf9ef",
   "baseline_date": "2025-03-01",
-  "determinism_hash": "sha256:828d46d174218464",
+  "determinism_hash": "sha256:eaf6c90710f22875",
   "llm_cost_eur": 0.0,
   "llm_tokens_used": 0,
-  "pipeline_runtime_sec": 89.3,
+  "pipeline_runtime_sec": 46.2,
   "naive_llm": {
-   "tokens": 0,
-   "cost_eur": 0.0,
-   "context_windows": 0
+   "tokens": 3152212,
+   "cost_eur": 0.4413,
+   "context_windows": 16
   },
   "import_resolution": {
    "typescript": 92
@@ -14394,16 +14394,16 @@
   {
    "rank": 5,
    "id": "divergent-1cb2f4e7",
-   "title": "Divergent change (10 unrelated commit clusters): UserRepository.ts",
+   "title": "Divergent change (11 unrelated commit clusters): UserRepository.ts",
    "category": "divergent_change",
    "severity": "high",
    "impact_score": 63,
    "deterministic_facts": [
-    "packages/features/users/repositories/UserRepository.ts was modified in 13 commits spanning 10 semantically disjoint commit-message clusters (local-tfidf:tfidf-128, 128d).",
-    "Representative unrelated change reasons: \"Revert \"init: hide cal branding on user level (#\" (2x); \"fix: resolve signup watchlist review issues and \" (2x); \"refactor: use userRepository class methods for s\" (2x); \"chore: Disables syncing of calendarList on overl\" (1x).",
+    "packages/features/users/repositories/UserRepository.ts was modified in 13 commits spanning 11 semantically disjoint commit-message clusters (local-tfidf:tfidf-128, 128d).",
+    "Representative unrelated change reasons: \"Revert \"init: hide cal branding on user level (#\" (2x); \"fix: resolve signup watchlist review issues and \" (2x); \"chore: Disables syncing of calendarList on overl\" (1x); \"feat: Add attribute sync logic from Salesforce (\" (1x).",
     "File metrics: LOC=1549, LCOM=0.25, Fan-In=58."
    ],
-   "diagnosis": "UserRepository.ts suffers from Divergent Change: unrelated business concerns (10 distinct commit clusters) repeatedly force edits to the same file.",
+   "diagnosis": "UserRepository.ts suffers from Divergent Change: unrelated business concerns (11 distinct commit clusters) repeatedly force edits to the same file.",
    "actionable_fix": "Decompose UserRepository.ts by change axis (one cohesive class/module per independent feature concern) so future changes remain localized.",
    "affected_node_ids": [
     "packages/features/users/repositories/UserRepository.ts",
@@ -14415,7 +14415,7 @@
      "file_path": "packages/features/users/repositories/UserRepository.ts",
      "start_line": 1,
      "end_line": 35,
-     "annotation": "10 disjoint commit themes across 13 commits"
+     "annotation": "11 disjoint commit themes across 13 commits"
     }
    ]
   },
@@ -14524,16 +14524,16 @@
   {
    "rank": 8,
    "id": "divergent-cc0a2815",
-   "title": "Divergent change (11 unrelated commit clusters): BookingRepository.ts",
+   "title": "Divergent change (12 unrelated commit clusters): BookingRepository.ts",
    "category": "divergent_change",
    "severity": "high",
    "impact_score": 62,
    "deterministic_facts": [
-    "packages/features/bookings/repositories/BookingRepository.ts was modified in 16 commits spanning 11 semantically disjoint commit-message clusters (local-tfidf:tfidf-128, 128d).",
-    "Representative unrelated change reasons: \"Revert \"init: hide cal branding on user level (#\" (3x); \"fix: Improve wrong assignment report (#27162)\" (3x); \"feat: api v2 `GET` booking attendees endpoint (#\" (2x); \"chore: Integrate mark-no-show booking audit (#26\" (1x).",
+    "packages/features/bookings/repositories/BookingRepository.ts was modified in 16 commits spanning 12 semantically disjoint commit-message clusters (local-tfidf:tfidf-128, 128d).",
+    "Representative unrelated change reasons: \"fix: Improve wrong assignment report (#27162)\" (3x); \"Revert \"init: hide cal branding on user level (#\" (2x); \"feat: api v2 `GET` booking attendees endpoint (#\" (2x); \"chore: Integrate mark-no-show booking audit (#26\" (1x).",
     "File metrics: LOC=2061, LCOM=0.51, Fan-In=43."
    ],
-   "diagnosis": "BookingRepository.ts suffers from Divergent Change: unrelated business concerns (11 distinct commit clusters) repeatedly force edits to the same file.",
+   "diagnosis": "BookingRepository.ts suffers from Divergent Change: unrelated business concerns (12 distinct commit clusters) repeatedly force edits to the same file.",
    "actionable_fix": "Decompose BookingRepository.ts by change axis (one cohesive class/module per independent feature concern) so future changes remain localized.",
    "affected_node_ids": [
     "packages/features/bookings/repositories/BookingRepository.ts",
@@ -14545,7 +14545,7 @@
      "file_path": "packages/features/bookings/repositories/BookingRepository.ts",
      "start_line": 1,
      "end_line": 35,
-     "annotation": "11 disjoint commit themes across 16 commits"
+     "annotation": "12 disjoint commit themes across 16 commits"
     }
    ]
   },
@@ -14595,7 +14595,7 @@
    "deterministic_facts": [
     "Gatekeeper selected ProfileRepository (LOC=871, Fan-In=23, LCOM=1.00).",
     "Method checkOrgAdminAccessToUser() (lines 642-692) accesses 0 local fields of ProfileRepository.",
-    "DuckDB vector search (local-tfidf:tfidf-128, 128d): LOO peer-centroid distance = 0.65; distance to own class ProfileRepository = 0.75 vs. nearest target MembershipsRepository = 0.50 (margin +0.25)."
+    "DuckDB vector search (local-tfidf:tfidf-128, 128d): LOO peer-centroid distance = 0.66; distance to own class ProfileRepository = 0.76 vs. nearest target MembershipsRepository = 0.50 (margin +0.26)."
    ],
    "diagnosis": "ProfileRepository.checkOrgAdminAccessToUser() is a semantic outlier inside a low-cohesion class (LCOM=1.00) and aligns much closer with MembershipsRepository's domain vocabulary.",
    "actionable_fix": "Move checkOrgAdminAccessToUser() from ProfileRepository into MembershipsRepository (apps/api/v2/src/modules/memberships/memberships.repository.ts) and delegate or update direct callers.",

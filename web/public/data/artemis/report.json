@@ -16,14 +16,14 @@
   "current_date": "2026-11-28",
   "baseline_commit_sha": "93eba08",
   "baseline_date": "2025-03-01",
-  "determinism_hash": "sha256:abc7ccb8687d2b4e",
+  "determinism_hash": "sha256:c7a4360a42072b6c",
   "llm_cost_eur": 0.0,
   "llm_tokens_used": 0,
-  "pipeline_runtime_sec": 239.4,
+  "pipeline_runtime_sec": 92.3,
   "naive_llm": {
-   "tokens": 0,
-   "cost_eur": 0.0,
-   "context_windows": 0
+   "tokens": 10167018,
+   "cost_eur": 1.4234,
+   "context_windows": 51
   },
   "import_resolution": {
    "java": 98,
