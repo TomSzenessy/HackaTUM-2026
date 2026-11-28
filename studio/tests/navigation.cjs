@@ -2,7 +2,7 @@
    Run against Studio with at least one completed analysis:
    node studio/tests/navigation.cjs <studio-url> [slug] */
 const assert = require("node:assert/strict");
-const { chromium } = require("../../web/node_modules/playwright");
+const { chromium } = require("playwright");
 
 const [url, slugArg] = process.argv.slice(2);
 assert(url, "usage: node studio/tests/navigation.cjs <studio-url> [slug]");

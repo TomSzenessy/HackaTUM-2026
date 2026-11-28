@@ -36,8 +36,7 @@ source code.
   findings plus exact code slices—never whole files or full repositories.
 - **Local-first UI:** checkGPT Studio (`studio/`, start with
   `python3 -m studio.pipeline --add <repo>` then `python3 -m studio.server`) is the
-  primary UI and reuses the engine locally. The legacy `web/` app, which loaded
-  static bundles under `web/public/data/<repo>/`, is deprecated (#62).
+  primary UI and reuses the engine locally.
 - **Selective embeddings (Gatekeeper):** EmbeddingGemma 2 / OpenAI-compatible
   embeddings (with deterministic local TF-IDF fallback offline) run only on
   DuckDB-filtered suspicious classes (`loc > 300 AND fan_in > 5 AND lcom > 0.7`)
@@ -53,8 +52,8 @@ source code.
 
 ## Success evidence
 
-- `make verify` passes cleanly across both registered surfaces (`engine` pytest
-  suite and the `web` build while `web/` still exists; `studio` has its own pytest suite).
+- `make verify` passes cleanly across both registered surfaces (the `engine` and
+  `studio` pytest suites).
 - Repeated runs of `python -m engine.run --repo <path> --out <dir> --no-llm`
   produce byte-identical `determinism_hash` values and populate all 4 DuckDB
   tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`).

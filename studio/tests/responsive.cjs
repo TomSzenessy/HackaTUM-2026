@@ -2,7 +2,7 @@
 const assert = require("node:assert/strict");
 const { mkdirSync } = require("node:fs");
 const { join } = require("node:path");
-const { chromium } = require("../../web/node_modules/playwright");
+const { chromium } = require("playwright");
 
 const [url, screenshots] = process.argv.slice(2);
 assert(url && screenshots, "usage: node studio/tests/responsive.cjs <studio-url> <screenshot-dir>");

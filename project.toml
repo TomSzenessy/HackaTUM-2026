@@ -127,7 +127,7 @@ npm = "10.0"
 group = "verify"
 workflow = ".github/workflows/ci.yml"
 job = "verify"
-digest = "sha256:452a91a5ee1a33531174933f9911d6de9d57d032c07881b725961ac7874cf78d"
+digest = "sha256:efca4ec541b16faf1b5ef9a52aae27ba0aacb252afc024f89743e013ebdf7430"
 tools = ["python3", "make", "node", "npm"]
 commands = [["make", "verify"]]
 
@@ -222,22 +222,6 @@ status = "active"
 quality_oracle = "Deterministic pytest suite covering AST parsing, Tarjan SCC cycles, layering and ArchUnit rules, DuckDB 4-table persistence, Gatekeeper embeddings, commit clustering, and worktree Snapshot Diff"
 setup = [["python3", "-m", "pip", "install", "-r", "requirements.txt"]]
 verification = [["python3", "-m", "pytest", "-q", "tests"]]
-
-# DEPRECATED(remove-by=2026-12-31, use=studio): web/ is replaced by checkGPT Studio (#62); code stays until removal.
-[[surfaces]]
-id = "web"
-path = "web"
-kind = "web"
-owner = "TomSzenessy"
-status = "active"
-quality_oracle = "Strict TypeScript compile + Vite production bundle plus live interactive verification of graph overlays, Top 10 findings, code viewer drawer, and Pre/Post-March 2025 diff"
-setup = [["npm", "ci", "--ignore-scripts"]]
-verification = [["npm", "run", "build"], ["npm", "test"]]
-
-[surfaces.preview]
-command = ["npm", "run", "dev", "--", "--port", "{port}", "--strictPort"]
-url = "http://localhost:{port}"
-routes = ["/"]
 
 [[surfaces]]
 id = "studio"

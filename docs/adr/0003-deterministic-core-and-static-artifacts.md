@@ -22,9 +22,8 @@ streamed into a language model.
    code slices and returns strict JSON with tracked € cost. Offline `--no-llm`
    runs fall back cleanly to deterministic diagnoses.
 3. **Zero live backend at demo time:** `engine/export/exporter.py` writes two static
-   artifacts (`report.json` and `code_snippets.json`) per repository under
-   `web/public/data/<repo>/`, strictly typed on both sides (`engine/core/models.py`
-   and, through the `engine/export/ui_export.py` projection, `web/src/types.ts`).
+   artifacts (`report.json` and `code_snippets.json`) per repository into the
+   output directory, strictly typed by `engine/core/models.py`.
 
 ## Consequences
 
@@ -32,7 +31,7 @@ streamed into a language model.
   deterministic facts before LLM prose, minimal LLM token cost (fractions of a
   cent per 300k+ LOC repo), and reproducible CI tests.
 - **Trade-off:** Updating a repo's visualization requires re-running the offline
-  CLI (`python -m engine.run --repo <path> --out web/public/data/<name>`).
+  CLI (`python -m engine.run --repo <path> --out <dir>`).
 
 ## Amendment (2026-11-28, #62, #75)
 
@@ -43,3 +42,6 @@ ships a **local** HTTP server (`studio/server.py`, bound to `127.0.0.1`) to star
 analyses and serve source on demand. "Zero live backend" therefore holds for published
 reports, not for the operator's own Studio session. Security controls for that server are
 in `.security/threat-model.md` (T16–T20).
+
+The legacy static viewer `web/` and its bundle projection (`engine/export/ui_export.py`,
+`engine/export/enrich_bundles.py`) were removed after the Studio merge.

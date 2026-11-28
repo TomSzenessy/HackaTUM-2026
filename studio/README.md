@@ -201,7 +201,7 @@ cd studio && ../.venv/bin/python -m pytest -q tests
 
 With Studio running and a completed analysis, run the Chromium layout and
 interaction checks from the repository root. Install Playwright and Chromium
-with `npm ci --prefix web` and `web/node_modules/.bin/playwright install chromium`.
+with `npm ci --prefix studio/tests` and `studio/tests/node_modules/.bin/playwright install chromium`.
 
 ```bash
 node studio/tests/responsive.cjs http://127.0.0.1:4177 .agent/reviews/studio-responsive

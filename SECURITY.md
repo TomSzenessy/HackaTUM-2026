@@ -4,8 +4,7 @@
 
 This policy covers checkGPT (`TomSzenessy/HackaTUM-2026`): an offline Python
 analysis engine (`engine/`), checkGPT Studio (`studio/`, the primary UI, served by a
-local HTTP server bound to `127.0.0.1:4177`), and the deprecated static React viewer
-(`web/`). Neither UI has user accounts or secrets of its own; Studio reads the operator's
+local HTTP server bound to `127.0.0.1:4177`). Studio has no user accounts or secrets of its own; Studio reads the operator's
 `.env` for optional model calls.
 
 - **Private security contact:** https://github.com/TomSzenessy/HackaTUM-2026/security/advisories/new

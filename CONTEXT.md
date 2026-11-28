@@ -125,13 +125,11 @@ classifying architectural drift into **Healthy Evolution**, **AI-Induced Decay**
 or **Mixed**.
 
 **Studio**: checkGPT Studio (`studio/`), the primary UI: a local server and page
-that analyse a repository with the engine and explain the results. It replaces
-the deprecated `web/` app (#62).
+that analyse a repository with the engine and explain the results.
 
 **Static Output Contract**: the pair of static files (`report.json` +
-`code_snippets.json`) under `web/public/data/<repo>/`, projected from the
-engine's native contract (`engine/core/models.py`) by `engine/export/ui_export.py` into the
-web types (`web/src/types.ts`) so the deprecated `web/` UI needs zero live backend at demo time.
+`code_snippets.json`) that `engine/export/exporter.py` writes into the `--out`
+directory, typed by the engine's native contract (`engine/core/models.py`).
 
 ## Resolution rule
 

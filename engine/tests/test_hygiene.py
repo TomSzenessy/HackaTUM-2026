@@ -1,8 +1,7 @@
-"""#30: single directory walk, CLI negative paths, shipped bundles resolve, git helper ignores signing."""
+"""#30: single directory walk, CLI negative paths, git helper ignores signing."""
 
 from __future__ import annotations
 
-import json
 import os
 from pathlib import Path
 
@@ -11,8 +10,6 @@ import pytest
 from gittools import run_git
 from engine.tools.embeddings_cli import main as emb_cli
 from engine.analysis.filters import discover_source_files
-
-DATA = Path(__file__).resolve().parents[2] / "web" / "public" / "data"
 
 
 def test_sources_and_archunit_found_in_one_walk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -48,46 +45,3 @@ def test_git_helper_survives_global_signing(tmp_path: Path, monkeypatch: pytest.
     run_git(repo, "add", ".")
     run_git(repo, "commit", "-q", "-m", "signed config must not break tests")
     assert run_git(repo, "rev-list", "--count", "HEAD") == "1"
-
-
-@pytest.mark.parametrize("slug", ["artemis", "keycloak", "calcom"])
-def test_shipped_bundle_evidence_and_ids_resolve(slug: str) -> None:
-    report_path = DATA / slug / "report.json"
-    if not report_path.is_file():
-        pytest.skip(f"{slug} bundle not generated")
-    report = json.loads(report_path.read_text(encoding="utf-8"))
-    snippets = json.loads((DATA / slug / "code_snippets.json").read_text(encoding="utf-8"))
-    graph = report["graph"]
-    nodes = {m["id"] for m in graph["modules"]} | {f["id"] for f in graph["files"]}
-    edges = {e["id"] for e in graph["edges"]}
-    assert report["findings"]
-    for finding in report["findings"]:
-        assert set(finding["affected_node_ids"]) <= nodes
-        assert set(finding["affected_edge_ids"]) <= edges
-        for ref in finding["evidence_refs"]:
-            lines = snippets[ref["file_path"]].splitlines()
-            assert 1 <= ref["start_line"] <= ref["end_line"] <= len(lines), (finding["id"], ref)
-
-
-def test_blast_radius_is_transitive() -> None:
-    from types import SimpleNamespace
-
-    from engine.export.ui_export import blast_radius
-
-    edge = lambda s, t: SimpleNamespace(level="file", is_cochange=False, source=s, target=t)  # noqa: E731
-    files = [SimpleNamespace(id=x, module=f"m:{x[0]}") for x in ("a1", "b1", "c1", "d1")]
-    graph = SimpleNamespace(edges=[edge("b1", "a1"), edge("c1", "b1"), edge("d1", "c1"), edge("a1", "d1")], files=files)
-    radius = blast_radius(graph, ["a1"], lambda m: m)["a1"]
-    assert radius == {"files": 3, "direct": 1, "modules": ["m:b", "m:c", "m:d"]}
-
-
-def test_manifest_entry_rejects_bad_rows(tmp_path: Path) -> None:
-    from pydantic import ValidationError
-
-    from engine.export.ui_export import write_ui_bundle
-
-    bad = {"slug": "Bad Slug", "name": "x", "short_name": "x", "description": "", "languages": [], "snapshot_label": "1",
-           "overall_score": 50, "delta": 0, "classification": "mixed", "classification_label": "Mixed"}
-    with pytest.raises(ValidationError):
-        write_ui_bundle(tmp_path, {}, {}, bad)
-    assert not (tmp_path / "repositories.json").exists()

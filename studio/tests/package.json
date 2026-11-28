@@ -1,0 +1,8 @@
+{
+  "name": "checkgpt-studio-browser-checks",
+  "private": true,
+  "description": "Playwright for the Chromium checks in this folder (responsive, runtime, navigation, zones, a11y).",
+  "devDependencies": {
+    "playwright": "1.65.1"
+  }
+}

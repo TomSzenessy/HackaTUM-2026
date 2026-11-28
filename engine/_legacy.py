@@ -33,8 +33,8 @@ MOVED: dict[str, str] = {
     "cost": "evaluation.cost",
     # history: snapshot diff, AI evidence
     "diff": "history.diff", "ai_evidence": "history.ai_evidence",
-    # export: report.json, web bundles
-    "exporter": "export.exporter", "ui_export": "export.ui_export", "enrich_bundles": "export.enrich_bundles",
+    # export: report.json
+    "exporter": "export.exporter",
     # tools: stand-alone CLIs
     "pr_check": "tools.pr_check", "validate_history": "tools.validate_history", "stability": "tools.stability",
     "benchmark": "tools.benchmark", "rule_rediscovery": "tools.rule_rediscovery",

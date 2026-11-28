@@ -18,7 +18,7 @@ Flags below are the live `argparse` definitions; `--help` prints the same.
 | Flag | Default | Meaning |
 |---|---|---|
 | `--repo PATH` | required | Target Git repository (a subdirectory of a repository works). |
-| `--out PATH` | required | Output directory, e.g. `web/public/data/<slug>`; receives `report.json`, `code_snippets.json`, and the DuckDB file unless `--db` is given. |
+| `--out PATH` | required | Output directory, e.g. `out/<slug>`; receives `report.json`, `code_snippets.json`, and the DuckDB file unless `--db` is given. |
 | `--db PATH` | `<out>/analysis.duckdb` | DuckDB database to write; rows are replaced per `--snapshot`. |
 | `--snapshot LABEL` | `HEAD` | Snapshot label used as the key of every DuckDB row and the report. Analysis reads the checkout and its HEAD history. Use `--baseline` or `--baseline-date` for historical comparison. |
 | `--cycle-exception ID` | none | Mark a reported dependency cycle as an accepted exception. Repeat for multiple IDs. |
@@ -46,24 +46,12 @@ The Judge caches answers under `.cache/checkgpt/judge` (or `CHECKGPT_CACHE_DIR`)
 
 ```bash
 # Deterministic offline analysis, no LLM, no embedding server:
-.venv/bin/python -m engine.run --repo /path/to/Artemis --out web/public/data/artemis --no-llm
+.venv/bin/python -m engine.run --repo /path/to/Artemis --out out/artemis --no-llm
 
 # Judge on, with the pre-March-2025 snapshot diff:
 OPENAI_API_KEY=... .venv/bin/python -m engine.run --repo /path/to/Artemis \
-  --out web/public/data/artemis --baseline-date 2025-02-28
+  --out out/artemis --baseline-date 2025-02-28
 ```
-
-### `python -m engine.export.ui_export` (web bundle projection; `engine/export/ui_export.py`)
-
-| Flag | Default | Meaning |
-|---|---|---|
-| `--report PATH` | required | Native `report.json` written by `engine.run`. |
-| `--snippets PATH` | required | Native `code_snippets.json` written by `engine.run`. |
-| `--repo-root PATH` | none | Analysed repository, used for test-file detection. |
-| `--slug SLUG` | required | Bundle directory name and switcher key. |
-| `--name OWNER/REPO` | required | Display name. |
-| `--description TEXT` | `""` | Short description shown in the switcher. |
-| `--out PATH` | required | Web data root, e.g. `web/public/data`; writes `<out>/<slug>/` and updates `repositories.json`. |
 
 ### `python -m engine.tools.pr_check` (PR mode; `engine/tools/pr_check.py`)
 
@@ -129,23 +117,6 @@ indexed file for live search.
 | `--serve` | off | Keep running and expose live `/api/search` on the lab's DuckDB vectors. |
 | `--port N` | `8787` | Port for `--serve`. |
 
-### `python -m engine.export.enrich_bundles` (neural bundle upgrade; `engine/export/enrich_bundles.py`)
-
-Post-export pass over an existing web data root. For every `<slug>/report.json`
-it replaces the local-TF-IDF fallback peers in `file_inspections` with real
-neural neighbours for **all** shipped files (not only the key files), records
-the backend/model in `embedding_source`, and writes `semantic_insights`:
-cross-module semantic twins, undocumented high-blast hotspots, and pre-scored
-concept queries (per-repo queries for artemis/calcom/keycloak, generic fallback
-otherwise). It rewrites `report.json` in place, so run it after `ui_export`.
-
-| Flag | Default | Meaning |
-|---|---|---|
-| `--data-root PATH` | `web/public/data` | Directory containing `<slug>/report.json` bundles. |
-| `--backend {auto,openai,local-st,ollama,local-tfidf}` | `auto` | Embedding backend; `auto` prefers OpenAI when `OPENAI_API_KEY` is set, else `local-st`. |
-| `--model NAME` | backend default | Embedding model. |
-| `--truncate-dim N` | `256` | Matryoshka truncation. |
-
 ## Dependency cycles (#52)
 
 `report.json.dependency_cycles` version 1 lists strongly connected file and module groups,
@@ -176,12 +147,11 @@ import counts describe the graph's coverage. Runtime relationships can be missin
 ## Commit topics (#50)
 
 With embeddings enabled, the pipeline exports `commit_topics` in the native
-report. The web exporter writes it to `commit_topics.json` beside the web report
-and marks it with `commit_topics_available`. The bundle includes the analyzed
+report (`report.json`). It includes the analyzed
 snapshot SHA, actual embedding backend and model, shallow-history flag, GitHub
 commit link prefix when available, ordered commits and their topic IDs, and
 file roles and direct import counts. Commit subjects and file paths are
-included in the bundle. Review the data before sharing an export of a private
+included in the report. Review the data before sharing an export of a private
 repository. Choose `--embedding-backend local-tfidf` to keep embeddings local.
 
 The window counts all scanned non-merge commits, including skipped entries.
@@ -219,7 +189,7 @@ Foundations shared by every stage.
 | `config.py` | Aggressive exclusion lists, concrete layering rules, scoring weights, and LLM € pricing constants. |
 | `db.py` | Single embedded DuckDB (`analysis.duckdb`) owning the 4 core tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`; `files_and_methods` also stores each row's `layer` and McCabe `complexity`, per method or summed per file; `dependency_edges` the violated rule's message and the broken declared and convention rule names) and the intended-architecture tables (#39: `intended_rules` with the actual modules each rule reaches and its whitelist `exceptions`, `intended_module_edges`); columns added later are created when an older database is opened; columnar bulk inserts (one `unnest` statement per table), a transactional vector upsert keyed by `(snapshot, entity_type, entity_id)`, `vector_stats`, and native SQL `list_cosine_similarity` nearest-neighbor search (`query_nearest_neighbors`) that drops NaN similarities from zero-norm vectors. |
 | `envfile.py` | Reads the gitignored `.env` as plain data for the judge (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`; `--model` overrides the model); the process environment wins and `<...>` placeholders count as unset. |
-| `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (the full native analysis; the web app reads the `ui_export.py` projection). |
+| `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (the full native analysis). |
 
 ### `engine/analysis/`
 
@@ -260,13 +230,11 @@ Architecture over time.
 
 ### `engine/export/`
 
-Static artifacts for the web app.
+Static artifacts.
 
 | Module | Responsibility |
 |---|---|
-| `enrich_bundles.py` | Post-export neural enrichment of shipped web bundles: rebuilds `file_inspections` for every shipped file with neural similar files and doc matches, and computes `semantic_insights` (cross-module semantic twins, undocumented high-blast hotspots, concept queries) in `report.json`. |
 | `exporter.py` | Writes `report.json` and `code_snippets.json` (only files referenced in `findings[].evidence_refs`). |
-| `ui_export.py` | Projects a native report into the web bundle (`web/src/types.ts`): caps the module plate at 28 (folding the rest per layer), keeps key files per module plus every cited file, normalises impact and hotspot scores to 0–100, precomputes each shipped file's blast radius (transitive dependents and their modules) on the full file graph, exports DuckDB-backed `file_inspections` for shipped files (#32), and writes `repositories.json` (rows validated by `RepoManifestEntry`). |
 
 ### `engine/tools/`
 
@@ -297,5 +265,3 @@ Stand-alone CLIs around the pipeline.
   `evidence_refs` line windows.
 - `history/diff.py` always cleans up its temporary `git worktree` and never mutates the
   target repository's working tree.
-- Any schema change in `core/models.py` that the UI needs must be carried through `export/ui_export.py` into `web/src/types.ts`
-  in the same commit.

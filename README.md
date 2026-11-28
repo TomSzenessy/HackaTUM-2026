@@ -16,9 +16,8 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r studi
 # 3. Launch checkGPT Studio (studio/, the primary UI): analyse a repository, then serve it.
 .venv/bin/python -m studio.pipeline --add /path/to/repo --set ai=false --set meaning=false
 .venv/bin/python -m studio.server    # http://127.0.0.1:4177
-# The legacy React UI in web/ is DEPRECATED (remove-by 2026-12-31); use Studio instead.
 
-# 4. Run full repository verification (kit checks, engine tests, web TypeScript + Vite build):
+# 4. Run full repository verification (kit checks, engine and studio tests):
 make verify
 ```
 
@@ -53,7 +52,7 @@ embeddings).
    modules and edges on the layered architecture map and opens its case file
    with the cited `file:start_line-end_line` highlighted.
 4. **Local-First UI:** checkGPT Studio (`studio/`) runs the engine locally and
-   serves the results; the legacy static `web/` bundle UI is deprecated (#62).
+   serves the results.
 5. **Pre/Post-March 2025 Snapshot Diff:** Re-runs the identical pipeline on a
    historical baseline commit via temporary detached `git worktree` and
    classifies drift into **Healthy Evolution**, **AI-Induced Decay**, or **Mixed**.
@@ -61,10 +60,9 @@ embeddings).
 ### Architecture & docs
 
 - [`VISION.md`](./VISION.md) — product direction, constraints, and success evidence.
-- [`docs/STACK-DECISION.md`](./docs/STACK-DECISION.md) — stack rationale (`engine/` + `studio/`; `web/` deprecated).
+- [`docs/STACK-DECISION.md`](./docs/STACK-DECISION.md) — stack rationale (`engine/` + `studio/`).
 - [`docs/architecture/engine.md`](./docs/architecture/engine.md) — deterministic Python pipeline, DuckDB 4-table schema, Gatekeeper embeddings, and Snapshot Diff.
 - [`studio/README.md`](./studio/README.md) — checkGPT Studio, the primary UI: pages, pipeline, and server.
-- [`docs/architecture/web.md`](./docs/architecture/web.md) — deprecated legacy web UI, routes, and the web data contract.
 - [`docs/adr/0003-deterministic-core-and-static-artifacts.md`](./docs/adr/0003-deterministic-core-and-static-artifacts.md) — ADR for the deterministic core & static artifact seam.
 - [`LICENSE`](./LICENSE) — MIT license.
 
@@ -202,9 +200,8 @@ work against.
 | `project.toml`, `resources.toml` | The facts the tools read instead of prose: which surfaces the project has, byte budgets, which changes count as risky, which groups of files are switched on, and which outside documents may be read. |
 | `.agents/` | Everything you add to the project, one file each: skills, agent roles, rules, checks, commands, MCP routes, packs, and the fresh-agent benchmark. |
 | `.claude/`, `.mcp.json` | Generated from `.agents/` for each agent tool; never edited by hand. |
-| `engine/` | The checkGPT analysis pipeline (Python 3.11+): tree-sitter parsing, graph and scoring rules, Git forensics, DuckDB, embeddings, and the LLM Judge. It writes the bundles Studio and the deprecated web UI read. See [`docs/architecture/engine.md`](./docs/architecture/engine.md). |
+| `engine/` | The checkGPT analysis pipeline (Python 3.11+): tree-sitter parsing, graph and scoring rules, Git forensics, DuckDB, embeddings, and the LLM Judge. It writes the report files Studio reads. See [`docs/architecture/engine.md`](./docs/architecture/engine.md). |
 | `studio/` | checkGPT Studio, the primary UI: a local Python server and page that analyse a repository and show Overview, Fix first, Files/Code, Map, Similarity, and History. See [`studio/README.md`](./studio/README.md). |
-| `web/` | **Deprecated** (replaced by Studio, #62; removal by 2026-12-31): the legacy React 19 + Vite single-page app that reads `web/public/data/`. See [`docs/architecture/web.md`](./docs/architecture/web.md) and [`docs/design.md`](./docs/design.md). |
 | `docs/` | One owner document per concern; [`docs/README.md`](./docs/README.md) is the generated index. |
 | `tools/` | `repoctl` (standard-library Python 3.11+) and the small focused modules it is split into. |
 | `.githooks/`, `.github/` | The commit gate, CI, the weekly gardener, and issue forms. |
@@ -216,8 +213,7 @@ evidence that it was fixed -- not in a Markdown backlog on the side. See
 
 ## Requirements
 
-Python 3.11+ and git for `engine/` and the kit; Node.js with npm only for the
-deprecated `web/` (`npm ci` installs from `web/package-lock.json`). Optional: the GitHub CLI
+Python 3.11+ and git for `engine/`, `studio/` and the kit. Optional: the GitHub CLI
 (`gh`) for issues and `make github-sync`, and Node for the Playwright MCP route.
 Project toolchains are declared per surface in `project.toml`.
 

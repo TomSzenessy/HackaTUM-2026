@@ -30,7 +30,7 @@
      for generating thousands of unprioritized warnings ("warning fatigue")
      without system-level architectural storytelling or click-through graph
      traceability.
-5. **Cytoscape.js (Graph Visualization Engine)** — considered for the deprecated `web/` UI;
+5. **Cytoscape.js (Graph Visualization Engine)** — considered for the former `web/` UI (since removed);
    checkGPT Studio (the shipped UI, #62) draws its maps with d3 on SVG and canvas instead —
    https://js.cytoscape.org/
    - Battle-tested directed graph rendering library supporting deterministic

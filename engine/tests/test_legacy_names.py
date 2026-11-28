@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_old_import_is_the_same_module(old: str, new: str) -> None:
     import importlib
 
-    if new.endswith(("embeddings", "embedding_lab", "embeddings_cli", "enrich_bundles")):
+    if new.endswith(("embeddings", "embedding_lab", "embeddings_cli")):
         pytest.importorskip("duckdb")
     assert importlib.import_module(f"engine.{old}") is importlib.import_module(f"engine.{new}")
 

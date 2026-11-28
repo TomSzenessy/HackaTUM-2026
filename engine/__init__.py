@@ -7,7 +7,7 @@ Layout (entry point: `python -m engine.run`):
     intended/    the intended architecture: rule sources, mapping, comparison, storage rows
     evaluation/  scoring, embeddings, LLM judge, cost
     history/     snapshot diff and AI evidence
-    export/      report.json, web bundles and their enrichment
+    export/      report.json and code snippets
     tools/       stand-alone CLIs (pr_check, validate_history, stability, benchmark, ...)
 Old flat names (`engine.parser`, `python -m engine.pr_check`) still work, see `engine._legacy`.
 """
