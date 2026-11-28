@@ -592,7 +592,7 @@ def detect_misplaced_methods(
                         deterministic_facts=[
                             f"Gatekeeper selected {cls.name} (LOC={cls.loc}, Fan-In={fan_in}, LCOM={cls.lcom:.2f}).",
                             f"Method {m.method_name}() (lines {m.start_line}-{m.end_line}) accesses {local_field_hits} local fields of {cls.name}.",
-                            f"DuckDB vector search ({batch.backend}:{batch.model}, {batch.dimensions}d): LOO peer-centroid distance = {dist_loo:.2f}; distance to own class {cls.name} = {dist_own_class:.2f} vs. nearest target {tgt_cls_name} = {best_target_dist:.2f} (margin +{margin:.2f}).",
+                            f"Embedding distance ({batch.backend}:{batch.model}, {batch.dimensions}d): LOO peer-centroid distance = {dist_loo:.2f}; distance to own class {cls.name} = {dist_own_class:.2f} vs. nearest target {tgt_cls_name} = {best_target_dist:.2f} (margin +{margin:.2f}).",
                         ],
                         affected_nodes=sorted(
                             {pf.source.rel_path, tgt_path, pf.source.module, tgt_pf.source.module}

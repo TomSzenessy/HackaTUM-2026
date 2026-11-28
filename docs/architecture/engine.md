@@ -107,8 +107,9 @@ HTML explorer. It respects `.gitignore` through `git ls-files`, skips tiny,
 huge and lock files, extracts real imports across Python, TypeScript/JS, Java,
 and docs, embeds each eligible file, and derives the similarity matrix, 2-D
 projection, domain clusters, hidden bridges, and doc gaps. The generated
-`docs/architecture/embedding-lab.html` is committed as a demo artifact; the
-DuckDB file stores one `lab_vectors` row per indexed file for live search.
+`docs/architecture/embedding-lab.html` is not committed (it embeds local paths; it is
+gitignored, regenerate it on demand); the DuckDB file stores one `lab_vectors` row per
+indexed file for live search.
 
 | Flag | Default | Meaning |
 |---|---|---|

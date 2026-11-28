@@ -1,6 +1,6 @@
 """Parse one file into everything the analysis needs: declarations, imports, references and methods.
 
-Java and TypeScript classes and methods come from `engine.analysis.parser` (the tested front end of the project);
+Java, TypeScript/JavaScript, Python and C/C++ come from `engine.analysis.parser` (the engine's language plugins);
 the generic walk here adds what the studio needs on top and covers every other language in `languages.py`.
 """
 import hashlib
@@ -771,8 +771,6 @@ def parse(source):
     grammar = lang.grammar
     if lang.id in ("vue", "svelte"):
         raw, grammar = script_only(raw)
-    elif engine is None and lang.id == "c" and source.rel_path.endswith(".h") and re.search(rb"^\s*(class|namespace|template)\b", raw, re.M):
-        lang, grammar = BY_ID["cpp"], "cpp"
     tree = get_parser(grammar).parse(raw)
     unit = Unit(parsed=engine or ParsedFile(source, None, [], {}, [], [], 0, 0, 0.0))
     _walk_unit(unit, tree.root_node, lang)

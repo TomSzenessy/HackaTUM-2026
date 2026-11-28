@@ -1,6 +1,7 @@
 """Strict Pydantic v2 contract for report.json and code_snippets.json.
 
-The web app reads a projection of this contract written by engine/ui_export.py (web/src/types.ts).
+The deprecated web app reads a projection of this contract written by engine/export/ui_export.py
+(web/src/types.ts).
 """
 
 from __future__ import annotations

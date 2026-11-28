@@ -393,7 +393,7 @@ def meaning(units, paths, module_of, fg, docs, src, cfg, usage, progress):
 def module_labels(modules):
     """Short names people recognise; the language is added only when two modules would look the same."""
     kinds = {"java": "Java", "web": "web", "py": "Python", "go": "Go", "rs": "Rust", "cs": "C#", "php": "PHP", "rb": "Ruby",
-             "c": "C", "cc": "C/C++", "swift": "Swift", "dart": "Dart"}
+             "cc": "C/C++", "swift": "Swift", "dart": "Dart"}
     names = Counter(m.split(":", 1)[1] for m in modules)
     return {m: m.split(":", 1)[1] + (f" ({kinds.get(m.split(':', 1)[0], '')})" if names[m.split(':', 1)[1]] > 1 else "") for m in modules}
 

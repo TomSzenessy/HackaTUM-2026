@@ -69,7 +69,7 @@ def classify_role(pf: ParsedFile) -> str:
         return "test"
     if "generated" in parts or "gen" in parts or _GENERATED.search(header[:2000]):
         return "generated"
-    if _ENTRY.search(header) or stem in ("main", "Application") or stem.endswith("App") and "@SpringBootApplication" in header:
+    if _ENTRY.search(header) or stem in ("main", "Application"):
         return "entrypoint"
     if _ENTITY.search(header):
         return "entity"

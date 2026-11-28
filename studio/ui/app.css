@@ -188,7 +188,6 @@ tbody tr:hover { background: var(--soft); }
 .overlay { position: absolute; background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 14px; padding: 12px; max-width: min(320px, calc(100% - 24px)); }
 .overlay.left { left: 12px; bottom: 12px; max-width: min(320px, calc(100% - 336px)); max-height: 46%; overflow: auto; }
 .overlay.right { right: 12px; top: 12px; max-height: calc(100% - 24px); overflow: auto; width: 300px; }
-.tip { position: absolute; pointer-events: none; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 6px 10px; font-size: 12px; white-space: nowrap; transform: translate(12px, 12px); z-index: 5; }
 .segment { display: inline-flex; background: var(--soft); border-radius: 999px; padding: 3px; gap: 2px; flex-wrap: wrap; }
 .segment button { padding: 4px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 500; }
 .segment button[aria-pressed="true"] { background: var(--panel); box-shadow: 0 1px 4px rgb(0 0 0 / .12); }
@@ -203,12 +202,6 @@ tbody tr:hover { background: var(--soft); }
 .switch input:checked { background: var(--good); }
 .switch input:checked::after { transform: translateX(16px); }
 
-.stage { display: grid; grid-template-columns: 28px 130px minmax(0, 1fr) 54px; gap: 12px; align-items: center; padding: 7px 0; }
-.stage .mark { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--soft); font-size: 12px; font-weight: 700; }
-.stage.on .mark { background: var(--accent); color: var(--on); animation: pulse 1.2s ease-in-out infinite; }
-.stage.done .mark { background: var(--good); color: var(--on); animation: pop .35s cubic-bezier(.2, 1.8, .4, 1) both; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 18%, transparent); } }
-@keyframes pop { from { transform: scale(.3); } }
 .bigbar { height: 10px; border-radius: 99px; background: var(--soft); overflow: hidden; }
 .bigbar i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, var(--c1), var(--c5), var(--c2), var(--c3), var(--c4)); transition: width .5s ease; }
 
@@ -354,7 +347,5 @@ svg .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke
   .grid3 { grid-template-columns: minmax(0, 1fr); }
   .overlay.right { top: auto; bottom: 12px; width: auto; left: 12px; max-height: 45%; }
   .overlay.left { position: static; max-width: none; max-height: 200px; margin-top: 10px; }
-  .stage { grid-template-columns: 28px minmax(0, 1fr) 48px; }
-  .stage .detail { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

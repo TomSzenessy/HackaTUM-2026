@@ -20,7 +20,6 @@
     ["score", "ai"], ["ai", "save"],
   ];
   const BY_ID = Object.fromEntries(NODES.map((n) => [n.id, n]));
-  const ORDER = ["clone", "scan", "parse", "graph", "history", "safety", "meaning", "score", "ai", "save"];
   const R = 42, CIRC = 2 * Math.PI * R;
 
   const costNote = (index, o) => {

@@ -149,11 +149,6 @@ class CMakeProject:
     def target(self, name: str) -> CMakeTarget | None:
         return self.targets.get(self.aliases.get(name, name))
 
-    def owner_of(self, rel_path: str) -> CMakeTarget | None:
-        for t in self.targets.values():
-            if rel_path in t.sources:
-                return t
-        return None
 
 
 class _Scope:
