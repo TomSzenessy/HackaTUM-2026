@@ -399,7 +399,7 @@ def persist_duckdb(
         db.insert_commit_history(history.commit_rows)
         if vectors is not None:
             vec_paths, matrix = vectors
-            db.upsert_vectors([
+            db.insert_vectors([
                 (snapshot, "file", path, matrix[i].tolist())
                 for i, path in enumerate(vec_paths)
             ])
