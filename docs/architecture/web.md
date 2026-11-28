@@ -46,7 +46,7 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<find
 | `src/lib/contrast.ts` | WCAG contrast maths used by `contrast.test.ts`. |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
 | `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |
-| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files. |
+| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with the blast radius (transitive dependents, precomputed on the full graph) and a button that highlights the affected modules on the plate (#14). |
 | `src/pages/FindingsPage.tsx` | Ranked findings index. |
 | `src/pages/CasePage.tsx` | Case file: deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
 | `src/pages/EvolutionPage.tsx` | Baseline vs current drift. |

@@ -18,7 +18,7 @@ import json
 import math
 import os
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -128,6 +128,36 @@ def _apply_ai_evidence(diff: dict[str, Any], report: ArchitectureReport, module_
         })
 
 
+def blast_radius(graph: Any, file_ids: list[str], module_of: Any) -> dict[str, dict[str, Any]]:
+    """Everything that transitively imports a file, computed on the full file graph (#14).
+
+    The web bundle only ships key files, so the reach is precomputed here: total dependents,
+    direct dependents, and the (plate-level) modules they live in, largest first.
+    """
+    dependents: dict[str, list[str]] = defaultdict(list)
+    for e in graph.edges:
+        if e.level == "file" and not e.is_cochange and e.source != e.target:
+            dependents[e.target].append(e.source)
+    module_by_file = {f.id: f.module for f in graph.files}
+    out: dict[str, dict[str, Any]] = {}
+    for fid in file_ids:
+        seen: set[str] = set()
+        stack = list(dependents.get(fid, []))
+        while stack:
+            cur = stack.pop()
+            if cur in seen or cur == fid:
+                continue
+            seen.add(cur)
+            stack.extend(dependents.get(cur, []))
+        per_module: Counter = Counter(module_of(module_by_file[s]) for s in seen if s in module_by_file)
+        out[fid] = {
+            "files": len(seen),
+            "direct": len(set(dependents.get(fid, [])) - {fid}),
+            "modules": [m for m, _ in sorted(per_module.items(), key=lambda kv: (-kv[1], kv[0]))],
+        }
+    return out
+
+
 def build_ui_bundle(
     report: ArchitectureReport,
     snippets: CodeSnippets,
@@ -223,6 +253,7 @@ def build_ui_bundle(
         for f in sorted(files, key=lambda f: (-hotspot[f.id], f.id))[:FILES_PER_MODULE]:
             chosen.add(f.id)
     tested = _test_stems(repo_root)
+    blast = blast_radius(g, sorted(chosen), module_of)
     ui_files = [
         {
             "id": f.id,
@@ -236,6 +267,7 @@ def build_ui_bundle(
             "hotspot_score": hotspot[f.id],
             "has_test_file": PurePosixPath(f.id).stem in tested,
             "language": f.language,
+            "blast_radius": blast.get(f.id, {"files": 0, "direct": 0, "modules": []}),
         }
         for f in sorted((file_by_id[i] for i in chosen), key=lambda f: f.id)
     ]

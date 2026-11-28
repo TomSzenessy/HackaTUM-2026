@@ -67,3 +67,15 @@ def test_shipped_bundle_evidence_and_ids_resolve(slug: str) -> None:
         for ref in finding["evidence_refs"]:
             lines = snippets[ref["file_path"]].splitlines()
             assert 1 <= ref["start_line"] <= ref["end_line"] <= len(lines), (finding["id"], ref)
+
+
+def test_blast_radius_is_transitive() -> None:
+    from types import SimpleNamespace
+
+    from engine.ui_export import blast_radius
+
+    edge = lambda s, t: SimpleNamespace(level="file", is_cochange=False, source=s, target=t)  # noqa: E731
+    files = [SimpleNamespace(id=x, module=f"m:{x[0]}") for x in ("a1", "b1", "c1", "d1")]
+    graph = SimpleNamespace(edges=[edge("b1", "a1"), edge("c1", "b1"), edge("d1", "c1"), edge("a1", "d1")], files=files)
+    radius = blast_radius(graph, ["a1"], lambda m: m)["a1"]
+    assert radius == {"files": 3, "direct": 1, "modules": ["m:b", "m:c", "m:d"]}

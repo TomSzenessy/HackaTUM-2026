@@ -206,6 +206,10 @@ def test_ui_bundle_contract_from_real_run(tmp_path: Path) -> None:
         for ref in finding["evidence_refs"]:
             lines = ui_snippets[ref["file_path"]].splitlines()
             assert 1 <= ref["start_line"] <= ref["end_line"] <= len(lines)
+    for f in ui["graph"]["files"]:
+        radius = f["blast_radius"]
+        assert radius["files"] >= radius["direct"] >= 0
+        assert set(radius["modules"]) <= module_ids
     write_ui_bundle(tmp_path / "data", ui, ui_snippets, summary)
     index = json.loads((tmp_path / "data" / "repositories.json").read_text())
     assert [e["slug"] for e in index] == ["demo"]

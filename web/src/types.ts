@@ -90,6 +90,8 @@ export interface GraphFile {
   hotspot_score: number
   has_test_file: boolean
   language: string
+  /** Everything that transitively imports this file, from the full graph (#14). */
+  blast_radius?: { files: number; direct: number; modules: string[] }
 }
 
 export interface GraphEdge {

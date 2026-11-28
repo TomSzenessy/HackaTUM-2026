@@ -9473,3 +9473,19 @@ kbd {
 .rail .delta--neutral {
   color: rgba(244, 240, 231, 0.62);
 }
+
+/* Blast radius (#14) */
+.file-blast {
+  display: grid;
+  gap: 8px;
+  padding: 14px 0;
+  border-top: 1px solid var(--rule, rgba(20, 21, 16, 0.12));
+}
+.file-blast__modules {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}

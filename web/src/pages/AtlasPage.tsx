@@ -35,6 +35,7 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(initial)
   const [fileView, setFileView] = useState(false)
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
+  const [blastModuleIds, setBlastModuleIds] = useState<string[] | null>(null)
 
   const selectedModule = graph.modules.find((module) => module.id === selectedModuleId) ?? null
   const selectedFile = graph.files.find((file) => file.id === selectedFileId) ?? null
@@ -47,6 +48,7 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
     setSelectedModuleId(initial)
     setFileView(false)
     setSelectedFileId(null)
+    setBlastModuleIds(null)
   }, [initial])
 
   useKeydown(
@@ -92,6 +94,12 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
   function selectFile(fileId: string) {
     setFileView(true)
     setSelectedFileId(fileId)
+    setBlastModuleIds(null)
+  }
+
+  function showBlastRadius(moduleIds: string[]) {
+    setFileView(false)
+    setBlastModuleIds(moduleIds)
   }
 
   const selectedModuleFileFindings = selectedFile
@@ -247,6 +255,7 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
               findings={report.findings}
               selectedModuleId={selectedModuleId}
               onSelectModule={selectModule}
+              focusNodeIds={blastModuleIds ?? undefined}
               height={520}
             />
           )}
@@ -259,7 +268,13 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
               moduleName={
                 graph.modules.find((module) => module.id === selectedFile.module_id)?.name ?? ''
               }
-              onBack={() => setSelectedFileId(null)}
+              onBack={() => {
+                setSelectedFileId(null)
+                setBlastModuleIds(null)
+              }}
+              onShowBlastRadius={showBlastRadius}
+              blastActive={blastModuleIds !== null}
+              moduleNames={Object.fromEntries(graph.modules.map((m) => [m.id, m.name]))}
               relatedFindings={selectedModuleFileFindings}
               onOpenFinding={(findingId) =>
                 navigate({ repo: summary.slug, name: 'finding', findingId })
@@ -565,15 +580,22 @@ function FileInspector({
   file,
   moduleName,
   onBack,
+  onShowBlastRadius,
+  blastActive,
+  moduleNames,
   relatedFindings,
   onOpenFinding,
 }: {
   file: RepoBundle['report']['graph']['files'][number]
   moduleName: string
   onBack: () => void
+  onShowBlastRadius: (moduleIds: string[]) => void
+  blastActive: boolean
+  moduleNames: Record<string, string>
   relatedFindings: RepoBundle['report']['findings']
   onOpenFinding: (id: string) => void
 }) {
+  const radius = file.blast_radius
   return (
     <div className="inspector inspector--file">
       <header className="inspector__head">
@@ -603,6 +625,39 @@ function FileInspector({
               : 'Moderate churn; not a primary hotspot.'}
           </span>
         </div>
+
+        {radius && (
+          <section className="file-blast" aria-label="Blast radius">
+            <div className="file-hotspot__head">
+              <span className="eyebrow">Blast radius</span>
+              <span className="file-hotspot__value">{formatNumber(radius.files)}</span>
+            </div>
+            <p className="file-hotspot__note">
+              {radius.files === 0
+                ? 'Nothing in the analysed code imports this file.'
+                : `A change here can ripple into ${formatNumber(radius.files)} file${radius.files === 1 ? '' : 's'} across ${radius.modules.length} module${radius.modules.length === 1 ? '' : 's'} (${radius.direct} import it directly).`}
+            </p>
+            {radius.modules.length > 0 && (
+              <>
+                <p className="file-blast__modules">
+                  {radius.modules
+                    .slice(0, 8)
+                    .map((id) => moduleNames[id] ?? id)
+                    .join(' · ')}
+                  {radius.modules.length > 8 ? ` · +${radius.modules.length - 8}` : ''}
+                </p>
+                <button
+                  type="button"
+                  className="primary-button primary-button--wide"
+                  aria-pressed={blastActive}
+                  onClick={() => onShowBlastRadius(radius.modules)}
+                >
+                  Highlight on the map
+                </button>
+              </>
+            )}
+          </section>
+        )}
 
         <dl className="module-metrics file-metrics">
           <div>
