@@ -12,6 +12,7 @@ Numbers, statuses and rankings are deterministic. The language model only adds w
 import argparse
 import hashlib
 import json
+import multiprocessing
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ import subprocess
 import threading
 import time
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, timezone
 from functools import partial
 from math import log1p
@@ -49,6 +51,8 @@ HISTORY_LOCKS = defaultdict(threading.Lock)
 HISTORY_GUARD = threading.Lock()
 GIT_SAFE =["-c", "protocol.file.allow=never", "-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null"]
 MIN_FILES = 3           # below this there is no structure to judge
+PARSE_FILES_PER_WORKER = 200  # a smaller repository uses fewer parse workers: starting one costs about as much as 200 files
+PARSE_CHUNK = 16        # files a parse worker takes at a time: fewer round trips, still smooth progress
 
 STAGES = [
     ("clone", "Fetch"), ("scan", "Filter"), ("parse", "Read code"), ("graph", "Connect"), ("history", "History"),
@@ -312,16 +316,21 @@ def history_window(root, max_commits):
             "phrase": f"between {nice_date(first)} and {nice_date(last)}"}
 
 
-def parse_units(files, progress, done=0, total=1):
-    units, failed = [], []
-    for at, item in enumerate(files):
-        if at % 100 == 0:
-            progress("parse", (done + at) / total, f"{done + at:,} / {total:,} files")
-        try:
-            units.append(source.parse(item))
-        except (OSError, RecursionError, ValueError) as exc:
-            failed.append((item.rel_path, type(exc).__name__))
-    return units, failed
+def parse_units(files, progress):
+    """One `Unit` per file, or None where it could not be parsed, in input order so the analysis stays deterministic.
+    Files are parsed on every core: the work is pure Python walking syntax trees, one file at a time. Workers are spawned,
+    never forked, because the server runs this in a thread; a cancelled run drops every file not yet started."""
+    workers = min(os.cpu_count() or 1, 1 + len(files) // PARSE_FILES_PER_WORKER)
+    pool = ProcessPoolExecutor(workers, mp_context=multiprocessing.get_context("spawn"))
+    units = []
+    try:
+        for unit in pool.map(source.parse_or_none, files, chunksize=PARSE_CHUNK):
+            if len(units) % 100 == 0:
+                progress("parse", len(units) / len(files), f"{len(units):,} / {len(files):,} files")
+            units.append(unit)
+    finally:
+        pool.shutdown(cancel_futures=True)
+    return units
 
 
 def module_labels(modules):
@@ -606,13 +615,13 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
          sourceTokens=source_tokens)
     progress("scan", 1, f"{len(found['sources']):,} source files, {len(found['tests']):,} tests")
 
-    total_files = len(found["sources"]) + len(found["tests"])
-    source_units, failed = parse_units(found["sources"], progress, 0, total_files)
-    test_units, failed_tests = parse_units(found["tests"], progress, len(found["sources"]), total_files)
+    parsed_files = parse_units(found["sources"] + found["tests"], progress)
+    source_units = [u for u in parsed_files[:len(found["sources"])] if u is not None]
+    test_units = [u for u in parsed_files[len(found["sources"]):] if u is not None]
     units = {u.path: u for u in sorted(source_units, key=lambda u: u.path)}
     engine_bridge.link_parsed(units)
-    if failed or failed_tests:
-        notes.append(f"{len(failed) + len(failed_tests)} files could not be parsed and are left out.")
+    if unparsed := sum(u is None for u in parsed_files):
+        notes.append(f"{unparsed} files could not be parsed and are left out.")
     paths = list(units)
     idx = {p: i for i, p in enumerate(paths)}
     n = len(paths)

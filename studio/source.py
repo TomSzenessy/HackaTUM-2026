@@ -21,7 +21,7 @@ from studio.syntax import clip, strings_in, text_of, walk
 
 @lru_cache(maxsize=None)
 def _parser(grammar):
-    """One tree-sitter parser per grammar, not one per file (#77); parsing runs on one thread."""
+    """One tree-sitter parser per grammar, not one per file (#77); each parse worker process has its own."""
     return get_parser(grammar)
 
 
@@ -512,3 +512,11 @@ def parse(source):
         if source.language in ENGINE_RESOLVED:
             unit.package = engine.package_name or unit.package
     return unit
+
+
+def parse_or_none(source):
+    """`parse`, or None for a file that cannot be read or parsed (the analysis leaves it out)."""
+    try:
+        return parse(source)
+    except (OSError, RecursionError, ValueError):
+        return None
