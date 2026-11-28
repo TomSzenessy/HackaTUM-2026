@@ -87,6 +87,9 @@ def test_default_sources_are_ordered_and_named() -> None:
         "tach",
         "workspace-dependencies",
         "go-internal",
+        "cmake",
+        "bazel",
+        "cpp-internal",
         "documentation",
     ]
 

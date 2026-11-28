@@ -137,6 +137,7 @@ class CMakeTarget:
     sources: list[str] = field(default_factory=list)  # repo-relative files
     links: list[tuple[str, str]] = field(default_factory=list)  # (target or alias, PUBLIC|PRIVATE|INTERFACE)
     includes: list[tuple[str, str]] = field(default_factory=list)  # (repo-relative dir, visibility)
+    partial: bool = False  # a link or include argument could not be resolved, so `links` may be incomplete
 
 
 @dataclass
@@ -274,7 +275,10 @@ def _scan_cmake_file(repo_root: Path, rel_file: str, scope: _Scope, project: CMa
                 elif up in ("DEBUG", "OPTIMIZED", "GENERAL"):
                     continue
                 else:
-                    for v in scope.expand(a) or []:
+                    values = scope.expand(a)
+                    if values is None:
+                        t.partial = True
+                    for v in values or []:
                         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:+-]*", v):
                             t.links.append((v, vis))
         elif name == "target_include_directories" and len(raw) >= 2:
@@ -407,6 +411,7 @@ class BazelTarget:
     deps: list[str] = field(default_factory=list)  # labels inside the repository
     visibility: list[str] = field(default_factory=list)  # raw labels as written
     includes: list[str] = field(default_factory=list)  # repo-relative include dirs
+    deps_partial: bool = False  # `deps` used something that is not a literal (macro call, unknown name)
 
 
 @dataclass
@@ -416,20 +421,22 @@ class BazelWorkspace:
     package_groups: dict[str, list[str]] = field(default_factory=dict)  # "//pkg:name" -> package specs
 
 
-def _literal(node: ast.AST, names: dict[str, object]) -> object:
+def _literal(node: ast.AST, names: dict[str, object], bad: list[bool] | None = None) -> object:
     """A Starlark expression as Python data: lists, strings, `+`, `select()`, `glob()` markers, module constants."""
     if isinstance(node, ast.Constant):
         return node.value
     if isinstance(node, (ast.List, ast.Tuple)):
         out: list[object] = []
         for e in node.elts:
-            v = _literal(e, names)
+            v = _literal(e, names, bad)
             out += v if isinstance(v, list) else [v]
         return out
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
-        a, b = _literal(node.left, names), _literal(node.right, names)
+        a, b = _literal(node.left, names, bad), _literal(node.right, names, bad)
         return (a if isinstance(a, list) else [a]) + (b if isinstance(b, list) else [b])
     if isinstance(node, ast.Name):
+        if node.id not in names and bad is not None:
+            bad.append(True)
         return names.get(node.id, [])
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
         fn = node.func.id
@@ -445,11 +452,11 @@ def _literal(node: ast.AST, names: dict[str, object]) -> object:
         if fn == "select" and node.args and isinstance(node.args[0], ast.Dict):
             out = []
             for v in node.args[0].values:
-                lit = _literal(v, names)
+                lit = _literal(v, names, bad)
                 out += lit if isinstance(lit, list) else [lit]
             return out
-    if isinstance(node, ast.Dict):
-        return []
+    if bad is not None:
+        bad.append(True)
     return []
 
 
@@ -512,9 +519,11 @@ def parse_bazel_file(repo_root: Path, rel_file: str, ws: BazelWorkspace) -> None
                 t = BazelTarget(f"//{pkg}:{name}", pkg, name, fn, node.lineno, rel_file)
                 t.srcs = _files(_literal(kw["srcs"], names), pkg, repo_root) if "srcs" in kw else []
                 t.hdrs = _files(_literal(kw["hdrs"], names), pkg, repo_root) if "hdrs" in kw else []
-                deps = _literal(kw["deps"], names) if "deps" in kw else []
+                unknown: list[bool] = []
+                deps = _literal(kw["deps"], names, unknown) if "deps" in kw else []
                 t.deps = [lbl for d in deps if isinstance(d, str) and (lbl := _label(d, pkg))] if isinstance(deps, list) else []
                 vis = _literal(kw["visibility"], names) if "visibility" in kw else None
+                t.deps_partial = bool(unknown)
                 t.visibility = [v for v in vis if isinstance(v, str)] if isinstance(vis, list) else list(ws.default_visibility.get(pkg, []))
                 inc = _literal(kw["includes"], names) if "includes" in kw else []
                 t.includes = [_join(pkg, i) for i in inc if isinstance(i, str)] if isinstance(inc, list) else []
