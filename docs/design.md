@@ -25,7 +25,7 @@ Defined once as CSS custom properties at the top of `web/src/styles.css`.
 | Role | Value | Usage |
 |---|---|---|
 | Paper | `#F2EFE7` · raised `#F8F5EE` · deep `#E4DED1` | Page, panels, plates |
-| Ink | `#141510` · muted `#716D62` · faint `#979083` | Text hierarchy |
+| Ink | `#141510` · muted `#5F5B51` · faint `#656058` (AA 4.5:1 on every paper surface; accent text uses `--accent-deep`) | Text hierarchy |
 | Signal | vermilion `#E6532D` | Cycles, layer breaks, critical severity |
 | Healthy | moss `#335D46` | Improvements, healthy scores |
 | Hidden coupling | cobalt `#4267C7` | Git co-change edges |

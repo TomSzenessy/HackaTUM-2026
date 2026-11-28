@@ -8,21 +8,21 @@
   --paper-deep: #e4ded1;
   --ink: #141510;
   --ink-soft: #292a23;
-  --muted: #716d62;
-  --muted-2: #7d776b;
-  --faint: #979083;
+  --muted: #5f5b51;
+  --muted-2: #625e55;
+  --faint: #656058;
   --line: rgba(20, 21, 16, 0.13);
   --line-strong: rgba(20, 21, 16, 0.26);
   --accent: #e6532d;
-  --accent-deep: #b53b1b;
+  --accent-deep: #ac381a;
   --accent-soft: #f1d9ce;
   --accent-wash: #f7e8e0;
   --moss: #335d46;
   --moss-light: #9fbf9a;
   --moss-soft: #dce7d8;
-  --blue: #4267c7;
+  --blue: #3b5db3;
   --blue-soft: #dbe2f4;
-  --amber: #a97319;
+  --amber: #825913;
   --aurum: #d8b26b;
   --rail: #151610;
   --rail-soft: #20211a;
@@ -192,11 +192,11 @@ html {
 }
 
 .eyebrow--light {
-  color: rgba(244, 240, 231, 0.48);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .eyebrow--accent {
-  color: var(--accent);
+  color: var(--accent-deep);
 }
 
 .eyebrow--positive {
@@ -320,7 +320,7 @@ html {
   gap: 5px;
   width: 100%;
   height: 56px;
-  color: rgba(244, 240, 231, 0.4);
+  color: rgba(244, 240, 231, 0.58);
   transition:
     color 180ms var(--ease),
     background-color 180ms var(--ease);
@@ -392,7 +392,7 @@ html {
   justify-content: flex-end;
   gap: 13px;
   margin-top: 28px;
-  color: rgba(244, 240, 231, 0.3);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .rail-foot-mark {
@@ -621,7 +621,7 @@ html {
 }
 
 .repo-option.is-active .repo-option__index {
-  color: rgba(244, 240, 231, 0.42);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .repo-option__body {
@@ -661,7 +661,7 @@ html {
 
 .repo-option.is-active .repo-option__meta,
 .repo-option.is-active .repo-option__langs {
-  color: rgba(244, 240, 231, 0.46);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .repo-option__right {
@@ -702,7 +702,7 @@ html {
 }
 
 .repo-option.is-active .repo-option__classification {
-  color: rgba(244, 240, 231, 0.48);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .repo-option__arrow {
@@ -1338,7 +1338,7 @@ kbd {
 }
 
 .health-card__code {
-  color: rgba(244, 240, 231, 0.25);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 7px;
   letter-spacing: 0.09em;
@@ -1379,7 +1379,7 @@ kbd {
 
 .health-card__since {
   max-width: 100px;
-  color: rgba(244, 240, 231, 0.34);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 7px;
   line-height: 1.35;
@@ -1461,7 +1461,7 @@ kbd {
   align-items: center;
   justify-content: space-between;
   margin-top: 9px;
-  color: rgba(244, 240, 231, 0.33);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 6.5px;
   letter-spacing: 0.07em;
@@ -1472,7 +1472,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: rgba(244, 240, 231, 0.52);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .health-ruler__scale .health-dot {
@@ -1489,7 +1489,7 @@ kbd {
   gap: 8px;
   margin-top: 10px;
   padding-top: 9px;
-  color: rgba(244, 240, 231, 0.35);
+  color: rgba(244, 240, 231, 0.58);
   border-top: 1px solid rgba(244, 240, 231, 0.12);
   font-family: var(--font-mono);
   font-size: 6.5px;
@@ -1508,7 +1508,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: rgba(244, 240, 231, 0.4);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 /* vitals */
@@ -1737,7 +1737,7 @@ kbd {
 }
 
 .signals-panel__count {
-  color: rgba(244, 240, 231, 0.28);
+  color: rgba(244, 240, 231, 0.58);
   font-size: 7px;
   letter-spacing: 0.06em;
 }
@@ -1804,14 +1804,14 @@ kbd {
 }
 
 .signal-row__rank {
-  color: rgba(244, 240, 231, 0.3);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 7.5px;
   line-height: 1;
 }
 
 .signal-row__category {
-  color: rgba(244, 240, 231, 0.45);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 6.6px;
   letter-spacing: 0.09em;
@@ -1821,7 +1821,7 @@ kbd {
 
 .signal-row .severity {
   margin-left: auto;
-  color: rgba(244, 240, 231, 0.47);
+  color: rgba(244, 240, 231, 0.58);
   font-size: 6.4px;
 }
 
@@ -1860,7 +1860,7 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: rgba(244, 240, 231, 0.3);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 6.4px;
   letter-spacing: 0.035em;
@@ -1894,7 +1894,7 @@ kbd {
 }
 
 .signals-panel__foot .ranking-rule {
-  color: rgba(244, 240, 231, 0.25);
+  color: rgba(244, 240, 231, 0.58);
   font-size: 6.3px;
   white-space: normal;
 }
@@ -2138,7 +2138,7 @@ kbd {
   right: 16px;
   bottom: 9px;
   z-index: 0;
-  color: rgba(20, 21, 16, 0.22);
+  color: rgba(20, 21, 16, 0.66);
   font-family: var(--font-mono);
   font-size: 6px;
   letter-spacing: 0.1em;
@@ -2177,7 +2177,7 @@ kbd {
 
 .arch-column__count {
   margin-left: auto;
-  color: rgba(20, 21, 16, 0.3);
+  color: rgba(20, 21, 16, 0.66);
   font-family: var(--font-mono);
   font-size: 6.2px;
 }
@@ -2186,14 +2186,14 @@ kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  color: rgba(20, 21, 16, 0.3);
+  color: rgba(20, 21, 16, 0.66);
   font-family: var(--font-mono);
   font-size: 6.1px;
   letter-spacing: 0.02em;
 }
 
 .arch-column__arrow {
-  color: rgba(20, 21, 16, 0.23);
+  color: rgba(20, 21, 16, 0.66);
 }
 
 .arch-column__rule {
@@ -2391,7 +2391,7 @@ kbd {
   gap: 7px;
   margin-top: auto;
   padding-top: 3px;
-  color: rgba(20, 21, 16, 0.32);
+  color: rgba(20, 21, 16, 0.66);
   font-family: var(--font-mono);
   font-size: 6px;
   line-height: 1;
@@ -2404,7 +2404,7 @@ kbd {
   width: 10px;
   height: 10px;
   margin-left: auto;
-  color: rgba(20, 21, 16, 0.4);
+  color: rgba(20, 21, 16, 0.66);
   border: 1px solid rgba(20, 21, 16, 0.2);
   border-radius: 1px;
   font-size: 6px;
@@ -2420,7 +2420,7 @@ kbd {
   margin-left: 1px;
   padding: 0 2px;
   color: #fff7f0;
-  background: var(--accent);
+  background: var(--accent-deep);
   border-radius: 2px;
   font-size: 6px;
   line-height: 1;
@@ -2451,7 +2451,7 @@ kbd {
 .arch-node.is-selected .arch-node__health,
 .arch-node.is-selected .arch-node__row--meta,
 .arch-node.is-selected .arch-node__foot {
-  color: rgba(244, 240, 231, 0.48);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .arch-node.is-selected .arch-node__archunit {
@@ -2559,7 +2559,7 @@ kbd {
 }
 
 .arch-readout__sep {
-  color: rgba(20, 21, 16, 0.22);
+  color: rgba(20, 21, 16, 0.66);
 }
 
 .arch-readout__hint {
@@ -2833,7 +2833,7 @@ kbd {
 .docket-row:hover .docket-row__fact,
 .docket-row:hover .docket-row__impact-label,
 .docket-row:hover .docket-row__action-label {
-  color: rgba(244, 240, 231, 0.42);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .docket-row:hover .docket-row__category {
@@ -2841,7 +2841,7 @@ kbd {
 }
 
 .docket-row__sep {
-  color: rgba(20, 21, 16, 0.2);
+  color: rgba(20, 21, 16, 0.66);
   padding: 0 1px;
 }
 
@@ -2879,7 +2879,7 @@ kbd {
 }
 
 .docket-row:hover .docket-row__fact {
-  color: rgba(244, 240, 231, 0.45);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .docket-row__impact {
@@ -2963,7 +2963,7 @@ kbd {
 
 .docket-row:hover .docket-row__action-label {
   opacity: 1;
-  color: rgba(244, 240, 231, 0.45);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .docket-row:hover .docket-row__arrow {
@@ -3041,7 +3041,7 @@ kbd {
 }
 
 .case-catalog > span:last-child {
-  color: rgba(20, 21, 16, 0.28);
+  color: rgba(20, 21, 16, 0.66);
   text-transform: lowercase;
 }
 
@@ -3062,7 +3062,7 @@ kbd {
 }
 
 .case-head__slash {
-  color: rgba(20, 21, 16, 0.2);
+  color: rgba(20, 21, 16, 0.66);
 }
 
 .case-head__grid {
@@ -3300,7 +3300,7 @@ kbd {
 }
 
 .case-fix__head .eyebrow {
-  color: rgba(244, 240, 231, 0.42);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .case-fix__arrow {
@@ -3618,7 +3618,7 @@ kbd {
   align-items: center;
   gap: 6px;
   padding: 0 11px;
-  color: rgba(244, 240, 231, 0.34);
+  color: rgba(244, 240, 231, 0.58);
   border-right: 1px solid rgba(244, 240, 231, 0.08);
   font-family: var(--font-mono);
   font-size: 7px;
@@ -3640,7 +3640,7 @@ kbd {
 }
 
 .code-tab small {
-  color: rgba(244, 240, 231, 0.25);
+  color: rgba(244, 240, 231, 0.58);
   font-size: 6px;
 }
 
@@ -3681,7 +3681,7 @@ kbd {
 
 .code-head__dir {
   overflow: hidden;
-  color: rgba(244, 240, 231, 0.26);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 7px;
   text-overflow: ellipsis;
@@ -3718,7 +3718,7 @@ kbd {
   gap: 7px;
   min-height: 30px;
   padding: 6px 13px;
-  color: rgba(244, 240, 231, 0.48);
+  color: rgba(244, 240, 231, 0.58);
   background: rgba(230, 83, 45, 0.055);
   border-bottom: 1px solid rgba(244, 240, 231, 0.08);
   font-family: var(--font-mono);
@@ -3798,7 +3798,7 @@ kbd {
 }
 
 .token--comment {
-  color: #77796c;
+  color: #828478;
   font-style: italic;
 }
 
@@ -3827,7 +3827,7 @@ kbd {
 }
 
 .token--punctuation {
-  color: rgba(238, 233, 221, 0.42);
+  color: rgba(238, 233, 221, 0.55);
 }
 
 .code-foot {
@@ -3836,7 +3836,7 @@ kbd {
   justify-content: space-between;
   min-height: 27px;
   padding: 0 13px;
-  color: rgba(244, 240, 231, 0.24);
+  color: rgba(244, 240, 231, 0.58);
   border-top: 1px solid rgba(244, 240, 231, 0.09);
   font-family: var(--font-mono);
   font-size: 6px;
@@ -4059,7 +4059,7 @@ kbd {
 }
 
 .atlas-breadcrumb__slash {
-  color: rgba(20, 21, 16, 0.2);
+  color: rgba(20, 21, 16, 0.66);
 }
 
 .atlas-controls {
@@ -5038,7 +5038,7 @@ kbd {
   position: absolute;
   right: 16px;
   bottom: 10px;
-  color: rgba(20, 21, 16, 0.23);
+  color: rgba(20, 21, 16, 0.66);
   font-family: var(--font-mono);
   font-size: 6px;
   letter-spacing: 0.08em;
@@ -5113,7 +5113,7 @@ kbd {
 }
 
 .evo-kicker__arrow {
-  color: var(--accent);
+  color: var(--accent-deep);
 }
 
 .evo-kicker .classification-stamp {
@@ -5163,7 +5163,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: rgba(244, 240, 231, 0.34);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 6px;
   letter-spacing: 0.05em;
@@ -5213,7 +5213,7 @@ kbd {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  color: rgba(244, 240, 231, 0.37);
+  color: rgba(244, 240, 231, 0.58);
   font-family: var(--font-mono);
   font-size: 6px;
   letter-spacing: 0.04em;
@@ -5263,7 +5263,7 @@ kbd {
 }
 
 .verdict-card__dates .mono {
-  color: rgba(244, 240, 231, 0.25);
+  color: rgba(244, 240, 231, 0.58);
   font-size: 6px;
 }
 
@@ -5275,7 +5275,7 @@ kbd {
 
 .verdict-card__dates .eyebrow {
   margin-right: 2px;
-  color: rgba(244, 240, 231, 0.25);
+  color: rgba(244, 240, 231, 0.58);
   font-size: 5.5px;
 }
 
@@ -5835,7 +5835,7 @@ kbd {
 }
 
 .palette__item.is-active .palette__item-description {
-  color: rgba(244, 240, 231, 0.4);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .palette__item-hint {
@@ -5855,7 +5855,7 @@ kbd {
 }
 
 .palette__item.is-active .palette__item-hint {
-  color: rgba(244, 240, 231, 0.48);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .palette__empty {
@@ -7307,7 +7307,7 @@ kbd {
 }
 
 .arch-node.is-selected .arch-node__full {
-  color: rgba(244, 240, 231, 0.4);
+  color: rgba(244, 240, 231, 0.58);
 }
 
 .arch-edge__line {
@@ -8250,7 +8250,7 @@ kbd {
 }
 
 .arch-band__index {
-  color: var(--accent);
+  color: var(--accent-deep);
   font-size: 7.4px;
   letter-spacing: 0.04em;
 }
@@ -8275,7 +8275,7 @@ kbd {
 }
 
 .arch-band__flow {
-  color: rgba(20, 21, 16, 0.23);
+  color: rgba(20, 21, 16, 0.66);
   font-size: 6.6px;
   letter-spacing: 0.035em;
 }
@@ -9427,4 +9427,49 @@ kbd {
 
 .arch-node.is-selected .arch-node__health {
   color: rgba(244, 240, 231, 0.65);
+}
+
+/* ============================================================
+   Code viewer: fixed row height (enables windowing), regex tokens, empty state
+   ============================================================ */
+.code-line {
+  height: 18px;
+  min-height: 0;
+  line-height: 18px;
+}
+
+.code-spacer {
+  display: block;
+}
+
+.token--regex {
+  color: #e6b8a0;
+}
+
+.code-empty {
+  margin: 0;
+  padding: 14px 18px 0;
+  color: rgba(238, 233, 221, 0.72);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+/* Dark panels: muted tokens are tuned for paper, so restate them for ink surfaces. */
+.health-card .delta__glyph,
+.verdict-card .delta__glyph,
+.signals-panel .delta__glyph {
+  color: rgba(244, 240, 231, 0.62);
+}
+
+.verdict-card .ranking-rule span,
+.verdict-card .delta--neutral,
+.health-card .ranking-rule span,
+.health-card .delta--neutral,
+.signals-panel .ranking-rule span,
+.signals-panel .delta--neutral,
+.case-fix .ranking-rule span,
+.case-fix .delta--neutral,
+.rail .ranking-rule span,
+.rail .delta--neutral {
+  color: rgba(244, 240, 231, 0.62);
 }

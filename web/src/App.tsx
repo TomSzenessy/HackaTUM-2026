@@ -113,7 +113,7 @@ export default function App() {
               navigate={navigate}
             />
           )}
-          {route.name === 'atlas' && (
+          {(route.name === 'atlas' || route.name === 'files') && (
             <AtlasPage
               bundle={bundle}
               initialModuleId={route.moduleId}

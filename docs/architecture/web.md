@@ -41,7 +41,9 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<find
 |---|---|
 | `src/App.tsx` | Shell, route and `⌘K` wiring, document title. |
 | `src/components/Topbar.tsx` | Repository switcher and run receipt: commit, baseline, code surface, import-resolution coverage per language, model spend next to the whole-repo LLM baseline (tokens, € per read, context windows), runtime, determinism hash. |
-| `src/lib/data.ts` | Cached, de-duplicated loading of `repositories.json` and each repo bundle (respects `BASE_URL`). |
+| `src/lib/data.ts` | Cached, de-duplicated loading of `repositories.json` and each repo bundle (respects `BASE_URL`, url-encodes the slug). `useRepoBundle` keys results by slug, so a slow earlier response never replaces the current repo and a render never shows the previous repo's bundle; failed requests are not cached. |
+| `src/lib/tokenize.ts` | Stateful whole-file tokenizer for the code viewer: block comments/Javadoc, regex literals, multi-line template strings and text blocks, hex/underscore numbers, `try/catch/readonly/type/as/...` keywords. |
+| `src/lib/contrast.ts` | WCAG contrast maths used by `contrast.test.ts`. |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
 | `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |
 | `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files. |
@@ -49,14 +51,32 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<find
 | `src/pages/CasePage.tsx` | Case file: deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
 | `src/pages/EvolutionPage.tsx` | Baseline vs current drift. |
 | `src/components/ArchitectureMap.tsx` | SVG layered map (frontend → controller → service → repository bands), cycle/violation/co-change edge styles, hover isolate, keyboard focus. |
-| `src/components/CodeViewer.tsx` | Tokenised source with the cited range highlighted and revealed. |
+| `src/components/CodeViewer.tsx` | Tokenised source with the cited range highlighted and revealed. Rows have a fixed 18 px height; files over 400 lines are windowed (visible rows plus 30 overscan, spacers for the rest). An empty snippet renders "This file is empty."; an absent one says it is not in the snapshot. |
 | `src/components/CommandPalette.tsx` | `⌘K` search across views, findings, modules and repos. |
+
+## Accessibility and responsive rules
+
+- Finding rows and map nodes are native `<button>`s (Tab + Enter/Space); toggle groups (Atlas Modules/Files) expose `aria-pressed`; repo options use `role="option"` with `aria-selected`.
+- Exactly one `<h1>` per view (also on the error screen).
+- Text tokens meet WCAG AA 4.5:1 on every paper surface (`--muted`, `--muted-2`, `--faint`, `--amber`, `--blue`, `--accent-deep`; accent-coloured text uses `--accent-deep`) and the code palette on `--code-bg`. Text on the dark panels uses cream at 0.58 alpha or more. `src/lib/contrast.test.ts` guards the tokens; `scripts/qa.mjs` audits computed colours on every rendered view.
+- `prefers-reduced-motion: reduce` zeroes CSS animation and transition durations globally; no JavaScript scroll uses smooth behaviour.
+- No horizontal page overflow at 375x667 and 1280x768 (checked per view by `qa.mjs`).
+- The case page highlights a finding's affected nodes and edges in the trace; Atlas finding links and the Findings index both navigate there. The map is SVG, not Cytoscape, so there is no instance to destroy or resize.
 
 ## Verification
 
 ```bash
 cd web && npm ci
-npm run build                 # strict tsc -b && vite build
-npm run dev                   # http://localhost:4100
-node scripts/qa.mjs           # with the dev server running: every repo, view and case file
+npm test                      # Vitest: format, router, tokenizer, contrast tokens, repo-switch race, CodeViewer
+npm run build                 # strict tsc --noEmit (app + node configs) && vite build; no tsbuildinfo, no chunk over 500 kB
+npx vite --port 4199 --strictPort                           # dev server (4100 is the default `npm run dev` port)
+QA_BASE=http://127.0.0.1:4199 QA_VIEWPORT=1280x768 node scripts/qa.mjs   # repeat with QA_VIEWPORT=375x667
 ```
+
+`qa.mjs` is data-driven: it reads `public/data/repositories.json` and each repo's
+`report.json`, then checks every view and every finding's case file (one `<h1>`,
+no horizontal overflow, text contrast, highlighted evidence, windowed code rows),
+keyboard Tab+Enter on the findings index, `aria-pressed`, palette, repo switching
+including a delayed first response, and reduced motion. Playwright needs a browser:
+`npx playwright install chromium`. `QA_CONTRAST=report` lists contrast failures
+instead of failing.

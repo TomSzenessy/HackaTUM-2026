@@ -183,6 +183,7 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
             <button
               type="button"
               className={cn(!fileView && 'is-active')}
+              aria-pressed={!fileView}
               onClick={() => {
                 setFileView(false)
                 setSelectedFileId(null)
@@ -194,6 +195,7 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
             <button
               type="button"
               className={cn(fileView && 'is-active')}
+              aria-pressed={fileView}
               onClick={() => {
                 if (selectedModule && moduleFiles.length) {
                   const firstFile = [...moduleFiles].sort(
