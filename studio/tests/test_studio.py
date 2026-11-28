@@ -726,3 +726,17 @@ def test_every_export_format_is_valid_and_holds_every_finding():
     assert "`````typescript" in edge["prompt"]  # longer than the ```` inside the excerpt
     assert "code" not in json.loads(cases["edge/lean"]["json"])["findings"][0]
     assert "No findings in this scope." in cases["empty/default"]["txt"]
+
+
+def test_handoff_uses_the_prompt_the_model_writes(monkeypatch):
+    """The model's {"prompt": ...} answer reaches the page; an answer without it falls back to the template."""
+    report = {"meta": {"name": "shop"}, "files": {"path": ["a.py"]},
+              "findings": [{"id": "docs:a", "c": "docs", "title": "Explain a", "files": [0], "why": "No comment.", "steps": [], "facts": [], "code": []}]}
+    cfg = {"criteria": [], "prices": {"usdPerMillion": {}}}
+    monkeypatch.setattr(handoff.api, "llm_model", lambda: "gpt-test")
+    monkeypatch.setattr(handoff.api, "ask", lambda *a, **k: {"prompt": "# Goal\nDo it."})
+    out = handoff.generate(report, ["docs:a"], cfg)
+    assert out["source"] == "model" and out["prompt"] == "# Goal\nDo it." and out["model"] == "gpt-test"
+    monkeypatch.setattr(handoff.api, "ask", lambda *a, **k: {"text": "wrong key"})
+    out = handoff.generate(report, ["docs:a"], cfg)
+    assert out["source"] == "template" and "gave no prompt" in out["note"]

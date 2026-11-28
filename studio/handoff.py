@@ -103,7 +103,8 @@ def generate(report, ids, cfg, use_model=True):
     if use_model and api.llm_model():
         usage = api.Usage(cfg["prices"]["usdPerMillion"])
         try:
-            answer = api.ask("handoff", TASK, facts, usage, system=SYSTEM, timeout=90, max_retries=2)  # someone is waiting on the button.get("prompt")
+            # someone is waiting on the button: fewer retries and a shorter timeout than a run
+            answer = api.ask("handoff", TASK, facts, usage, system=SYSTEM, timeout=90, max_retries=2).get("prompt")
             if isinstance(answer, str) and answer.strip():
                 return {**result, "prompt": answer.strip(), "source": "model", "model": api.llm_model(), "usd": usage.report()["usd"]}
             result["note"] = "The model gave no prompt; this is the template."
