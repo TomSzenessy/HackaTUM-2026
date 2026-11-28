@@ -109,6 +109,14 @@ def script_only(raw):
     return bytes(out), "typescript" if typed else "javascript"
 
 
+def _has_function_declarator(node):
+    while node is not None:
+        if node.type == "function_declarator":
+            return True
+        node = node.child_by_field_name("declarator") or (node.named_children[-1] if node.named_children else None)
+    return False
+
+
 def name_of(node):
     """(name, owner) of a definition node; name is None for anonymous functions."""
     kind = node.type
@@ -119,6 +127,10 @@ def name_of(node):
         return text_of(named), None
     if kind in ("function_definition", "type_definition", "function_declarator"):
         d = node.child_by_field_name("declarator")
+        if kind == "function_definition" and not _has_function_declarator(d):
+            # `FMT_BEGIN_NAMESPACE namespace fmt {`: tree-sitter reads the macro as a return type and
+            # `namespace` as a function name; a C/C++ function always has a parameter list (#57)
+            return None, None
         while d is not None and d.type not in ("identifier", "field_identifier", "type_identifier", "qualified_identifier", "destructor_name", "operator_name"):
             d = d.child_by_field_name("declarator") or (d.named_children[-1] if d.named_children else None)
         if d is not None:
@@ -704,6 +716,8 @@ def _walk_unit(unit, root, lang):
                         unit.decls.append(Decl(name, "member" if holder else "function", record["start"], record["end"], holder or "", namespace))
                         declarations.append((name, "function", node))
                 in_function = True
+            elif kind != "function_definition" or family != "c":
+                in_function = True  # an anonymous function; a misread C/C++ macro block stays transparent
         elif not in_function and not owner and kind in TOP_VALUES:
             target = node.child_by_field_name("name") or node.child_by_field_name("left")
             value = node.child_by_field_name("value")

@@ -688,3 +688,14 @@ def test_typescript_arrow_functions_and_function_expressions_are_symbols(tmp_pat
                     "export const helper = function named(x: number) {\n  return x + 1\n}\n")
     names = [m["name"] for m in source.parse(SourceFile("cli.tsx", path, "tsx", "", "unknown")).fns]
     assert "run" in names and "named" in names
+
+
+def test_a_namespace_macro_is_not_a_function(tmp_path):
+    """`FMT_BEGIN_NAMESPACE` before `namespace detail {` must not become a method `namespace()` (#57, fmt)."""
+    path = tmp_path / "format-inl.h"
+    path.write_text("#define FMT_BEGIN_NAMESPACE namespace fmt {\n#define FMT_END_NAMESPACE }\n"
+                    "FMT_BEGIN_NAMESPACE\nnamespace detail {\n"
+                    "inline int helper(int a) { if (a) { return a; } return 0; }\n}\nFMT_END_NAMESPACE\n")
+    names = [m["name"] for m in source.parse(SourceFile("format-inl.h", path, "cpp", "", "unknown")).fns]
+    assert "namespace" not in names
+    assert "helper" in names
