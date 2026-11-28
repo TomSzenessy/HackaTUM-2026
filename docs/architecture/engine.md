@@ -21,6 +21,7 @@ Flags below are the live `argparse` definitions; `--help` prints the same.
 | `--out PATH` | required | Output directory, e.g. `web/public/data/<slug>`; receives `report.json`, `code_snippets.json`, and the DuckDB file unless `--db` is given. |
 | `--db PATH` | `<out>/analysis.duckdb` | DuckDB database to write; rows are replaced per `--snapshot`. |
 | `--snapshot LABEL` | `HEAD` | Snapshot label used as the key of every DuckDB row and the report. Analysis reads the checkout and its HEAD history. Use `--baseline` or `--baseline-date` for historical comparison. |
+| `--cycle-exception ID` | none | Mark a reported dependency cycle as an accepted exception. Repeat for multiple IDs. |
 | `--max-commits N` | `2000` | Positive bound for the non-merge Git history scanned by forensics, Commit topics, and snapshot diff. |
 | `--top-k N` | `10` | Findings kept in the ranked list; must be `>= 1`. |
 | `--no-llm` | off | Skip the LLM Judge; the deterministic fallback text is used and no request is made. |
@@ -142,6 +143,18 @@ otherwise). It rewrites `report.json` in place, so run it after `ui_export`.
 | `--backend {auto,openai,local-st,ollama,local-tfidf}` | `auto` | Embedding backend; `auto` prefers OpenAI when `OPENAI_API_KEY` is set, else `local-st`. |
 | `--model NAME` | backend default | Embedding model. |
 | `--truncate-dim N` | `256` | Matryoshka truncation. |
+
+## Dependency cycles (#52)
+
+`report.json.dependency_cycles` version 1 lists strongly connected file and module groups,
+ordered by decreasing size and then by member path. Each group has an ID derived from
+its level and sorted membership. Its example is one shortest directed cycle through
+the lexicographically first member, with a concrete source file, target file, and import line
+for each hop. Module hops use cross-module imports, so a cycle inside one module cannot
+create a module cycle. File self-imports are listed separately. Unresolved internal import sites
+and unmatched exception IDs are recorded. Resolution totals by language remain in
+`meta.import_resolution`. The report covers resolved static dependencies and may miss runtime
+relationships. Accepted exceptions remain visible with `excepted: true`.
 
 ## Commit topics (#50)
 

@@ -31,6 +31,7 @@ from engine.evaluation.judge import run_llm_judge
 from engine.analysis.roles import classify_roles
 from engine.core.models import ArchitectureReport, ReportMeta
 from engine.analysis.graph import build_dependency_graph
+from engine.analysis.dependency_cycles import build_dependency_cycles
 from engine.intended import build_intended_graph, compare_architectures, discover_with_context
 from engine.intended.storage import (
     edge_rule_names,
@@ -68,6 +69,7 @@ def run_pipeline(
     baseline_ref: str | None = None,
     baseline_date: str | None = None,
     ai_since: str | None = "2025-03-01",
+    cycle_exceptions: tuple[str, ...] = (),
 ) -> ArchitectureReport:
     """Execute Stages 1-5 deterministically + Phase 3 embeddings/diff + LLM Judge + static export."""
     started = time.perf_counter()
@@ -290,6 +292,7 @@ def run_pipeline(
         ),
         file_inspections=file_inspections,
         commit_topics=commit_topics,
+        dependency_cycles=build_dependency_cycles(graph, set(cycle_exceptions)),
     )
 
     # Phase 3 Bonus: Pre- vs. Post-March 2025 Snapshot Diff
@@ -337,6 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--embedding-url", default=None, help="Embedding server URL (e.g. http://localhost:11434)")
     parser.add_argument("--embedding-backend", default=None, choices=["local-st", "ollama", "openai", "local-tfidf"], help="Embedding backend")
     parser.add_argument("--embedding-dim", type=int, default=DEFAULT_TRUNCATE_DIM, help="Matryoshka truncation dimension (128, 256, 512, 768); default matches embeddings_cli")
+    parser.add_argument("--cycle-exception", action="append", default=[], help="Flag a cycle ID as an accepted exception")
     parser.add_argument("--baseline", default=None, help="Historical git SHA/tag for snapshot diff")
     parser.add_argument("--baseline-date", default=None, help="Historical ISO date (e.g. 2025-02-28) for snapshot diff")
     parser.add_argument("--ai-since", default="2025-03-01", help="Count git-declared AI-assisted commits since this date ('' to skip)")
@@ -364,6 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         baseline_ref=args.baseline,
         baseline_date=args.baseline_date,
         ai_since=args.ai_since or None,
+        cycle_exceptions=tuple(args.cycle_exception),
     )
     diff_msg = (
         f" | Diff={report.snapshot_diff.classification} (health {report.snapshot_diff.health_delta:+.1f})"
