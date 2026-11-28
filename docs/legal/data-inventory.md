@@ -2,7 +2,7 @@
 
 <!-- index: launch | Factual data-flow inventory | A data field, vendor, retention period, or transfer is added. -->
 
-Project: `[REPLACE_WITH_PROJECT_NAME]`
+Project: `checkGPT`
 Date: `[YYYY-MM-DD]`
 Reviewer: `[name/team]`
 

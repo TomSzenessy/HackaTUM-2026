@@ -7,22 +7,98 @@
 Git repository into static JSON artifacts (`report.json` + `code_snippets.json`)
 and a single embedded DuckDB database (`analysis.duckdb`).
 
-## Public CLI interface
+## CLI
+
+All entry points run from the repository root with the engine environment
+(`uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engine/requirements.txt`).
+Flags below are the live `argparse` definitions; `--help` prints the same.
+
+### `python -m engine.run` (the pipeline; `engine/run.py`)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--repo PATH` | required | Target Git repository (a subdirectory of a repository works). |
+| `--out PATH` | required | Output directory, e.g. `web/public/data/<slug>`; receives `report.json`, `code_snippets.json`, and the DuckDB file unless `--db` is given. |
+| `--db PATH` | `<out>/analysis.duckdb` | DuckDB database to write; rows are replaced per `--snapshot`. |
+| `--snapshot LABEL` | `HEAD` | Snapshot label used as the key of every DuckDB row and the report. |
+| `--max-commits N` | `2000` | Maximum Git commits scanned by forensics and by the snapshot diff. |
+| `--top-k N` | `10` | Findings kept in the ranked list; must be `>= 1`. |
+| `--no-llm` | off | Skip the LLM Judge; the deterministic fallback text is used and no request is made. |
+| `--model NAME` | `OPENAI_MODEL` from the environment or `.env`, else `gpt-4o-mini` | OpenAI-compatible model for the Judge (ignored with `--no-llm`). |
+| `--no-embeddings` | off | Skip Phase 3 selective embeddings and commit-message clustering. |
+| `--embedding-backend {local-st,ollama,openai,local-tfidf}` | `EMBEDDING_BACKEND` from the environment, else auto-detected | Embedding backend. Without a backend, a HuggingFace-style model id (containing `/`) selects `local-st` and a URL selects Ollama or OpenAI-compatible; with neither set, the deterministic TF-IDF fallback runs. |
+| `--embedding-model NAME` | `EMBEDDING_MODEL`, else `google/embeddinggemma-2` for `local-st` | Embedding model name. |
+| `--embedding-url URL` | `EMBEDDING_BASE_URL` | Embedding server URL (Ollama `11434` or an OpenAI-compatible `/v1` base). |
+| `--embedding-dim N` | full dimension | Matryoshka truncation (the documented values are 128, 256, 512, 768). |
+| `--baseline SHA-OR-TAG` | none | Historical ref for the snapshot diff; takes precedence over `--baseline-date`. |
+| `--baseline-date YYYY-MM-DD` | none | Historical date; the diff uses the last commit before it. |
+| `--ai-since YYYY-MM-DD` | `2025-03-01` | Count git-declared AI-assisted commits since this date; `''` skips the count. |
+
+Settings read from the environment: `OPENAI_API_KEY`, `OPENAI_BASE_URL`, and
+`OPENAI_MODEL` come from the process environment or the gitignored `.env`
+(`engine/envfile.py`; process environment wins, `<...>` placeholders are unset).
+The embedding variables (`EMBEDDING_BACKEND`, `EMBEDDING_MODEL`,
+`EMBEDDING_BASE_URL`, `EMBEDDING_API_KEY`, `USE_REMOTE_EMBEDDINGS`) are read from
+the process environment only (`engine/embeddings.py`), so export them in the shell.
+The Judge caches answers under `.cache/checkgpt/judge` (or `CHECKGPT_CACHE_DIR`).
 
 ```bash
-# Deterministic offline analysis (with Gatekeeper embeddings & commit clustering):
+# Deterministic offline analysis, no LLM, no embedding server:
 .venv/bin/python -m engine.run --repo /path/to/Artemis --out web/public/data/artemis --no-llm
 
-# With Pre/Post-March 2025 snapshot diff and OpenAI-compatible LLM Judge (temperature=0):
-OPENAI_API_KEY=... .venv/bin/python -m engine.run \
-  --repo /path/to/Artemis \
-  --out web/public/data/artemis \
-  --baseline-date 2025-02-28
-
-# Project a native report into the checkGPT web bundle (see docs/architecture/web.md):
-.venv/bin/python -m engine.ui_export --report <out>/report.json --snippets <out>/code_snippets.json \
-  --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
+# Judge on, with the pre-March-2025 snapshot diff:
+OPENAI_API_KEY=... .venv/bin/python -m engine.run --repo /path/to/Artemis \
+  --out web/public/data/artemis --baseline-date 2025-02-28
 ```
+
+### `python -m engine.ui_export` (web bundle projection; `engine/ui_export.py`)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--report PATH` | required | Native `report.json` written by `engine.run`. |
+| `--snippets PATH` | required | Native `code_snippets.json` written by `engine.run`. |
+| `--repo-root PATH` | none | Analysed repository, used for test-file detection. |
+| `--slug SLUG` | required | Bundle directory name and switcher key. |
+| `--name OWNER/REPO` | required | Display name. |
+| `--description TEXT` | `""` | Short description shown in the switcher. |
+| `--out PATH` | required | Web data root, e.g. `web/public/data`; writes `<out>/<slug>/` and updates `repositories.json`. |
+
+### `python -m engine.pr_check` (PR mode; `engine/pr_check.py`)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--repo PATH` | required | Repository to compare. |
+| `--base REF` | required | Base ref (builds a temporary detached worktree, no history, no LLM). |
+| `--head REF` | `HEAD` | Head ref. |
+| `--json` | off | Print the full report as JSON instead of the summary. |
+
+Exit status is `1` when the change adds a module cycle or a layering/module-API violation, else `0`.
+
+### `python -m engine.validate_history` (predictive validation, #9; `engine/validate_history.py`)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--repo PATH` | required | Repository to validate. |
+| `--before YYYY-MM-DD` | `2025-03-01` | Snapshot cut-off: findings are produced on the last commit before this date. |
+| `--json PATH` | none | Also write the full result as JSON to this file. |
+
+### `python -m engine.stability` (ranking stability, #17; `engine/stability.py`)
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--repo PATH` | required | Repository to probe. |
+| `--max-commits N [N ...]` | `800 1000 1200` | `--max-commits` values to compare; prints pairwise Jaccard similarity of the top-K sets. |
+| `--top-k N` | `10` | Size of each compared set. |
+
+The probe runs the deterministic pipeline only (no LLM, no embeddings).
+
+### `python -m engine.embeddings_cli` (DuckDB vectors; `engine/embeddings_cli.py`)
+
+| Subcommand | Flags | Meaning |
+|---|---|---|
+| `stats` | `--db PATH` (required), `--snapshot LABEL` | Vector row counts and dimensions. A missing database exits `2` and is not created. |
+| `search` | `--db PATH` (required), `--query TEXT` (required), `--entity-type {class,method,commit_cluster}` (default `class`), `--snapshot LABEL` (default `HEAD`), `--top-k N` (default `5`), `--backend` (default `local-st`), `--model NAME` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`) | Embeds the query and ranks stored vectors by DuckDB `list_cosine_similarity`. |
+| `test-live` | `--backend` (default `local-st`), `--model` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`), `--db PATH` (optional persistent database) | Strict live check (no silent fallback): embeds three sample texts, prints their cosine similarities, then runs the pipeline on a synthetic Java repository in a temporary directory and writes the vectors to DuckDB (`--db` keeps the database). |
 
 ## Module map
 
@@ -34,7 +110,7 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run \
 | `stability.py` | Ranking-stability probe (#17): reruns the deterministic pipeline with several `--max-commits` values and reports the Jaccard similarity of the top-K finding sets (`python -m engine.stability --repo <path>`). |
 | `ui_export.py` | Projects a native report into the web bundle (`web/src/types.ts`): caps the module plate at 28 (folding the rest per layer), keeps key files per module plus every cited file, normalises impact and hotspot scores to 0–100, precomputes each shipped file's blast radius (transitive dependents and their modules) on the full file graph, and writes `repositories.json`. |
 | `config.py` | Aggressive exclusion lists, concrete layering rules, scoring weights, and LLM € pricing constants. |
-| `filters.py` | Deterministic sorted walker excluding generated code, `node_modules`, `i18n`, `liquibase`, tests; infers intended module & layer; discovers `*Architecture*.java` ArchUnit files. When a repository declares several build units, they become the intended modules (#5, #15): every `src/main/java` root is a Maven/Gradle module and every non-root `package.json` directory a TypeScript workspace package; single-unit repos keep package/folder modules. |
+| `filters.py` | Deterministic sorted walker excluding generated code, `node_modules`, `i18n`, `liquibase`, tests; infers intended module & layer; discovers Java ArchUnit test files whose name contains `Architecture`, `ArchUnit`, or `ArchTest`. When a repository declares several build units, they become the intended modules (#5, #15): every `src/main/java` root is a Maven/Gradle module and every non-root `package.json` directory a TypeScript workspace package; single-unit repos keep package/folder modules. |
 | `parser.py` | `tree-sitter-language-pack` AST parser for Java & TypeScript/TSX extracting packages, imports with line numbers, classes, methods, exact line ranges, LOC, deterministic LCOM (accessors and constructors excluded, so entities are not god classes), Java record components as fields, static members excluded from instance state, enclosing classes registered before nested ones, TS constructor parameter properties, `#private` fields and arrow-function members/functions, ArchUnit `noClasses()` rules, and declared module-API boundaries (`extract_module_api_rules`: an abstract ArchUnit base using `getModule<Api|Domain|Dto>Subpackage()` plus per-module subclasses naming `getModulePackage()` and `getIgnoredClasses()`). |
 | `pr_check.py` | PR mode (#12): builds the dependency graph for a base and a head ref in temporary detached worktrees (no history, no LLM) and reports new/removed cross-module dependencies, module cycles and boundary violations with head-side `file:line` evidence; exits 1 when a change adds a cycle or a violation (`python -m engine.pr_check --repo <path> --base main --head HEAD`). |
 | `roles.py` | Precision gate (#3): classifies each file as logic, entity, dto, constants, generated, test, config or entrypoint from path, name and a bounded header read, and declares which finding categories may be raised on which roles. |

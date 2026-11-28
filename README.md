@@ -6,7 +6,7 @@ checkGPT — Deterministic codebase architecture visualizer and LLM judge for CH
 ## Quick start
 <!-- repoctl:quickstart -->
 ```bash
-# 1. Install the Python 3.11+ engine environment & run deterministic tests:
+# 1. Install the Python 3.11+ engine (engine/) and run its deterministic tests:
 uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engine/requirements.txt
 .venv/bin/pytest -v engine/tests/
 
@@ -14,12 +14,18 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engin
 .venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --baseline-date 2025-02-28 --no-llm
 .venv/bin/python -m engine.ui_export --report /tmp/out/artemis/report.json --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
 
-# 3. Launch the zero-backend interactive UI (ships with 3 flagship repos ready to explore):
-cd web && npm install && npm run dev
+# 3. Launch the checkGPT web UI (web/: React 19 + Vite; ships with 3 flagship repos ready to explore):
+cd web && npm ci && npm run dev      # http://localhost:4100
+cd web && npm test                   # Vitest unit tests
 
 # 4. Run full repository verification (kit checks, engine tests, web TypeScript + Vite build):
 make verify
 ```
+
+The Judge reads its settings from a gitignored `.env` at the repository root:
+copy `.env.example` to `.env` and set `OPENAI_API_KEY`, `OPENAI_BASE_URL` (optional),
+and `OPENAI_MODEL`. Without a key, or with `--no-llm`, the engine uses its
+deterministic fallback. Never commit `.env`.
 <!-- /repoctl:quickstart -->
 <!-- repoctl:project-readme -->
 > Project initialized: **checkGPT** (`web`). Built for the **CHECK24 HackaTUM**
@@ -196,6 +202,8 @@ work against.
 | `project.toml`, `resources.toml` | The facts the tools read instead of prose: which surfaces the project has, byte budgets, which changes count as risky, which groups of files are switched on, and which outside documents may be read. |
 | `.agents/` | Everything you add to the project, one file each: skills, agent roles, rules, checks, commands, MCP routes, packs, and the fresh-agent benchmark. |
 | `.claude/`, `.mcp.json` | Generated from `.agents/` for each agent tool; never edited by hand. |
+| `engine/` | The checkGPT analysis pipeline (Python 3.11+): tree-sitter parsing, graph and scoring rules, Git forensics, DuckDB, embeddings, and the LLM Judge. It writes the static bundles the web UI reads. See [`docs/architecture/engine.md`](./docs/architecture/engine.md). |
+| `web/` | The checkGPT web UI (React 19, Vite, TypeScript): a zero-backend single-page app that reads `web/public/data/`. See [`docs/architecture/web.md`](./docs/architecture/web.md) and [`docs/design.md`](./docs/design.md). |
 | `docs/` | One owner document per concern; [`docs/README.md`](./docs/README.md) is the generated index. |
 | `tools/` | `repoctl` (standard-library Python 3.11+) and the small focused modules it is split into. |
 | `.githooks/`, `.github/` | The commit gate, CI, the weekly gardener, and issue forms. |
@@ -207,17 +215,15 @@ evidence that it was fixed -- not in a Markdown backlog on the side. See
 
 ## Requirements
 
-Python 3.11+ and git. Optional: the GitHub CLI (`gh`) for issues and
-`make github-sync`, and Node for the Playwright MCP route. Project toolchains
-are declared per surface in `project.toml`.
+Python 3.11+ and git for `engine/` and the kit; Node.js with npm for `web/`
+(`npm ci` installs from `web/package-lock.json`). Optional: the GitHub CLI
+(`gh`) for issues and `make github-sync`, and Node for the Playwright MCP route.
+Project toolchains are declared per surface in `project.toml`.
 
 ## Before publishing a real project
 
-Select a license, name accountable owners, configure branch protection and
-secret scanning, replace legal placeholders with verified facts, and attach
-runtime, provider, and counsel evidence to the launch issue. Start at
+Confirm the MIT license in [`LICENSE`](./LICENSE), name accountable owners,
+configure branch protection and secret scanning, replace the placeholders in
+[`docs/legal/`](./docs/legal/README.md) with verified facts, and attach runtime,
+provider, and counsel evidence to the launch issue. Start at
 [`docs/production.md`](./docs/production.md).
-
-The research behind these defaults is in the template repository
-([baselines](https://github.com/TomSzenessy/AI_TEMPLATE/blob/main/docs/research/agentic-repository-baselines.md)); `make init`
-removes it from new projects and points this link at the template.

@@ -1,7 +1,7 @@
 # Interactive Web UI (`web/`)
 
 <!-- index: design | checkGPT editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. -->
-<!-- covers: web/src/** web/package.json web/vite.config.ts web/index.html web/tsconfig.json web/tsconfig.app.json web/tsconfig.node.json web/public/data/** web/scripts/** web/DESIGN.md -->
+<!-- covers: web/src/** web/package.json web/vite.config.ts web/index.html web/tsconfig.json web/tsconfig.app.json web/tsconfig.node.json web/package-lock.json web/public/favicon.svg web/public/data/** web/scripts/** web/DESIGN.md -->
 
 `web/` is checkGPT's zero-backend single-page app: React 19 + Vite + strict
 TypeScript with a hand-written design system (`src/styles.css`, no UI framework)
@@ -35,13 +35,15 @@ Regenerate one repository:
 
 ## Routes and components
 
-Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<finding>`, `/evolution`.
+Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/findings`, `/case/<finding>`, `/evolution`.
 
 | File | Responsibility |
 |---|---|
 | `src/App.tsx` | Shell, route and `⌘K` wiring, document title. |
 | `src/components/Topbar.tsx` | Repository switcher and run receipt: commit, baseline, code surface, import-resolution coverage per language, model spend next to the whole-repo LLM baseline (tokens, € per read, context windows), runtime, determinism hash. |
 | `src/lib/data.ts` | Cached, de-duplicated loading of `repositories.json` and each repo bundle (respects `BASE_URL`, url-encodes the slug). `useRepoBundle` keys results by slug, so a slow earlier response never replaces the current repo and a render never shows the previous repo's bundle; failed requests are not cached. |
+| `src/main.tsx`, `src/types.ts` | Entry point that mounts `App`; TypeScript types of the web bundle (the `ui_export.py` projection). |
+| `src/lib/format.ts`, `src/lib/hooks.ts` | Category labels and shared formatting; element-size and media-query hooks. |
 | `src/lib/tokenize.ts` | Stateful whole-file tokenizer for the code viewer: block comments/Javadoc, regex literals, multi-line template strings and text blocks, hex/underscore numbers, `try/catch/readonly/type/as/...` keywords. |
 | `src/lib/contrast.ts` | WCAG contrast maths used by `contrast.test.ts`. |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
@@ -53,6 +55,11 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<find
 | `src/components/ArchitectureMap.tsx` | SVG layered map (frontend → controller → service → repository bands), cycle/violation/co-change edge styles, hover isolate, keyboard focus. |
 | `src/components/CodeViewer.tsx` | Tokenised source with the cited range highlighted and revealed. Rows have a fixed 18 px height; files over 400 lines are windowed (visible rows plus 30 overscan, spacers for the rest). An empty snippet renders "This file is empty."; an absent one says it is not in the snapshot. |
 | `src/components/CommandPalette.tsx` | `⌘K` search across views, findings, modules and repos. |
+| `src/components/Rail.tsx` | Left navigation rail with the finding count. |
+| `src/components/RepoSwitcher.tsx` | Repository option list (`role="option"`, `aria-selected`). |
+| `src/components/FindingTrace.tsx` | Affected-surface trace on the case page: the finding's modules, files, and edges. |
+| `src/components/ModuleFileMap.tsx` | Module-to-file map used by the Atlas Files view. |
+| `src/components/Primitives.tsx`, `src/components/Icons.tsx` | Shared small components (`Delta`, `SeverityMark`) and inline SVG icons and logo. |
 
 ## Accessibility and responsive rules
 
@@ -67,7 +74,7 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<find
 
 ```bash
 cd web && npm ci
-npm test                      # Vitest: format, router, tokenizer, contrast tokens, repo-switch race, CodeViewer
+npm test                      # Vitest (`vitest run`, config in vite.config.ts): format, router, tokenizer, contrast tokens, repo-switch race, CodeViewer
 npm run build                 # strict tsc --noEmit (app + node configs) && vite build; no tsbuildinfo, no chunk over 500 kB
 npx vite --port 4199 --strictPort                           # dev server (4100 is the default `npm run dev` port)
 QA_BASE=http://127.0.0.1:4199 QA_VIEWPORT=1280x768 node scripts/qa.mjs   # repeat with QA_VIEWPORT=375x667

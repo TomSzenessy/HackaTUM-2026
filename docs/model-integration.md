@@ -1,6 +1,7 @@
 # Model integration
 
 <!-- index: design | Confining a language model inside a product: code decides, the model reads and writes, votes, grounding, shadow mode, measured confidence | code calls a model at runtime or model output reaches a decision -->
+<!-- covers: engine/judge.py -->
 
 A language model inside a product is a fast, fluent component that is
 sometimes confidently wrong, and wrong differently on every call. This page

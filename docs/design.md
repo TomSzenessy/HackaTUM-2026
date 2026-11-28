@@ -20,19 +20,26 @@ Non-negotiables:
 
 ## Design tokens
 
-Defined once as CSS custom properties at the top of `web/src/styles.css`.
+Defined once as CSS custom properties in the `:root` block at the top of
+`web/src/styles.css`; this table lists the colour and type tokens with their
+real values. The contrast guard is `web/src/lib/contrast.test.ts`.
 
-| Role | Value | Usage |
-|---|---|---|
-| Paper | `#F2EFE7` · raised `#F8F5EE` · deep `#E4DED1` | Page, panels, plates |
-| Ink | `#141510` · muted `#5F5B51` · faint `#656058` (AA 4.5:1 on every paper surface; accent text uses `--accent-deep`) | Text hierarchy |
-| Signal | vermilion `#E6532D` | Cycles, layer breaks, critical severity |
-| Healthy | moss `#335D46` | Improvements, healthy scores |
-| Hidden coupling | cobalt `#4267C7` | Git co-change edges |
-| Caution | amber `#A97319` | High severity, warnings |
-| Type | Instrument Serif (display), Geist Sans (interface), Geist Mono (evidence) | |
+| Role | Token | Value | Usage |
+|---|---|---|---|
+| Paper | `--paper` · `--paper-raised` · `--paper-soft` · `--paper-deep` | `#F2EFE7` · `#F8F5EE` · `#ECE7DC` · `#E4DED1` | Page, raised panels, plates, deep wells |
+| Ink | `--ink` · `--ink-soft` | `#141510` · `#292A23` | Primary text and dark-on-light emphasis |
+| Muted text | `--muted` · `--muted-2` · `--faint` | `#5F5B51` · `#625E55` · `#656058` | Secondary text (AA 4.5:1 on every paper surface) |
+| Lines | `--line` · `--line-strong` | `rgba(20,21,16,0.13)` · `rgba(20,21,16,0.26)` | Hairline rules |
+| Signal | `--accent` · `--accent-deep` · `--accent-soft` · `--accent-wash` | `#E6532D` · `#AC381A` · `#F1D9CE` · `#F7E8E0` | Cycles, layer breaks, critical severity; accent-coloured text uses `--accent-deep` |
+| Healthy | `--moss` · `--moss-light` · `--moss-soft` | `#335D46` · `#9FBF9A` · `#DCE7D8` | Improvements, healthy scores |
+| Hidden coupling | `--blue` · `--blue-soft` | `#3B5DB3` · `#DBE2F4` | Git co-change edges |
+| Caution | `--amber` (`--aurum` is defined but no rule uses it) | `#825913` (`#D8B26B`) | High severity and warnings |
+| Dark panels | `--rail` · `--rail-soft` · `--code-bg` · `--code-bg-2` · `--cream` | `#151610` · `#20211A` · `#171812` · `#11120D` · `#F4F0E7` | Navigation rail, code viewer, text on dark |
+| Type | `--font-serif` · `--font-sans` · `--font-mono` | Instrument Serif · Geist Sans · Geist Mono | Display, interface, evidence |
+| Geometry | `--radius` · `--rail-w` · `--topbar-h` · `--page-x` · `--ease` · `--ease-in-out` | `3px` · `76px` · `64px` · `40px` · cubic-bezier curves | Corners, rail and top bar sizes, page gutter (responsive overrides in media queries), motion |
 
-Corners 2–4 px; hover is quiet; numbers are tabular.
+Corners are 3 px (`--radius`) with 2–4 px allowed on small controls; hover is quiet;
+numbers are tabular.
 
 ## Architecture map
 
