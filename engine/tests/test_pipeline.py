@@ -6,7 +6,7 @@ import json
 import subprocess
 from pathlib import Path
 
-from conftest import run_git
+from gittools import run_git
 
 import duckdb
 

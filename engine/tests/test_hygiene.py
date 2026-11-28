@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import run_git
+from gittools import run_git
 from engine.tools.embeddings_cli import main as emb_cli
 from engine.analysis.filters import discover_source_files
 
