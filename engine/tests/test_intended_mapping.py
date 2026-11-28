@@ -21,7 +21,6 @@ from engine.intended.storage import (
     edge_rule_names,
     intended_module_edge_rows,
     intended_rule_rows,
-    module_conformance_rows,
 )
 from engine.parser import parse_source_file
 from engine.tests.test_architecture_characterization import MODULE_ACCESS_BASE, _write
@@ -156,24 +155,15 @@ def test_structural_findings_name_unexpected_edges_and_missing_api_use(tmp_path:
     assert comparison.missing_expected_dependencies == [("java:quiz", "java:exam")]
 
 
-def test_module_conformance_counts_violations_per_module(tmp_path: Path) -> None:
-    _, _, _, _, comparison = _analyze(tmp_path)
-    by_module = {m.module: m for m in comparison.modules}
-    assert (by_module["java:exam"].incoming_violations, by_module["java:exam"].constrained) == (2, True)
-    assert by_module["java:quiz"].outgoing_violations == 1
-    assert all(m.internal_violations == 0 for m in comparison.modules)
-
-
 # --- storage ----------------------------------------------------------------------------------
 
 
 def test_storage_rows_round_trip_through_duckdb(tmp_path: Path) -> None:
-    _, _, graph, intended, comparison = _analyze(tmp_path / "repo")
+    _, _, _, intended, comparison = _analyze(tmp_path / "repo")
     db = AnalysisDB(tmp_path / "a.duckdb")
     db.insert_intended_rules(intended_rule_rows("s", intended))
     db.insert_intended_module_edges(intended_module_edge_rows("s", intended))
     db.insert_architecture_comparison(comparison_rows("s", comparison))
-    db.insert_module_conformance(module_conformance_rows("s", intended, comparison))
 
     rule = db.conn.execute(
         "SELECT rule_name, kind, declared, target_selector, allowed_subpackages, source_modules, target_modules "
@@ -190,10 +180,9 @@ def test_storage_rows_round_trip_through_duckdb(tmp_path: Path) -> None:
         "SELECT source_module FROM architecture_comparison WHERE bypasses_api"
     ).fetchall() == [("java:quiz",)]
     assert db.conn.execute("SELECT COUNT(*) FROM intended_module_edges").fetchone()[0] == 4
-    assert db.conn.execute("SELECT COUNT(*) FROM module_conformance").fetchone()[0] == graph.module_graph.number_of_nodes()
 
     db.clear_snapshot("s")
-    for table in ("intended_rules", "intended_module_edges", "architecture_comparison", "module_conformance"):
+    for table in ("intended_rules", "intended_module_edges", "architecture_comparison"):
         assert db.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 

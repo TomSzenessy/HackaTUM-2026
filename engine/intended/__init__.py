@@ -18,7 +18,6 @@ from engine.intended.build import build_intended_graph
 from engine.intended.compare import (
     ArchitectureComparison,
     EdgeViolation,
-    ModuleConformance,
     ModuleEdgeComparison,
     compare_architectures,
     compare_module_graphs,
@@ -62,7 +61,6 @@ __all__ = [
     "IntendedSource",
     "JavaArchUnitSource",
     "LayerConventionSource",
-    "ModuleConformance",
     "ModuleEdgeComparison",
     "Selector",
     "TypeScriptSource",

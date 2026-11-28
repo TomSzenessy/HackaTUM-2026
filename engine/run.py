@@ -37,7 +37,6 @@ from engine.intended.storage import (
     edge_rule_names,
     intended_module_edge_rows,
     intended_rule_rows,
-    module_conformance_rows,
 )
 from engine.parser import parse_source_file
 from engine.scoring import (
@@ -184,7 +183,6 @@ def run_pipeline(
         db.insert_intended_rules(intended_rule_rows(snapshot, intended))
         db.insert_intended_module_edges(intended_module_edge_rows(snapshot, intended))
         db.insert_architecture_comparison(comparison_rows(snapshot, comparison))
-        db.insert_module_conformance(module_conformance_rows(snapshot, intended, comparison))
         db.insert_commit_history(git_data.commit_rows)
 
         if enable_embeddings:

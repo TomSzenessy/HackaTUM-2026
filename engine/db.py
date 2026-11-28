@@ -1,8 +1,8 @@
 """Single embedded DuckDB storage (analysis.duckdb).
 
 The 4 core tables (files_and_methods, dependency_edges, commit_history, vectors) plus the
-intended-architecture tables (#39): intended_rules, intended_module_edges,
-architecture_comparison and module_conformance.
+intended-architecture tables (#39): intended_rules, intended_module_edges and
+architecture_comparison.
 """
 
 from __future__ import annotations
@@ -101,16 +101,6 @@ CREATE TABLE IF NOT EXISTS architecture_comparison (
     status VARCHAR NOT NULL,               -- violates | conforms | unconstrained
     bypasses_api BOOLEAN NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS module_conformance (
-    snapshot VARCHAR NOT NULL,
-    module VARCHAR NOT NULL,
-    constrained BOOLEAN NOT NULL,
-    internal_violations INTEGER NOT NULL,
-    outgoing_violations INTEGER NOT NULL,
-    incoming_violations INTEGER NOT NULL,
-    internal_rules VARCHAR NOT NULL        -- JSON array of rules that constrain the module internally
-);
 """
 
 # Columns added after a table first shipped; older databases gain them on open.
@@ -130,7 +120,6 @@ TABLES: tuple[str, ...] = (
     "intended_rules",
     "intended_module_edges",
     "architecture_comparison",
-    "module_conformance",
 )
 
 
@@ -203,14 +192,6 @@ class AnalysisDB:
             "architecture_comparison",
             ("snapshot", "source_module", "target_module", "actual_edges", "violating_edges",
              "intended_constraint", "rules", "status", "bypasses_api"),
-            rows,
-        )
-
-    def insert_module_conformance(self, rows: list[tuple[Any, ...]]) -> None:
-        self._bulk_insert(
-            "module_conformance",
-            ("snapshot", "module", "constrained", "internal_violations", "outgoing_violations",
-             "incoming_violations", "internal_rules"),
             rows,
         )
 

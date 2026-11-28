@@ -83,21 +83,3 @@ def comparison_rows(snapshot: str, comparison: ArchitectureComparison) -> list[t
         )
         for m in comparison.module_edges
     ]
-
-
-def module_conformance_rows(
-    snapshot: str, intended: IntendedArchitecture, comparison: ArchitectureComparison
-) -> list[tuple]:
-    nodes = intended.resolved_module_graph.nodes
-    return [
-        (
-            snapshot,
-            m.module,
-            m.constrained,
-            m.internal_violations,
-            m.outgoing_violations,
-            m.incoming_violations,
-            json.dumps(nodes[m.module]["internal_rules"] if m.module in nodes else []),
-        )
-        for m in comparison.modules
-    ]

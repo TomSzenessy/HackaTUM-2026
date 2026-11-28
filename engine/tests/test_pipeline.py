@@ -183,7 +183,6 @@ def test_end_to_end_cli_and_determinism(tmp_path: Path) -> None:
     assert conn.execute("SELECT COUNT(*) FROM commit_history").fetchone()[0] >= 8
     modules = conn.execute("SELECT COUNT(DISTINCT source_module) + 0 FROM dependency_edges").fetchone()[0]
     assert modules >= 1
-    assert conn.execute("SELECT COUNT(*) FROM module_conformance").fetchone()[0] == report1.meta.analyzed_modules
     cross = conn.execute(
         "SELECT COUNT(DISTINCT (source_module, target_module)) FROM dependency_edges WHERE source_module <> target_module"
     ).fetchone()[0]

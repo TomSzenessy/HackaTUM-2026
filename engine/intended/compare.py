@@ -48,17 +48,6 @@ class ModuleEdgeComparison:
     bypasses_api: bool = False
 
 
-@dataclass(frozen=True)
-class ModuleConformance:
-    """Per actual module: whether any rule covers it and where its violations are."""
-
-    module: str
-    constrained: bool
-    internal_violations: int  # violating file edges inside the module
-    outgoing_violations: int  # violating file edges to other modules
-    incoming_violations: int  # violating file edges from other modules
-
-
 @dataclass
 class ArchitectureComparison:
     violations: list[EdgeViolation]
@@ -71,7 +60,6 @@ class ArchitectureComparison:
     # actual module edges the intended graph forbids or restricts and that are broken
     unexpected_module_edges: list[tuple[str, str]] = field(default_factory=list)
     module_edges: list[ModuleEdgeComparison] = field(default_factory=list)
-    modules: list[ModuleConformance] = field(default_factory=list)
 
 
 def _decides(rule: IntendedRule, src: FileFacts, tgt: FileFacts) -> bool | None:
@@ -150,7 +138,6 @@ def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis)
         missing_expected_dependencies=[(m.source_module, m.target_module) for m in module_edges if m.bypasses_api],
         unexpected_module_edges=[(m.source_module, m.target_module) for m in module_edges if m.status == "violates"],
         module_edges=module_edges,
-        modules=_module_conformance(actual, violations, set(unconstrained)),
     )
 
 
@@ -185,22 +172,3 @@ def compare_module_graphs(
             )
         )
     return rows
-
-
-def _module_conformance(
-    actual: GraphAnalysis, violations: list[EdgeViolation], unconstrained: set[str]
-) -> list[ModuleConformance]:
-    internal: Counter[str] = Counter()
-    outgoing: Counter[str] = Counter()
-    incoming: Counter[str] = Counter()
-    for v in violations:
-        src, tgt = v.edge.source_module, v.edge.target_module
-        if src == tgt:
-            internal[src] += 1
-        else:
-            outgoing[src] += 1
-            incoming[tgt] += 1
-    return [
-        ModuleConformance(str(m), str(m) not in unconstrained, internal[m], outgoing[m], incoming[m])
-        for m in sorted(actual.module_graph.nodes, key=str)
-    ]
