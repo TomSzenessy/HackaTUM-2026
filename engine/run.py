@@ -20,11 +20,12 @@ from engine.envfile import get_setting
 from engine.diff import compute_snapshot_diff, resolve_commit_before_date
 from engine.embeddings import (
     DEFAULT_TRUNCATE_DIM,
+    build_file_inspections,
     detect_divergent_change_clusters,
     detect_misplaced_methods,
 )
 from engine.exporter import collect_code_snippets, export_static_artifacts
-from engine.filters import discover_source_files
+from engine.filters import discover_doc_files, discover_source_files
 from engine.git_forensics import analyze_git_history
 from engine.graph import build_dependency_graph
 from engine.judge import run_llm_judge
@@ -68,9 +69,10 @@ def run_pipeline(
     out_dir = out_dir.resolve()
     db_file = db_path.resolve() if db_path else (out_dir / "analysis.duckdb")
 
-    # Stage 1: Aggressive file filtering + ArchUnit rule discovery
+    # Stage 1: Aggressive file filtering + ArchUnit & documentation discovery
     archunit_files: list[Path] = []
     source_files = discover_source_files(repo_root, archunit_out=archunit_files)  # one walk (#30)
+    doc_files = discover_doc_files(repo_root)
     archunit_rules = extract_archunit_rules(archunit_files, repo_root)
     module_api_rules = extract_module_api_rules(archunit_files, repo_root)
 
@@ -93,8 +95,9 @@ def run_pipeline(
         max_commits=max_commits,
     )
 
-    # Persist into single embedded DuckDB (4 tables) + run Phase 3 Gatekeeper & Commit Clustering
+    # Persist into single embedded DuckDB (4 tables) + run Phase 3 Gatekeeper, Commit Clustering & File Inspector
     extra_findings = []
+    file_inspections = {}
     db = AnalysisDB(db_file)
     try:
         db.clear_snapshot(snapshot)
@@ -189,6 +192,18 @@ def run_pipeline(
                     truncate_dim=embedding_truncate_dim,
                 )
             )
+            file_inspections = build_file_inspections(
+                db=db,
+                parsed_files=parsed_files,
+                doc_files=doc_files,
+                graph=graph,
+                git_data=git_data,
+                snapshot=snapshot,
+                embedding_model=embedding_model,
+                embedding_url=embedding_url,
+                embedding_backend=embedding_backend,
+                truncate_dim=embedding_truncate_dim,
+            )
     finally:
         db.close()
 
@@ -241,6 +256,7 @@ def run_pipeline(
             if ai_since
             else None
         ),
+        file_inspections=file_inspections,
     )
 
     # Phase 3 Bonus: Pre- vs. Post-March 2025 Snapshot Diff

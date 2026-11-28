@@ -357,6 +357,68 @@ def module_cycle_cuts(
     return results
 
 
+def file_cycle_cuts(
+    graph: GraphAnalysis, roles: dict[str, str]
+) -> list[tuple[str, list[str], list, int, int]]:
+    """Per intra-module file SCC, a minimal cut set of file import edges that breaks all cycles (#36).
+
+    Mirrors `module_cycle_cuts`: ignores imports originating in entry points / generated code,
+    repeatedly cuts the lowest-traffic cyclic edge (preferring edges pointing into lower fan-in
+    targets, ties broken by path), then prunes any cut that became redundant via O(V+E) path check.
+    Returns `(module_id, scc_files, cuts[:MAX_CYCLE_CUTS], total_cuts, total_cycle_edges)`.
+    """
+    by_mod: dict[str, list] = defaultdict(list)
+    for e in graph.edges:
+        if e.source_module != e.target_module:
+            continue
+        if not allowed("cycle", roles.get(e.source_file, "logic")):
+            continue
+        by_mod[e.source_module].append(e)
+
+    results: list[tuple[str, list[str], list, int, int]] = []
+    for mod in sorted(by_mod.keys()):
+        mod_edges = by_mod[mod]
+        edge_lookup: dict[tuple[str, str], object] = {}
+        digraph = nx.DiGraph()
+        for e in mod_edges:
+            key = (e.source_file, e.target_file)
+            if key in edge_lookup:
+                continue
+            edge_lookup[key] = e
+            weight = graph.file_fan_in.get(e.target_file, 0) + graph.file_fan_out.get(e.source_file, 0)
+            digraph.add_edge(e.source_file, e.target_file, weight=weight)
+
+        sccs = sorted(
+            (sorted(c) for c in nx.strongly_connected_components(digraph) if len(c) > 1),
+            key=lambda c: (-len(c), c),
+        )
+        for scc in sccs:
+            sub = digraph.subgraph(scc).copy()
+            total_cycle_edges = sub.number_of_edges()
+            removed: list[tuple[str, str]] = []
+            while True:
+                cyclic = [c for c in nx.strongly_connected_components(sub) if len(c) > 1]
+                if not cyclic:
+                    break
+                on_cycle = [
+                    (a, b) for comp in cyclic for a, b in sub.subgraph(comp).edges()
+                ]
+                a, b = min(on_cycle, key=lambda ab: (sub.edges[ab]["weight"], ab))
+                sub.remove_edge(a, b)
+                removed.append((a, b))
+            # Prune any cut that turned out redundant once later edges were removed.
+            for a, b in list(reversed(removed)):
+                if nx.has_path(sub, b, a):
+                    continue
+                sub.add_edge(a, b, weight=digraph.edges[(a, b)]["weight"])
+                removed.remove((a, b))
+            removed.sort(key=lambda ab: (digraph.edges[ab]["weight"], ab))
+            cuts = [edge_lookup[ab] for ab in removed[:MAX_CYCLE_CUTS]]
+            results.append((mod, scc, cuts, len(removed), total_cycle_edges))
+    results.sort(key=lambda item: (-len(item[1]), item[0], item[1][0]))
+    return results
+
+
 PER_CATEGORY_CAP = 3
 
 
@@ -504,15 +566,13 @@ def rank_top_findings(
             )
         )
 
-    # 2. File-level circular dependencies (when inside a single module)
-    for idx, scc in enumerate(graph.file_cycles, start=1):
-        mods = {by_path[f].source.module for f in scc if f in by_path}
-        if len(mods) > 1:
-            continue  # Already surfaced at module level
-        scc_set = set(scc)
-        cycle_edges = [e for e in graph.edges if e.source_file in scc_set and e.target_file in scc_set]
-        reach = max(1, sum(graph.file_fan_in.get(f, 0) for f in scc))
-        churn = max(1, sum(git_data.file_churn.get(f, 0) for f in scc))
+    # 2. File-level circular dependencies (when inside a single module), reported as minimal cuts (#36)
+    for idx, (mod, scc, cuts, total_cuts, total_cycle_edges) in enumerate(
+        file_cycle_cuts(graph, roles), start=1
+    ):
+        cut_files = {e.source_file for e in cuts} | {e.target_file for e in cuts} or set(scc)
+        reach = max(1, sum(graph.file_fan_in.get(f, 0) for f in cut_files))
+        churn = max(1, sum(git_data.file_churn.get(f, 0) for f in cut_files))
         sev = SEVERITY_WEIGHTS["cycle"] - 1.0
         score = round(sev * reach * max(1.0, churn ** 0.5), 2)
 
@@ -521,33 +581,49 @@ def rank_top_findings(
                 file=e.source_file,
                 start_line=e.import_line,
                 end_line=e.import_line,
-                note=f"Imports {PurePosixPath(e.target_file).name}",
+                note=f"cut {PurePosixPath(e.source_file).name} -> {PurePosixPath(e.target_file).name}: imports {PurePosixPath(e.target_file).name}",
             )
-            for e in cycle_edges[:4]
+            for e in cuts[:6]
         ]
-        names = " <-> ".join(PurePosixPath(f).name for f in scc[:3])
+        short_mod = mod.split(":", 1)[-1]
+        cut_text = "; ".join(
+            f"{PurePosixPath(e.source_file).name} -> {PurePosixPath(e.target_file).name} (line {e.import_line})"
+            for e in cuts
+        )
+        first_cut = cuts[0] if cuts else None
+        title = (
+            f"Break the {len(scc)}-file cycle in {short_mod}: cut "
+            f"{PurePosixPath(first_cut.source_file).name} -> {PurePosixPath(first_cut.target_file).name}"
+            + (f" (+{total_cuts - 1} more edge{'s' if total_cuts > 2 else ''})" if total_cuts > 1 else "")
+            if first_cut
+            else f"Intra-module file cycle in {short_mod} ({len(scc)} files)"
+        )
         candidates.append(
             DeterministicFinding(
                 id=f"cycle-file-{idx}",
                 category="cycle",
                 severity=_severity_label(score, "cycle"),
-                title=f"Intra-module file cycle: {names}",
+                title=title,
                 score=score,
                 score_breakdown=ScoreBreakdown(
                     severity=round(sev, 2), reach=float(reach), churn=float(churn)
                 ),
                 deterministic_facts=[
-                    f"Tarjan SCC detected a {len(scc)}-file cycle in module {next(iter(mods))}.",
-                    f"Files involved: {', '.join(PurePosixPath(f).name for f in scc)}.",
-                    f"Combined Fan-In = {reach}, combined churn = {churn} commits.",
+                    f"Tarjan SCC detected a {len(scc)}-file cycle in module {mod} ({total_cycle_edges} cyclic imports).",
+                    (
+                        f"Minimal feedback-arc cut: removing {total_cuts} import edge(s) breaks every cycle in this group"
+                        + (f"; the {len(cuts)} thinnest are: {cut_text}." if total_cuts > len(cuts) else f": {cut_text}.")
+                    ),
+                    f"Cut-set Fan-In = {reach}, cut-set churn = {churn} commits.",
                 ],
-                affected_nodes=list(scc) + list(mods),
-                affected_edges=[f"file:{e.source_file}->{e.target_file}" for e in cycle_edges],
+                affected_nodes=list(scc) + [mod],
+                affected_edges=[f"file:{e.source_file}->{e.target_file}" for e in cuts],
                 evidence_refs=evidence,
                 default_diagnosis=(
-                    f"Files {names} mutually import each other, creating tight intra-module coupling."
+                    f"{len(scc)} files in {short_mod} mutually import each other ({total_cycle_edges} cyclic edges). "
+                    f"Breaking the loop requires cutting {total_cuts} import(s): {cut_text}."
                 ),
-                default_fix="Extract the shared collaborator or DTO into a leaf file imported by both.",
+                default_fix="Invert or remove the listed import(s) by extracting the shared interface or DTO into a leaf file.",
             )
         )
 
@@ -561,7 +637,12 @@ def rank_top_findings(
             1,
             git_data.file_churn.get(e.source_file, 0) + git_data.file_churn.get(e.target_file, 0),
         )
-        sev = SEVERITY_WEIGHTS["layer_violation"] + (1.5 if e.is_archunit_violation else 0.0)
+        if e.is_archunit_violation:
+            sev = SEVERITY_WEIGHTS["layer_violation"] + 1.5
+        elif getattr(graph, "has_declared_rules", False):
+            sev = max(1.0, SEVERITY_WEIGHTS["layer_violation"] - 1.0)
+        else:
+            sev = SEVERITY_WEIGHTS["layer_violation"]
         score = round(sev * reach * max(1.0, churn ** 0.5), 2)
         src_name = PurePosixPath(e.source_file).name
         tgt_name = PurePosixPath(e.target_file).name

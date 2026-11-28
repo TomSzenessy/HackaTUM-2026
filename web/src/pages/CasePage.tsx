@@ -91,7 +91,9 @@ export function CasePage({ bundle, findingId, navigate }: CasePageProps) {
           All findings
         </button>
         <div className="case-catalog">
-          <span>CASE {String(finding.rank).padStart(2, '0')} / 10</span>
+          <span>
+            CASE {String(finding.rank).padStart(2, '0')} / {String(report.findings.length).padStart(2, '0')}
+          </span>
           <span className="dot-sep">·</span>
           <span>{finding.id}</span>
         </div>

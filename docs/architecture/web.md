@@ -49,9 +49,9 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/find
 | `src/lib/validate.ts` | Runtime contract checks (`assertReport`, `assertSummaries`, `assertSnippets`): a file that parses but misses fields the views dereference raises `ContractError` and shows the error screen. |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
 | `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |
-| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with the blast radius (transitive dependents, precomputed on the full graph) and a button that highlights the affected modules on the plate (#14). |
+| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with blast radius (transitive dependents, precomputed on the full graph), a map highlight toggle (#14), and File X-Ray sections (imports, callers, DuckDB-similar files, co-change partners, related repo docs) when `file_inspections` are present (#32). |
 | `src/pages/FindingsPage.tsx` | Ranked findings index. |
-| `src/pages/CasePage.tsx` | Case file: deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
+| `src/pages/CasePage.tsx` | Case file (`rank / findings.length`): deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
 | `src/pages/EvolutionPage.tsx` | Baseline vs current drift. |
 | `src/components/ArchitectureMap.tsx` | SVG layered map (frontend → controller → service → repository bands), cycle/violation/co-change edge styles, hover isolate, keyboard focus. |
 | `src/components/CodeViewer.tsx` | Tokenised source with the cited range highlighted and revealed. Rows have a fixed 18 px height; files over 400 lines are windowed (visible rows plus 30 overscan, spacers for the rest). An empty snippet renders "This file is empty."; an absent one says it is not in the snapshot. |

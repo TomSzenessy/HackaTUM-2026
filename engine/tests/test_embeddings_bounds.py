@@ -66,3 +66,41 @@ def test_search_on_missing_db_fails_without_creating_it(tmp_path: Path) -> None:
     missing = tmp_path / "missing.duckdb"
     assert emb_cli(["search", "--db", str(missing), "--query", "x", "--backend", "local-tfidf"]) != 0
     assert not missing.exists()
+
+
+def test_embedding_settings_read_from_dotenv(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for key in (
+        "EMBEDDING_BACKEND",
+        "EMBEDDING_MODEL",
+        "EMBEDDING_BASE_URL",
+        "EMBEDDING_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENAI_BASE_URL",
+        "USE_REMOTE_EMBEDDINGS",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "EMBEDDING_BACKEND=openai\n"
+        "EMBEDDING_MODEL=text-embedding-3-small\n"
+        "EMBEDDING_BASE_URL=https://embed.example.test/v1\n"
+        "EMBEDDING_API_KEY=secret-from-dotenv\n",
+        encoding="utf-8",
+    )
+    import engine.envfile as envfile
+
+    monkeypatch.setattr(envfile, "_default_env_path", lambda: env_file)
+    captured: dict[str, object] = {}
+
+    def fake_openai(texts, model, base_url, api_key):
+        captured.update(model=model, base_url=base_url, api_key=api_key)
+        return [[1.0, 0.0]] * len(texts)
+
+    monkeypatch.setattr(emb, "_embed_via_openai", fake_openai)
+    res = embed_texts_detailed(["hello world"])
+    assert res.backend == "openai"
+    assert captured == {
+        "model": "text-embedding-3-small",
+        "base_url": "https://embed.example.test/v1",
+        "api_key": "secret-from-dotenv",
+    }

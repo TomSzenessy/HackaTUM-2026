@@ -436,6 +436,11 @@ def build_ui_bundle(
         "graph": {"modules": ui_modules, "files": ui_files, "edges": ui_edges},
         "findings": ui_findings,
         "snapshot_diff": diff,
+        "file_inspections": {
+            fid: insp.model_dump()
+            for fid, insp in report.file_inspections.items()
+            if fid in chosen
+        },
     }
     cited = {r["file_path"] for f in ui_findings for r in f["evidence_refs"]}
     ui_snippets = {path: snippets[path] for path in sorted(cited)}

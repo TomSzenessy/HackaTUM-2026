@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { RepoBundle, Route } from '../types'
+import type { FileInspection, RepoBundle, Route } from '../types'
 import { ArchitectureMap } from '../components/ArchitectureMap'
 import { ModuleFileMap } from '../components/ModuleFileMap'
 import {
@@ -275,6 +275,7 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
               onShowBlastRadius={showBlastRadius}
               blastActive={blastModuleIds !== null}
               moduleNames={Object.fromEntries(graph.modules.map((m) => [m.id, m.name]))}
+              inspection={report.file_inspections?.[selectedFile.id]}
               relatedFindings={selectedModuleFileFindings}
               onOpenFinding={(findingId) =>
                 navigate({ repo: summary.slug, name: 'finding', findingId })
@@ -583,6 +584,7 @@ function FileInspector({
   onShowBlastRadius,
   blastActive,
   moduleNames,
+  inspection,
   relatedFindings,
   onOpenFinding,
 }: {
@@ -592,6 +594,7 @@ function FileInspector({
   onShowBlastRadius: (moduleIds: string[]) => void
   blastActive: boolean
   moduleNames: Record<string, string>
+  inspection?: FileInspection
   relatedFindings: RepoBundle['report']['findings']
   onOpenFinding: (id: string) => void
 }) {
@@ -718,6 +721,87 @@ function FileInspector({
             </p>
           )}
         </div>
+
+        {inspection && (
+          <>
+            {(inspection.imports.length > 0 || inspection.imported_by.length > 0) && (
+              <section className="file-blast" aria-label="File dependencies">
+                <div className="file-hotspot__head">
+                  <span className="eyebrow">Dependencies</span>
+                  <span className="mono">
+                    {inspection.imports.length} out · {inspection.imported_by.length} in
+                  </span>
+                </div>
+                {inspection.imports.length > 0 && (
+                  <p className="file-blast__modules">
+                    <strong>Imports:</strong>{' '}
+                    {inspection.imports
+                      .slice(0, 5)
+                      .map((dep) => dep.label)
+                      .join(' · ')}
+                    {inspection.imports.length > 5 ? ` · +${inspection.imports.length - 5}` : ''}
+                  </p>
+                )}
+                {inspection.imported_by.length > 0 && (
+                  <p className="file-blast__modules">
+                    <strong>Imported by:</strong>{' '}
+                    {inspection.imported_by
+                      .slice(0, 5)
+                      .map((dep) => dep.label)
+                      .join(' · ')}
+                    {inspection.imported_by.length > 5
+                      ? ` · +${inspection.imported_by.length - 5}`
+                      : ''}
+                  </p>
+                )}
+              </section>
+            )}
+
+            {inspection.similar_files.length > 0 && (
+              <section className="file-blast" aria-label="Semantically similar files">
+                <div className="file-hotspot__head">
+                  <span className="eyebrow">Similar files</span>
+                  <span className="mono">{inspection.similar_files.length}</span>
+                </div>
+                {inspection.similar_files.slice(0, 4).map((peer) => (
+                  <p key={peer.file_id} className="file-blast__modules">
+                    <strong>{peer.label}</strong> ({Math.round(peer.similarity * 100)}%) —{' '}
+                    {peer.reason}
+                  </p>
+                ))}
+              </section>
+            )}
+
+            {inspection.co_changed_with.length > 0 && (
+              <section className="file-blast" aria-label="Co-changed files">
+                <div className="file-hotspot__head">
+                  <span className="eyebrow">Co-changed with</span>
+                  <span className="mono">{inspection.co_changed_with.length}</span>
+                </div>
+                <p className="file-blast__modules">
+                  {inspection.co_changed_with
+                    .slice(0, 4)
+                    .map((p) => `${p.label} (${p.shared_commits}x)`)
+                    .join(' · ')}
+                </p>
+              </section>
+            )}
+
+            {inspection.related_docs.length > 0 && (
+              <section className="file-blast" aria-label="Related documentation">
+                <div className="file-hotspot__head">
+                  <span className="eyebrow">Related docs</span>
+                  <span className="mono">{inspection.related_docs.length}</span>
+                </div>
+                {inspection.related_docs.slice(0, 3).map((doc) => (
+                  <p key={doc.path} className="file-blast__modules">
+                    <strong>{doc.title}</strong> ({doc.path})
+                  </p>
+                ))}
+              </section>
+            )}
+          </>
+        )}
       </div>
       <footer className="inspector__foot">
         <button type="button" className="primary-button primary-button--wide" onClick={onBack}>

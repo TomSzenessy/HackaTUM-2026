@@ -161,6 +161,61 @@ class SnapshotDiff(BaseModel):
     hotspot_shifts: list[HotspotShift] = Field(default_factory=list)
 
 
+class FileDependencyRef(BaseModel):
+    file_id: str
+    label: str
+    module: str
+    layer: str
+    edge_type: EdgeType = "import"
+    is_cycle: bool = False
+    is_violation: bool = False
+    rule_violated: str | None = None
+
+
+class CoChangePartner(BaseModel):
+    file_id: str
+    label: str
+    module: str
+    shared_commits: int = Field(ge=1)
+    confidence: float = Field(ge=0.0, le=1.0)
+
+
+class SemanticNeighbor(BaseModel):
+    file_id: str
+    label: str
+    module: str
+    layer: str
+    similarity: float = Field(ge=0.0, le=1.0)
+    reason: str
+
+
+class RelatedDoc(BaseModel):
+    path: str
+    title: str
+    match_type: Literal["explicit", "semantic", "both"] = "semantic"
+    similarity: float = Field(ge=0.0, le=1.0)
+    excerpt: str
+
+
+class FileSymbol(BaseModel):
+    name: str
+    kind: Literal["class", "method"]
+    start_line: int = Field(ge=1)
+    end_line: int = Field(ge=1)
+    loc: int = Field(ge=0)
+
+
+class FileInspection(BaseModel):
+    file_id: str
+    imports: list[FileDependencyRef] = Field(default_factory=list)
+    imported_by: list[FileDependencyRef] = Field(default_factory=list)
+    co_changed_with: list[CoChangePartner] = Field(default_factory=list)
+    similar_files: list[SemanticNeighbor] = Field(default_factory=list)
+    related_docs: list[RelatedDoc] = Field(default_factory=list)
+    symbols: list[FileSymbol] = Field(default_factory=list)
+    embedding_source: str | None = None
+
+
 class AiTouchedFile(BaseModel):
     file: str
     ai_commits: int = Field(ge=0)
@@ -189,6 +244,7 @@ class ArchitectureReport(BaseModel):
     findings: list[Finding] = Field(default_factory=list)
     snapshot_diff: SnapshotDiff | None = None
     ai_assistance: AiAssistance | None = None
+    file_inspections: dict[str, FileInspection] = Field(default_factory=dict)
 
 
 # Type alias for code_snippets.json: { "<repo_relative_path>": "<full file content>" }
