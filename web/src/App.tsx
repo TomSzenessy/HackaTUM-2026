@@ -11,7 +11,6 @@ import { AtlasPage } from './pages/AtlasPage'
 import { CasePage } from './pages/CasePage'
 import { EvolutionPage } from './pages/EvolutionPage'
 import { FindingsPage } from './pages/FindingsPage'
-import { InspectorPage } from './pages/InspectorPage'
 import { OverviewPage } from './pages/OverviewPage'
 
 export default function App() {
@@ -37,7 +36,6 @@ export default function App() {
     const labels: Record<string, string> = {
       overview: 'Overview',
       atlas: 'System atlas',
-      files: 'File inspector',
       findings: 'Findings',
       finding: 'Case file',
       evolution: 'Evolution',
@@ -119,13 +117,6 @@ export default function App() {
             <AtlasPage
               bundle={bundle}
               initialModuleId={route.moduleId}
-              navigate={navigate}
-            />
-          )}
-          {route.name === 'files' && (
-            <InspectorPage
-              bundle={bundle}
-              initialFileId={route.fileId}
               navigate={navigate}
             />
           )}

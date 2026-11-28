@@ -3,7 +3,6 @@ import { cn } from '../lib/format'
 import {
   AtlasIcon,
   EvolutionIcon,
-  FileIcon,
   FindingsIcon,
   LogoMark,
   OverviewIcon,
@@ -18,7 +17,6 @@ interface RailProps {
 const items = [
   { name: 'overview' as const, label: 'Overview', icon: OverviewIcon },
   { name: 'atlas' as const, label: 'Atlas', icon: AtlasIcon },
-  { name: 'files' as const, label: 'Inspector', icon: FileIcon },
   { name: 'findings' as const, label: 'Findings', icon: FindingsIcon },
   { name: 'evolution' as const, label: 'Evolution', icon: EvolutionIcon },
 ]
