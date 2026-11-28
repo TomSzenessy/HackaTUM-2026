@@ -699,3 +699,14 @@ def test_a_namespace_macro_is_not_a_function(tmp_path):
     names = [m["name"] for m in source.parse(SourceFile("format-inl.h", path, "cpp", "", "unknown")).fns]
     assert "namespace" not in names
     assert "helper" in names
+
+
+def test_a_repository_without_history_is_not_scored_on_history(workspace, tmp_path):
+    """Too few commits: history checks are 'not measured' with a reason and give no advice (#57)."""
+    files = {f"pkg{k}/mod{j}.py": f"def f{k}_{j}(x):\n    return x + {j}\n" for k in range(3) for j in range(5)}
+    repo = repository(tmp_path, files)
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    for key in ("churn", "hidden"):
+        assert data["criteria"][key]["value"] is None
+        assert "commits" in data["criteria"][key]["why"]
+    assert not [f for f in data["findings"] if f["c"] in ("churn", "hidden")]
