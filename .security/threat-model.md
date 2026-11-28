@@ -229,20 +229,26 @@ itself, and no remote calls. It displays data from the bundle.
   visits could try to start runs or read files through `127.0.0.1:4177`.
   *Mitigations:* the server binds to `127.0.0.1` only; every request must carry
   a `Host` of `127.0.0.1`/`localhost` on its port and, when present, a matching
-  `Origin` (blocks DNS rebinding and cross-origin reads); state-changing and
-  file APIs also require the `X-CheckGPT: 1` header and `Content-Type:
-  application/json`, which a cross-origin form cannot send without a CORS
-  preflight the server never grants.
+  `Origin` (blocks DNS rebinding and cross-origin reads); the file APIs
+  (`GET /api/file`, `/api/compare`, `/api/search`) also require the custom
+  `X-CheckGPT: 1` header, and `POST /api/runs` and `/cancel` require it plus
+  `Content-Type: application/json`. A cross-origin page cannot send either
+  without a CORS preflight, and the server answers no `OPTIONS` request.
 - **T17 — Reading files outside an analysis.** `/api/file` and `/api/compare`
   return source text. *Mitigations:* only paths that are files of a stored
   analysis are served (`test_server_reads_only_files_of_the_analysis`); data
   files must match `^/data/[a-z0-9-]+\.json$`.
 - **T18 — Arbitrary clone targets and resource exhaustion.** *Mitigations:* run
-  URLs must parse as `https://github.com/<owner>/<name>` (no other hosts, no
-  option-like arguments); one run at a time; request bodies are capped at 20 kB;
+  URLs must name a GitHub repository (`https://github.com/<owner>/<name>` or the bare
+  `github.com/<owner>/<name>`; no other hosts, no option-like arguments) and the
+  clone always uses `https://github.com/<owner>/<name>.git`; one run at a time; request bodies are capped at 20 kB;
   run options are clamped to working ranges and dates validated (#69); finished
   jobs are capped. *Residual:* a very large public repository still costs disk
   and CPU on the operator's machine.
+- **T20 — The embedding lab's `--serve` mode.** `engine/tools/embedding_lab.py`
+  binds to `127.0.0.1:8787` but checks neither `Host` nor `Origin`, so a DNS
+  rebinding page could read search hits (file paths) and spend embedding quota.
+  *Residual:* tracked in #81; run `--serve` only while needed.
 - **T19 — Repository text in the Studio page.** Studio inserts repository text
   only as text nodes (`studio/ui/js/core.js` `h()`/`CG.add`), never as HTML.
 
@@ -276,7 +282,7 @@ itself, and no remote calls. It displays data from the bundle.
 ### 2.1.0 — 2026-11-28
 
 - Added checkGPT Studio's local HTTP server and the embedding lab's `--serve`
-  mode (components and threats T16–T19); `web/` marked deprecated (#62, #75).
+  mode (components and threats T16–T20); `web/` marked deprecated (#62, #75).
 
 ### 2.0.0 — 2026-11-28
 
