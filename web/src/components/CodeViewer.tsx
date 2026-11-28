@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CodeSnippets, EvidenceRef } from '../types'
 import { basename, cn, dirname } from '../lib/format'
+import { tokenizeFile } from '../lib/tokenize'
 import { CheckIcon, CopyIcon, FileIcon } from './Icons'
 
 interface CodeViewerProps {
@@ -10,192 +11,43 @@ interface CodeViewerProps {
   onSelect: (index: number) => void
 }
 
-type TokenKind =
-  | 'comment'
-  | 'string'
-  | 'keyword'
-  | 'annotation'
-  | 'number'
-  | 'type'
-  | 'function'
-  | 'plain'
-  | 'punctuation'
-
-interface Token {
-  value: string
-  kind: TokenKind
-}
-
-const keywordSet = new Set(
-  `abstract assert async await break case catch class const constructor continue def default delete do else enum export extends final finally for from function goto if implements import in instanceof interface lambda let match new package private protected public readonly return sealed static struct super switch synchronized this throw throws trait try type typeof val var void volatile while with yield true false null undefined override`.split(
-    /\s+/
-  )
-)
-
-function tokenize(line: string, startsInBlockComment: boolean): {
-  tokens: Token[]
-  endsInBlockComment: boolean
-} {
-  const trimmed = line.trimStart()
-  if (startsInBlockComment) {
-    const closes = line.includes('*/')
-    return {
-      tokens: [{ value: line, kind: 'comment' }],
-      endsInBlockComment: !closes,
-    }
-  }
-
-  if (
-    trimmed.startsWith('//') ||
-    trimmed.startsWith('*') ||
-    trimmed.startsWith('/*') ||
-    trimmed.startsWith('#!')
-  ) {
-    const opens = trimmed.startsWith('/*') && !trimmed.includes('*/')
-    return {
-      tokens: [{ value: line, kind: 'comment' }],
-      endsInBlockComment: opens,
-    }
-  }
-
-  const tokens: Token[] = []
-  let rest = line
-  let endsInBlockComment = false
-  let loopGuard = 0
-
-  while (rest.length > 0 && loopGuard++ < 500) {
-    const blockStart = rest.indexOf('/*')
-    const lineComment = rest.indexOf('//')
-    const stringStart = findFirstStringStart(rest)
-    const markers = [blockStart, lineComment, stringStart]
-      .filter((value) => value >= 0)
-      .sort((a, b) => a - b)
-    const firstMarker = markers[0] ?? -1
-
-    if (firstMarker === -1) {
-      tokens.push(...tokenizeCode(rest))
-      break
-    }
-
-    if (firstMarker > 0) {
-      tokens.push(...tokenizeCode(rest.slice(0, firstMarker)))
-      rest = rest.slice(firstMarker)
-      continue
-    }
-
-    if (lineComment === 0) {
-      tokens.push({ value: rest, kind: 'comment' })
-      rest = ''
-      break
-    }
-
-    if (blockStart === 0) {
-      const end = rest.indexOf('*/', 2)
-      if (end === -1) {
-        tokens.push({ value: rest, kind: 'comment' })
-        endsInBlockComment = true
-        rest = ''
-      } else {
-        tokens.push({ value: rest.slice(0, end + 2), kind: 'comment' })
-        rest = rest.slice(end + 2)
-      }
-      continue
-    }
-
-    const quote = rest[stringStart]
-    let index = stringStart + 1
-    while (index < rest.length) {
-      if (rest[index] === '\\') {
-        index += 2
-        continue
-      }
-      if (rest[index] === quote) {
-        index += 1
-        break
-      }
-      index += 1
-    }
-    tokens.push({ value: rest.slice(0, index), kind: 'string' })
-    rest = rest.slice(index)
-  }
-
-  return { tokens, endsInBlockComment }
-}
-
-function findFirstStringStart(value: string): number {
-  const indexes = [`'`, `"`, '`']
-    .map((quote) => value.indexOf(quote))
-    .filter((index) => index >= 0)
-  return indexes.length ? Math.min(...indexes) : -1
-}
-
-function tokenizeCode(code: string): Token[] {
-  const tokens: Token[] = []
-  const pattern =
-    /(@[A-Za-z_$][\w$]*)|("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)|(\b\d+(?:\.\d+)?[lLfFdD]?\b)|([A-Za-z_$][\w$]*)|(\s+)|([^\sA-Za-z0-9_$]+)/g
-  const matches = code.matchAll(pattern)
-  for (const match of matches) {
-    const value = match[0]
-    if (match[1]) {
-      tokens.push({ value, kind: 'annotation' })
-    } else if (match[2]) {
-      tokens.push({ value, kind: 'string' })
-    } else if (match[3]) {
-      tokens.push({ value, kind: 'number' })
-    } else if (match[4]) {
-      const after = code.slice((match.index ?? 0) + value.length)
-      if (keywordSet.has(value)) {
-        tokens.push({ value, kind: 'keyword' })
-      } else if (/^[A-Z]/.test(value)) {
-        tokens.push({ value, kind: 'type' })
-      } else if (/^\s*\(/.test(after)) {
-        tokens.push({ value, kind: 'function' })
-      } else {
-        tokens.push({ value, kind: 'plain' })
-      }
-    } else if (match[5]) {
-      tokens.push({ value, kind: 'plain' })
-    } else {
-      tokens.push({ value, kind: 'punctuation' })
-    }
-  }
-  return tokens
-}
+/** Fixed row height (px) so long files can be windowed without measuring rows. */
+const ROW_HEIGHT = 18
+const CODE_PAD_TOP = 10
+const WINDOW_THRESHOLD = 400
+const OVERSCAN = 30
 
 export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewerProps) {
   const activeRef = refs[Math.min(activeIndex, refs.length - 1)]
-  const code = snippets[activeRef?.file_path] ?? ''
+  const snippet = activeRef ? snippets[activeRef.file_path] : undefined
+  const missing = snippet === undefined
+  const code = snippet ?? ''
   const [copied, setCopied] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
 
-  const tokenized = useMemo(() => {
-    const lines = code.split('\n')
-    let inComment = false
-    return lines.map((line) => {
-      const result = tokenize(line, inComment)
-      inComment = result.endsInBlockComment
-      return result.tokens
-    })
-  }, [code])
+  const tokenized = useMemo(() => tokenizeFile(code), [code])
+  const [scrollTop, setScrollTop] = useState(0)
+  const [viewport, setViewport] = useState(410)
 
   const lineCount = tokenized.length
+  const windowed = lineCount > WINDOW_THRESHOLD
   const lineWidth = String(lineCount).length
+  const firstRow = windowed
+    ? Math.max(0, Math.floor((scrollTop - CODE_PAD_TOP) / ROW_HEIGHT) - OVERSCAN)
+    : 0
+  const lastRow = windowed
+    ? Math.min(lineCount, Math.ceil((scrollTop + viewport) / ROW_HEIGHT) + OVERSCAN)
+    : lineCount
 
   useEffect(() => {
     const container = scrollRef.current
     if (!container || !activeRef) return
-    const target = container.querySelector<HTMLElement>(
-      `[data-line="${activeRef.start_line}"]`
-    )
-    if (!target) return
-    const containerRect = container.getBoundingClientRect()
-    const targetRect = target.getBoundingClientRect()
-    const relativeTop =
-      targetRect.top - containerRect.top + container.scrollTop
-    container.scrollTo({
-      top: Math.max(0, relativeTop - 26),
-      behavior: 'instant' as ScrollBehavior,
-    })
+    // Rows have a fixed height, so the target offset is arithmetic and works even
+    // when the row is not mounted.
+    const top = Math.max(0, (activeRef.start_line - 1) * ROW_HEIGHT + CODE_PAD_TOP - 26)
+    container.scrollTop = top
+    setScrollTop(top)
+    setViewport(container.clientHeight)
   }, [activeRef, code])
 
   useEffect(() => {
@@ -271,10 +123,29 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
         <span>{activeRef.annotation}</span>
       </div>
 
-      <div className="code-body" ref={scrollRef}>
+      <div
+        className="code-body"
+        ref={scrollRef}
+        onScroll={
+          windowed
+            ? (event) => {
+                setScrollTop(event.currentTarget.scrollTop)
+                setViewport(event.currentTarget.clientHeight)
+              }
+            : undefined
+        }
+      >
+        {missing ? (
+          <p className="code-empty">Source for this file is not included in the snapshot.</p>
+        ) : null}
+        {!missing && code === '' ? <p className="code-empty">This file is empty.</p> : null}
         <pre className="code-pre">
           <code>
-            {tokenized.map((tokens, index) => {
+            {windowed && firstRow > 0 ? (
+              <span className="code-spacer" style={{ height: firstRow * ROW_HEIGHT }} />
+            ) : null}
+            {tokenized.slice(firstRow, lastRow).map((tokens, offset) => {
+              const index = firstRow + offset
               const lineNumber = index + 1
               const highlighted =
                 lineNumber >= activeRef.start_line && lineNumber <= activeRef.end_line
@@ -307,6 +178,12 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
                 </span>
               )
             })}
+            {windowed && lastRow < tokenized.length ? (
+              <span
+                className="code-spacer"
+                style={{ height: (tokenized.length - lastRow) * ROW_HEIGHT }}
+              />
+            ) : null}
           </code>
         </pre>
       </div>
