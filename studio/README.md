@@ -5,7 +5,46 @@ A second front end for checkGPT that runs on your computer: paste a GitHub link,
 get scores that each say what to change, in which file and on which lines. It reuses the engine's parser,
 import resolver, architecture rules and Git analysis, and adds more languages and embedding-based checks.
 
-> Status: in progress. The analysis is ahead of the page; some views do not show all of it yet.
+## What the page shows
+
+| Page | Question it answers |
+|---|---|
+| Overview | How healthy is the repository, and what should be fixed first? |
+| Fix first | For each action: why it matters, the steps, and the exact lines |
+| Files, one file, its code | What does a file need, who needs it, and which lines have problems? |
+| Map | Which parts exist, how large are they and how do they connect? |
+| Explore | Topics, look-alike files, missing documents, files in the wrong folder, search |
+| History | Where do bugs become likely, and which files change together without an import? |
+| Compare | Two files in full, with their links and shared passages shaded |
+
+Words and numbers on the page explain themselves: every check says what it measures, why it matters and
+what to do, and counts from Git history name the time span they cover.
+
+> Status: in progress. A check that cannot be measured is shown as such and does not count towards the score.
+> Architecture rules are only scored when the repository states some (architecture tests, module
+> declarations, lint boundaries) or follows a known layering.
+
+## What is deliberately not reported
+
+An action is only useful if following it helps, so these are left out:
+
+- Circles made of links the language creates by itself: files of one Go package or Swift module, a Rust
+  module using its own sub-modules, platform variants of one Kotlin declaration. The links stay on the map.
+- Rust tests written inside a file, and generated files (including Bison and Flex output).
+- Moving a file that nothing imports (an entry point), or into a module that would then depend on something
+  new or form a new circle. One-way use of another module is ordinary layering.
+- Ruby modules that only hold other classes, and declarations without members, as "two things with one name".
+- Swift and Go repositories are not scored on circles when no import states one.
+
+## What a repository can do to get better results
+
+| If the repository adds | The analysis can then |
+|---|---|
+| Architecture tests, module declarations or lint boundaries | score intended against real architecture and name each broken import |
+| Tests that import what they test | say which test to run before a change, instead of "no test imports this file" |
+| A comment on the main declaration of each file | stop asking for it, and compare files by meaning more accurately |
+| Folders that follow what changes together | judge module borders; with fewer than 3 modules they are not scored |
+| At least 20 commits | find risky files and files that change together |
 
 ## Run
 

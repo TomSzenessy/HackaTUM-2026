@@ -259,7 +259,8 @@ def meaning(units, paths, module_of, fg, docs, src, cfg, usage, progress):
     K = min(14, max(3, m // 300), m // 3)
     km = KMeans(n_clusters=K, random_state=0, n_init=4).fit(V)
     word = re.compile(r"[A-Z]?[a-z]{3,}")
-    file_words = [set(w.lower() for w in word.findall(stem(paths[i]))) for i in chosen]
+    generic = re.compile(config()["patterns"]["genericWords"])
+    file_words = [{w for w in (x.lower() for x in word.findall(stem(paths[i]))) if not generic.fullmatch(w)} for i in chosen]
     all_words = Counter(w for ws in file_words for w in ws)
     topic_names = []
     for c in range(K):
@@ -443,19 +444,24 @@ def analyse(root, cfg, progress, usage):
             bits |= 1 << idx[member]
         reach[c] = bits
     dependents = {p: reach[cond.graph["mapping"][p]].bit_count() - 1 for p in paths}
-    sccs = sorted((sorted(c) for c in nx.strongly_connected_components(fg) if len(c) > 1), key=lambda c: (-len(c), c))
+    stated = resolved.stated()                        # circles only count where an import states the dependency
+    loop_graph = resolve.analysis(list(units.values()), stated)
+    lg = loop_graph.file_graph
+    sccs = sorted((sorted(c) for c in nx.strongly_connected_components(lg) if len(c) > 1), key=lambda c: (-len(c), c))
     in_cycle = {p: i + 1 for i, c in enumerate(sccs) for p in c}
     medges = {}
     for e in graph.edges:
         if e.source_module != e.target_module:
-            x = medges.setdefault((e.source_module, e.target_module), {"w": 0, "bad": 0, "ex": (e.source_file, e.import_line, e.target_file)})
+            example = ((e.source_file, e.target_file) in resolved.free, e.source_file, e.import_line, e.target_file)
+            x = medges.setdefault((e.source_module, e.target_module), {"w": 0, "bad": 0, "ex": example})
             x["w"] += 1
             x["bad"] += int(bool(e.is_layer_violation or e.is_archunit_violation))
-            x["ex"] = min(x["ex"], (e.source_file, e.import_line, e.target_file))
+            x["ex"] = min(x["ex"], example)                   # prefer a line that really imports
     mg = nx.DiGraph()
     mg.add_nodes_from(modules)
     mg.add_edges_from(medges)
-    msccs = sorted((sorted(c) for c in nx.strongly_connected_components(mg) if len(c) > 1), key=lambda c: (-len(c), c))
+    lmg = loop_graph.module_graph
+    msccs = sorted((sorted(c) for c in nx.strongly_connected_components(lmg) if len(c) > 1), key=lambda c: (-len(c), c))
     mcyc = {m: i + 1 for i, c in enumerate(msccs) for m in c}
 
     def loop_through(g, a, b):
@@ -468,7 +474,7 @@ def analyse(root, cfg, progress, usage):
         out = []
         for a, b in zip(loop, loop[1:]):
             if level == "module":
-                f, line, t = medges[(a, b)]["ex"]
+                _, f, line, t = medges[(a, b)]["ex"]
                 weight = medges[(a, b)]["w"]
             else:
                 f, line, t, weight = a, line_of[(a, b)], b, 1
@@ -478,7 +484,7 @@ def analyse(root, cfg, progress, usage):
         return out
 
     def make_loop(level, a, b):
-        g = mg if level == "module" else fg
+        g = lmg if level == "module" else lg
         path = loop_through(g, a, b) if g.has_edge(a, b) else None
         return {"level": level, "hops": hops(path, level)} if path else None
 
@@ -487,7 +493,7 @@ def analyse(root, cfg, progress, usage):
         gone = set(pairs)
         g = nx.DiGraph()
         g.add_nodes_from(paths)
-        g.add_edges_from(e for e in fg.edges if e not in gone)
+        g.add_edges_from(e for e in lg.edges if e not in gone)
         files = sum(len(c) for c in nx.strongly_connected_components(g) if len(c) > 1)
         h = nx.DiGraph()
         h.add_edges_from((module_of[a], module_of[b]) for a, b in g.edges if module_of[a] != module_of[b])
@@ -507,8 +513,9 @@ def analyse(root, cfg, progress, usage):
 
     examples, seen = [], set()
     for scc in msccs:
-        for (a, b), x in sorted(((k, v) for k, v in medges.items() if k[0] in scc and k[1] in scc), key=lambda kv: (kv[1]["w"], kv[0])):
-            loop = loop_through(mg, a, b)
+        for (a, b), x in sorted(((k, v) for k, v in medges.items() if lmg.has_edge(*k) and k[0] in scc and k[1] in scc),
+                                key=lambda kv: (kv[1]["w"], kv[0])):
+            loop = loop_through(lmg, a, b)
             if loop and 3 <= len(loop) - 1 <= 6 and frozenset(loop) not in seen:
                 seen.add(frozenset(loop))
                 examples.append(hops(loop, "module"))
@@ -516,13 +523,13 @@ def analyse(root, cfg, progress, usage):
                 break
         if len(examples) >= 10:
             break
-    for a, b in sorted((a, b) for (a, b) in medges if a < b and (b, a) in medges)[: max(0, 12 - len(examples))]:
+    for a, b in sorted((a, b) for (a, b) in lmg.edges if a < b and lmg.has_edge(b, a))[: max(0, 12 - len(examples))]:
         examples.append(hops([a, b, a], "module"))
     if not examples:                                  # one module only: show circles between files
         for scc in sccs[:8]:
             a = scc[0]
-            b = next((t for t in sorted(fg.successors(a)) if t in scc), None)
-            found_loop = loop_through(fg, a, b) if b else None
+            b = next((t for t in sorted(lg.successors(a)) if t in scc), None)
+            found_loop = loop_through(lg, a, b) if b else None
             if found_loop and len(found_loop) <= 8:
                 examples.append(hops(found_loop, "file"))
     progress("graph", 1, f"{fg.number_of_edges():,} imports, {len(sccs)} circles")
@@ -567,6 +574,11 @@ def analyse(root, cfg, progress, usage):
         if u.inline_tests:
             tested_by[p].add(p)
     tested_by = {p: sorted(v) for p, v in tested_by.items()}
+    test_names = {t: {} for t in tests}                       # how much of each file a test mentions
+    for p, users in tested_by.items():
+        for t in users:
+            if t in tests:
+                test_names[t][p] = len(compare.used_names(tests[t], units[p]))
     about = {p: units[p].about for p in paths}
     progress("safety", 1, f"{len(tests):,} test files, {len(docs):,} documents")
 
@@ -661,9 +673,14 @@ def analyse(root, cfg, progress, usage):
         put("blast", pct(len(wide), n), f"{len(wide):,} of {n:,} files can affect at least {par['blastShare']}% of the code when they change.")
     else:
         put("blast", None, f"Only {n} files: in a project this small any shared file reaches much of it. Judged from {par['blastMinFiles']} files.")
-    put("cycles", pct(len(in_cycle), n) if has_edges else None,
-        f"{len(in_cycle):,} of {n:,} files are part of a circle ({len(sccs)} circle{'s' if len(sccs) != 1 else ''}, the largest with "
-        f"{len(sccs[0]) if sccs else 0} files)." if has_edges else "No imports between files were found.",
+    shared_scope = ("Links that come with the language (files of one Go package or Swift module, a Rust module using its own "
+                    "sub-modules) are not counted: a circle made of them is not a design problem.")
+    if stated.edges:
+        why = (f"{len(in_cycle):,} of {n:,} files are part of a circle ({len(sccs)} circle{'s' if len(sccs) != 1 else ''}, "
+               f"the largest with {len(sccs[0]) if sccs else 0} files)." + (f" {shared_scope}" if resolved.free else ""))
+    else:
+        why = f"Nothing to judge. {shared_scope}" if has_edges else "No imports between files were found."
+    put("cycles", pct(len(in_cycle), n) if stated.edges else None, why,
         stats={"loops": len(sccs), "largest": len(sccs[0]) if sccs else 0, "modules": len(mcyc)})
     if active:
         put("intended", round(100 * len(comparison.violations) / max(1, fg.number_of_edges()), 2),
@@ -705,8 +722,10 @@ def analyse(root, cfg, progress, usage):
         put("drift", None, "Needs a run with embeddings and at least 3 modules.")
     if window["commits"] >= 20 and churn:
         put("churn", pct(len(risky), n), f"{len(risky)} files are hard to read and were changed {par['hotChurn']} or more times {window['phrase']}.")
-        put("hidden", round(1000 * len(hidden) / n, 1),
-            f"{len(hidden)} pairs of files in different modules kept changing together without being connected, {window['phrase']}.",
+        partnered = {p for c in hidden for p in (c.file_a, c.file_b)}
+        put("hidden", pct(len(partnered), n),
+            f"{len(partnered):,} of {n:,} files keep changing together with a file in another module that nothing connects them to "
+            f"({len(hidden):,} pair{'s' if len(hidden) != 1 else ''}, {window['phrase']}).",
             stats={"pairs": len(pairs), "linked": sum(linked(c) for c in pairs), "hidden": len(hidden)})
     else:
         reason = f"Only {window['commits']} commits are available; at least 20 are needed."
@@ -716,7 +735,7 @@ def analyse(root, cfg, progress, usage):
     context = findings.Context(
         units=units, fg=fg, line_of=line_of, module_of=module_of, label=label, dependents=dependents, churn=churn,
         lines_changed=lines_changed, window=window, commits=commits, together=together, src=src, methods=methods, params=par,
-        criteria=criteria, graph=graph, rank=rank, flows=flows, tested_by=tested_by, clones=groups, repeated=repeated,
+        criteria=criteria, graph=loop_graph, rank=rank, flows=flows, tested_by=tested_by, test_names=test_names, clones=groups, repeated=repeated,
         type_files=types, loose=loose, hidden=hidden, outliers=sem["outliers"] if sem else [], checked=sem["checked"] if sem else 0,
         misplaced=sem["misplaced"] if sem else [], embedded=sem["embedded"] if sem else 0, cycle_after=cycle_after,
         recompute=recompute, module_loop=lambda a, b: make_loop("module", a, b), file_loop=lambda a, b: make_loop("file", a, b))
@@ -762,6 +781,7 @@ def analyse(root, cfg, progress, usage):
             "cycle": [in_cycle.get(p, 0) for p in paths],
             "community": [community_of[p] for p in paths],
             "testable": [int(bool(units[p].fns)) for p in paths],
+            "declares": [int(bool(units[p].decls)) for p in paths],
         },
         "edges": sorted([idx[a], idx[b], line_of[(a, b)]] for a, b in fg.edges),
         "loops": examples,

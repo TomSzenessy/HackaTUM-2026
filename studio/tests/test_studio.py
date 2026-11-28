@@ -1,9 +1,13 @@
 import json
+import subprocess
+from pathlib import Path
+from types import SimpleNamespace
 
+import networkx as nx
 import pytest
 
 from engine.core.code import SourceFile
-from studio import compare, pipeline, server, source
+from studio import compare, findings, pipeline, server, source
 
 OFFLINE = {"ai": False, "meaning": False}
 
@@ -93,6 +97,55 @@ def test_comparison_marks_the_link_and_the_shared_passage(shop):
     assert first_a == lines[b][passage["b"][0] - 1].strip()
 
 
+def test_a_renamed_import_still_shows_where_it_is_used(tmp_path):
+    text = {"a.py": "from b import Order as Purchase\n\n\ndef make():\n    return Purchase()\n", "b.py": "class Order:\n    pass\n"}
+    units = {}
+    for rel, content in text.items():
+        (tmp_path / rel).write_text(content)
+        units[rel] = source.parse(SourceFile(rel, tmp_path / rel, "python", "", ""))
+    lines = {rel: content.split("\n") for rel, content in text.items()}
+    result = compare.compare(units["a.py"], units["b.py"], lines["a.py"], lines["b.py"], {("a.py", "b.py"): 1})
+    [use] = result["links"]["a"]["uses"]
+    assert use["name"] == "Order (imported as Purchase)"
+    assert use["lines"] == [5] and use["decl"][0] == 1
+
+
+@pytest.mark.parametrize("path,expected", [
+    ("src/app.py", "app_render.py"),
+    ("src/__init__.py", "init_render.py"),
+    ("web/user-list.ts", "user-list-render.ts"),
+    ("web/userList.ts", "userListRender.ts"),
+    ("src/main/java/OrderService.java", "OrderServiceRender.java"),
+])
+def test_a_suggested_file_name_follows_the_style_next_to_it(path, expected):
+    assert findings.beside(path, "Render") == expected
+
+
+def test_files_that_change_together_without_an_import_are_counted_as_a_share(workspace, shop):
+    other = shop / "shop" / "orders" / "rounding.py"
+    money = shop / "shop" / "billing" / "money.py"
+    git = ["git", "-C", str(shop), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+           "-c", "core.hooksPath=/dev/null"]
+    for round_ in range(25):
+        other.write_text(f"def places():\n    return {round_}\n")
+        money.write_text(f'"""Rounding rules for amounts."""\n\n\ndef cents(value):\n    return int(round(value * {100 + round_}))\n')
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-qm", f"rounding {round_}"], check=True)
+    data = report(pipeline.run(local=str(shop), overrides=OFFLINE))["main"]
+    paths = data["files"]["path"]
+    [finding] = [f for f in data["findings"] if f["c"] == "hidden"]
+    assert {paths[i] for i in finding["pair"]} == {"shop/orders/rounding.py", "shop/billing/money.py"}
+    assert data["criteria"]["hidden"]["value"] == round(100 * 2 / len(paths), 1)
+    assert finding["after"] == 0.0
+
+
+def test_the_page_loads_every_script_it_ships():
+    ui = Path(__file__).resolve().parents[1] / "ui"
+    page = (ui / "index.html").read_text()
+    missing = [p.name for p in sorted((ui / "js").glob("*.js")) if f'src="js/{p.name}"' not in page]
+    assert not missing
+
+
 @pytest.mark.parametrize("name,code,expected", [
     ("a.py", "def f(x):\n    if x:\n        for y in x:\n            if y:\n                return y\n    return None\n", 6),
     ("a.go", "package p\n\nfunc f(x []int) int {\n\tif len(x) > 0 {\n\t\tfor _, y := range x {\n\t\t\tif y > 0 {\n\t\t\t\treturn y\n\t\t\t}\n\t\t}\n\t}\n\treturn 0\n}\n", 6),
@@ -113,3 +166,83 @@ def test_server_reads_only_files_of_the_analysis(analysed, shop):
             server.read_file(slug, rel)
     with pytest.raises(KeyError):
         server.read_file("unknown", "shop/billing/money.py")
+
+
+def test_files_of_one_go_package_are_not_reported_as_a_circle(workspace, tmp_path):
+    repo = tmp_path / "service"
+    repo.mkdir()
+    (repo / "go.mod").write_text("module example.com/service\n")
+    (repo / "order.go").write_text("package service\n\ntype Order struct {\n\tTotal Price\n}\n\nvar _ = Price{}\n")
+    (repo / "price.go").write_text("package service\n\ntype Price struct {\n\tOf *Order\n}\n")
+    (repo / "name.go").write_text("package service\n\nfunc Name() string {\n\treturn \"service\"\n}\n")
+    for command in (["init", "-q"], ["add", "."], ["-c", "user.email=a@b.invalid", "-c", "user.name=a", "commit", "-qm", "start"]):
+        subprocess.run(["git", "-C", str(repo), *command], check=True)
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    assert len(data["edges"]) == 2                               # the dependency is still drawn and counted
+    assert set(data["files"]["cycle"]) == {0}
+    assert data["criteria"]["cycles"]["value"] is None and "design problem" in data["criteria"]["cycles"]["why"]
+    assert not [f for f in data["findings"] if f["c"] == "cycles"]
+    unit = source.parse(SourceFile("order.go", repo / "order.go", "go", "", ""))
+    assert "_" not in unit.refs and "_" not in {d.name for d in unit.decls}
+
+
+def repository(tmp_path, files):
+    repo = tmp_path / "sample"
+    for rel, text in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text)
+    for command in (["init", "-q"], ["add", "."], ["-c", "user.email=a@b.invalid", "-c", "user.name=a", "commit", "-qm", "start"]):
+        subprocess.run(["git", "-C", str(repo), *command], check=True)
+    return repo
+
+
+def test_a_nested_type_does_not_capture_the_name_of_another_file(workspace, tmp_path):
+    repo = repository(tmp_path, {
+        "src/web/Query.kt": "package web\n\nclass Query {\n    fun send(r: Request) = r\n}\n",
+        "src/web/Request.kt": "package web\n\nclass Request\n",
+        "src/fake/Fake.kt": "package web\n\nclass Fake {\n    class Request\n}\n",
+    })
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    paths = data["files"]["path"]
+    assert [(paths[s], paths[t]) for s, t, _ in data["edges"]] == [("src/web/Query.kt", "src/web/Request.kt")]
+
+
+def test_an_imported_name_is_not_something_the_file_defines(tmp_path):
+    (tmp_path / "response.js").write_text("var mime = require('mime');\nvar limit = 5;\n")
+    unit = source.parse(SourceFile("response.js", tmp_path / "response.js", "javascript", "", ""))
+    assert {d.name for d in unit.decls} == {"limit"}
+
+
+def test_a_file_is_not_moved_when_that_would_add_a_dependency_or_nothing_imports_it():
+    graph = nx.DiGraph([("web/start", "core/order"), ("web/start", "data/store"), ("web/page", "web/start"), ("data/store", "core/order"),
+                        ("web/format", "core/order"), ("web/page", "web/format")])
+    x = SimpleNamespace(fg=graph, module_of={p: p.split("/")[0] for p in graph}, importers={p: sorted(graph.predecessors(p)) for p in graph})
+    moves = [(2, "web/start", "core", 3, 0), (1, "web/format", "core", 2, 0), (1, "web/page", "core", 2, 0)]
+    assert [m[1] for m in findings.safe_moves(x, moves)] == ["web/format"]       # start needs data, page is an entry point
+
+
+def test_files_with_the_same_name_are_told_apart():
+    units = dict.fromkeys(["examples/auth/index.js", "examples/blog/index.js", "lib/view.js"])
+    x = findings.Context(units=units, churn={}, methods=[], params={"perCriterion": 3}, fg=nx.DiGraph([(p, p) for p in units]))
+    assert x.name("examples/auth/index.js") == "auth/index.js" and x.name("lib/view.js") == "view.js"
+
+
+def test_rust_inline_tests_and_sub_modules_do_not_form_a_circle(workspace, tmp_path):
+    repo = repository(tmp_path, {
+        "Cargo.toml": '[package]\nname = "search"\n',
+        "src/lib.rs": "mod glob;\nuse crate::glob::Glob;\npub struct Set(Glob);\n",
+        "src/glob.rs": "use crate::Set;\n\npub struct Glob;\n\npub fn all(_: Set) {}\n",
+        "src/text.rs": "pub struct Text;\n\n#[cfg(test)]\nmod tests {\n    use crate::helper::Helper;\n    fn t(_: Helper) {}\n}\n",
+        "src/helper.rs": "use crate::text::Text;\npub struct Helper(Text);\n",
+    })
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    paths = data["files"]["path"]
+    assert ("src/text.rs", "src/helper.rs") not in {(paths[s], paths[t]) for s, t, _ in data["edges"]}
+    assert set(data["files"]["cycle"]) == {0}
+    assert data["files"]["loc"][paths.index("src/text.rs")] == 1
+
+
+def test_a_ruby_module_that_only_holds_classes_is_not_a_type(tmp_path):
+    (tmp_path / "base.rb").write_text("module Rack\n  module Guard\n    class Base\n    end\n  end\nend\n")
+    unit = source.parse(SourceFile("base.rb", tmp_path / "base.rb", "ruby", "", ""))
+    assert [d.name for d in unit.decls] == ["Base"]

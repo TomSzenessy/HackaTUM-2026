@@ -21,7 +21,7 @@ import numpy as np
 
 from engine.core.code import SourceFile
 from studio import api, compare, pipeline, source
-from studio.languages import language_of
+from studio.languages import LANGUAGES, language_of
 
 HOME = pipeline.HOME
 UI = HOME / "ui"
@@ -197,6 +197,7 @@ class Handler(SimpleHTTPRequestHandler):
                 cfg = pipeline.config()
                 running = next((public_job(j) for j in JOBS.values() if j["state"] == "running"), None)
                 return self.reply(200, {"live": True, "llm": api.llm_model(), "embeddingModels": embedding_models(),
+                                        "languages": [{"id": lang.id, "title": lang.title} for lang in LANGUAGES],
                                         "defaults": {**cfg["run"], **cfg["params"]}, "stages": pipeline.STAGES, "running": running})
             if url.path.startswith("/api/runs/"):
                 job = JOBS.get(url.path.rsplit("/", 1)[-1])

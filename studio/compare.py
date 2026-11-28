@@ -13,13 +13,14 @@ KEYWORDS = frozenset(
     "loop match mod module mut new nil none not null object of or override package pass private protected protocol pub public raise range "
     "require rescue return select self static struct super switch then this throw throws trait true try type typeof unless until use val "
     "var void when where while with yield".split())
+ALIAS = re.compile(r"\b([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)")
 TOKEN = re.compile(r"\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d[\w.]*|[A-Za-z_$][\w$]*|\S")
 
 
 def used_names(source, target):
     """Names `source` takes from `target`: {name: lines of `source` where it appears}."""
     own = {d.name for d in source.decls}
-    top = {d.name for d in target.decls if d.kind != "member"}
+    top = {d.name for d in target.decls if d.kind != "member" and not d.owner}
     found = {n: source.refs[n] for n in sorted(top) if n in source.refs and n not in own}
     if found:
         members = {d.name for d in target.decls if d.kind == "member" and d.owner in found}
@@ -27,13 +28,28 @@ def used_names(source, target):
     return found
 
 
-def link(source, target, import_line):
+def renamed(source, target, lines, import_line):
+    """Names imported under another name (`X as Y`): {X: (Y, lines of `source` where Y appears)}."""
+    top = {d.name for d in target.decls if d.kind != "member"}
+    found = {}
+    for text in lines[import_line - 1:import_line + 30]:
+        if not text.strip():
+            break
+        for name, alias in ALIAS.findall(text):
+            if name in top and alias != name and alias in source.refs:
+                found[name] = (alias, source.refs[alias])
+    return found
+
+
+def link(source, target, import_line, lines=()):
     """How one file depends on another."""
+    names = {name: (name, at) for name, at in used_names(source, target).items()}
+    names.update({name: (f"{name} (imported as {alias})", at) for name, (alias, at) in renamed(source, target, lines, import_line).items()})
     uses = []
-    for name, lines in used_names(source, target).items():
+    for name, (shown, at) in sorted(names.items()):
         declared = next((d for d in target.decls if d.name == name), None)
         if declared:
-            uses.append({"name": name, "lines": [l for l in lines if l != import_line],
+            uses.append({"name": shown, "lines": [l for l in at if l != import_line],
                          "decl": [declared.line, min(declared.end, declared.line + 40)]})
     return {"line": import_line, "uses": uses}
 
@@ -103,9 +119,9 @@ def compare(a, b, lines_a, lines_b, edges):
     """`edges` maps (source path, target path) to the import line."""
     out = {"a": a.path, "b": b.path, "same": similar(lines_a, lines_b), "links": {}}
     if (a.path, b.path) in edges:
-        out["links"]["a"] = link(a, b, edges[(a.path, b.path)])
+        out["links"]["a"] = link(a, b, edges[(a.path, b.path)], lines_a)
     if (b.path, a.path) in edges:
-        out["links"]["b"] = link(b, a, edges[(b.path, a.path)])
+        out["links"]["b"] = link(b, a, edges[(b.path, a.path)], lines_b)
     covered = lambda side: sum(p[side][1] - p[side][0] + 1 for p in out["same"])
     out["share"] = [round(100 * covered("a") / max(1, len(lines_a))), round(100 * covered("b") / max(1, len(lines_b)))]
     return out

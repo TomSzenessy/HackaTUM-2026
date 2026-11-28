@@ -1,5 +1,5 @@
-/* Shared helpers, data model and charts. Repository text is only ever inserted as text nodes. */
-const CG = { views: {}, state: { index: null, repo: null, detail: {}, repos: {}, live: null } };
+/* Shared helpers, data model and common pieces. Repository text is only ever inserted as text nodes. */
+const CG = { views: {}, state: { index: null, repo: null, detail: {}, repos: {}, code: {}, live: null } };
 
 CG.add = (el, kids) => {
   for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) el.append(k instanceof Node ? k : String(k));
@@ -20,12 +20,14 @@ CG.set = (el, attrs) => {
 const h = (tag, attrs, ...kids) => CG.add(CG.set(document.createElement(tag), attrs), kids);
 const s = (tag, attrs, ...kids) => CG.add(CG.set(document.createElementNS("http://www.w3.org/2000/svg", tag), attrs), kids);
 
-const fmt = (v) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("en-US", { maximumFractionDigits: 2 }));
+const fmt = (v) => (v === null || v === undefined ? "–" : Number(v).toLocaleString("en-US", { maximumFractionDigits: 1 }));
 const short = (v) => (v >= 1e6 ? (v / 1e6).toFixed(1) + "M" : v >= 1e4 ? Math.round(v / 1e3) + "k" : fmt(v));
 const money = (v) => (v === null || v === undefined ? "price unknown" : v === 0 ? "$0" : v < 0.0001 ? "<$0.0001" : v < 0.01 ? "$" + v.toFixed(4) : "$" + v.toFixed(v < 1 ? 3 : 2));
 const base = (p) => p.slice(p.lastIndexOf("/") + 1);
 const dir = (p) => p.slice(0, Math.max(0, p.lastIndexOf("/")));
-const plural = (n, word) => `${fmt(n)} ${word}${n === 1 ? "" : "s"}`;
+/* A value with its unit: no space before a percent sign. */
+const measure = (v, unit) => `${fmt(v)}${unit.startsWith("%") ? "" : " "}${unit}`;
+const plural = (n, word, many = word + "s") => `${fmt(n)} ${n === 1 ? word : many}`;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sum = (a) => a.reduce((x, y) => x + y, 0);
 const store = {
@@ -55,11 +57,13 @@ CG.colors = (values) => {
   const map = new Map(ordered.map(([v], i) => [v, i < PALETTE.length ? PALETTE[i] : "--cx"]));
   return { of: (v) => map.get(v) || "--cx", ordered };
 };
-const STATUS = { good: "Good", watch: "Watch", improve: "Improve", none: "Not measured" };
+
+/* ---------- scores ---------- */
+const STATUS = { good: "Good", watch: "Could be better", improve: "Needs work", none: "Not measured" };
 const statusColor = (st) => ({ good: "var(--good)", watch: "var(--watch-fill)", improve: "var(--bad)", none: "var(--none)" })[st];
 const statusOf = (score) => (score === null ? "none" : score >= 80 ? "good" : score >= 50 ? "watch" : "improve");
 
-/* ---------- scoring: same formulas as lab/pipeline.py, so thresholds can be changed here ---------- */
+/* Same formulas as score_of in pipeline.py, so thresholds can be changed here. */
 CG.thresholds = (c) => ({ good: c.good, watch: c.watch, ...(store.get("limits", {})[c.key] || {}) });
 CG.score = (c, value) => {
   if (value === null || value === undefined) return null;
@@ -88,7 +92,13 @@ CG.priority = (weight, score, f) => weight * (0.35 + 0.65 * (1 - (score ?? 100) 
 /* Ranked actions. The opening list holds at most two per criterion so one problem cannot hide the others. */
 CG.findings = (repo) => {
   const by = new Map(CG.criteria(repo).map((c) => [c.key, c]));
-  const all = repo.findings.filter((f) => by.has(f.c)).map((f) => ({ ...f, crit: by.get(f.c), priority: CG.priority(by.get(f.c).weight, by.get(f.c).score, f) }))
+  /* An action that improves several checks is listed once, under the one that is furthest from its target. */
+  const worst = (f) => {
+    const after = { [f.c]: f.after, ...f.also };
+    const keys = Object.keys(after).filter((k) => by.has(k)).sort((x, y) => (by.get(x).score ?? 101) - (by.get(y).score ?? 101));
+    return keys.length ? { ...f, c: keys[0], after: after[keys[0]], checks: keys } : { ...f, checks: [] };
+  };
+  const all = repo.findings.map(worst).filter((f) => by.has(f.c)).map((f) => ({ ...f, crit: by.get(f.c), priority: CG.priority(by.get(f.c).weight, by.get(f.c).score, f) }))
     .sort((a, b) => b.priority - a.priority || a.id.localeCompare(b.id));
   const per = new Map();
   const files = new Set();
@@ -126,25 +136,109 @@ CG.loadRepo = async (slug) => {
     repo.byPath = new Map(repo.files.path.map((p, i) => [p, i]));
     repo.moduleColors = CG.colors(repo.files.mod);
     CG.state.repos[slug] = repo;
+    CG.loadDetail(slug).catch(() => {});   // so hover cards can say what a file is for
   }
   return CG.state.repos[slug];
 };
 CG.loadDetail = async (slug) => (CG.state.detail[slug] ||= await CG.json(`data/${slug}-files.json`));
+/* Sources stored with the report, used when no local server can read them. */
+CG.loadCode = async (slug) => (CG.state.code[slug] ||= await CG.json(`data/${slug}-code.json`).catch(() => ({ files: {}, compare: {} })));
+const query = (params) => Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+/* The whole text of a file, or null when this copy of the report does not hold it. */
+CG.fileText = async (path) => {
+  const slug = CG.state.repo.meta.slug;
+  if (CG.state.live) {
+    try { return (await CG.api(`/api/file?${query({ repo: slug, path })}`)).text; } catch { /* the clone may be gone: use the stored copy */ }
+  }
+  return (await CG.loadCode(slug)).files[path] ?? null;
+};
+/* How two files connect and what they share, with both texts. Null when it cannot be computed here. */
+CG.compareFiles = async (i, j) => {
+  const repo = CG.state.repo, a = repo.files.path[i], b = repo.files.path[j];
+  if (CG.state.live) {
+    try { return await CG.api(`/api/compare?${query({ repo: repo.meta.slug, a, b })}`); } catch { /* fall back to the stored copy */ }
+  }
+  const code = await CG.loadCode(repo.meta.slug);
+  const text = { a: code.files[a], b: code.files[b] };
+  if (text.a === undefined || text.b === undefined) return null;
+  const direct = code.compare[`${i}|${j}`];
+  if (direct) return { ...direct, text };
+  const swapped = code.compare[`${j}|${i}`];
+  if (!swapped) return null;
+  const flip = (o) => ({ ...(o.b ? { a: o.b } : {}), ...(o.a ? { b: o.a } : {}) });
+  return { a, b, links: flip(swapped.links), same: swapped.same.map((p) => ({ ...p, a: p.b, b: p.a })), share: [...swapped.share].reverse(), text };
+};
 
-/* ---------- navigation and common pieces ---------- */
+/* ---------- navigation ---------- */
 CG.href = (...parts) => "#/" + [CG.state.repo?.meta.slug, ...parts].filter((p) => p !== undefined).map(encodeURIComponent).join("/");
 CG.go = (...parts) => { location.hash = CG.href(...parts); };
 CG.fileHref = (i) => CG.href("file", CG.state.repo.files.path[i]);
 CG.openFile = (i) => { location.hash = CG.fileHref(i); };
+CG.codeHref = (path, from, to) => CG.href("code", from ? `${path}:L${from}-${to || from}` : path);
+CG.compareHref = (i, j) => CG.href("compare", `${i}-${j}`);
 CG.github = (path, line) => {
   const m = CG.state.repo.meta;
   return m.url ? `${m.url}/blob/${m.sha}/${path.split("/").map(encodeURIComponent).join("/")}${line ? "#L" + line : ""}` : null;
 };
 CG.moduleName = (i) => CG.state.repo.modules[CG.state.repo.files.mod[i]].name;
 CG.moduleById = (id) => CG.state.repo.modules.find((m) => m.id === id)?.name || id;
-CG.moduleDot = (i) => h("span", { class: "dot", style: `background:var(${CG.state.repo.moduleColors.of(CG.state.repo.files.mod[i])})` });
-CG.fileChip = (i) => h("a", { class: "chip", href: CG.fileHref(i), title: CG.state.repo.files.path[i] }, CG.moduleDot(i), base(CG.state.repo.files.path[i]));
 
+/* ---------- hover cards: what something is, in words, wherever it is drawn ---------- */
+CG.card = (() => {
+  const box = h("div", { class: "hovercard", role: "tooltip", hidden: true });
+  let owner = null;
+  const place = (x, y) => {
+    const w = box.offsetWidth, ht = box.offsetHeight;
+    box.style.left = clamp(x + 14 + w > innerWidth - 8 ? x - w - 14 : x + 14, 8, Math.max(8, innerWidth - w - 8)) + "px";
+    box.style.top = clamp(y + 14 + ht > innerHeight - 8 ? y - ht - 14 : y + 14, 8, Math.max(8, innerHeight - ht - 8)) + "px";
+  };
+  const show = (el, data, x, y) => {
+    if (!box.isConnected) document.body.append(box);
+    owner = el;
+    box.replaceChildren();
+    CG.add(box, [h("b", {}, data.title), data.sub ? h("span", { class: "sub" }, data.sub) : null,
+      (data.text || []).filter(Boolean).map((t) => h("p", {}, t)),
+      data.rows?.length ? h("dl", {}, data.rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
+      data.hint ? h("span", { class: "hint" }, data.hint) : null]);
+    box.hidden = false;
+    place(x, y);
+  };
+  const hide = () => { box.hidden = true; owner = null; };
+  addEventListener("scroll", hide, true);
+  addEventListener("hashchange", hide);
+  return { show, hide, move: (el, x, y) => { if (owner === el) place(x, y); } };
+})();
+/* `content` returns {title, sub, text: [], rows: [[label, value]], hint}; it is built only when shown. */
+CG.hover = (el, content) => {
+  el.addEventListener("pointerenter", (e) => CG.card.show(el, content(), e.clientX, e.clientY));
+  el.addEventListener("pointermove", (e) => CG.card.move(el, e.clientX, e.clientY));
+  el.addEventListener("pointerleave", CG.card.hide);
+  el.addEventListener("focus", () => { if (!el.matches(":focus-visible")) return; const r = el.getBoundingClientRect(); CG.card.show(el, content(), r.left + r.width / 2, r.bottom); });
+  el.addEventListener("blur", CG.card.hide);
+  if (el instanceof SVGElement) el.setAttribute("tabindex", "0");
+  return el;
+};
+CG.fileCard = (i, extra = {}) => {
+  const repo = CG.state.repo, f = repo.files, about = CG.state.detail[repo.meta.slug]?.about?.[i];
+  const problems = CG.flags ? CG.flags(i).map((x) => x.text) : [];
+  return { title: base(f.path[i]), sub: dir(f.path[i]) || "top folder", text: [about || null],
+    rows: [["Module", CG.moduleName(i)], ["Lines", fmt(f.loc[i])], ["It imports", plural(repo.out[i].length, "file")], ["Imported by", plural(repo.in[i].length, "file")],
+      ["Changed", `${plural(f.churn[i], "time")} ${repo.window.phrase}`], ["Problems", problems.length ? problems.join(", ") : "none found"]],
+    hint: "Click to open this file", ...extra };
+};
+CG.moduleCard = (m, extra = {}) => ({ title: m.name, sub: "a module: the files of one folder", text: [m.about || null],
+  rows: [["Files", fmt(m.files)], ["Lines", fmt(m.loc)], ["Imports that stay inside", m.cohesion === null ? "no imports" : `${fmt(m.cohesion)}%`],
+    ["Files with a test", m.tested === null || m.tested === undefined ? "–" : `${fmt(m.tested)}%`], ["Files explained", m.docs === null || m.docs === undefined ? "–" : `${fmt(m.docs)}%`]],
+  hint: "Click to list its files", ...extra });
+
+/* ---------- common pieces ---------- */
+CG.moduleDot = (i) => h("span", { class: "dot", style: `background:var(${CG.state.repo.moduleColors.of(CG.state.repo.files.mod[i])})` });
+CG.fileChip = (i) => CG.hover(h("a", { class: "chip", href: CG.fileHref(i) }, CG.moduleDot(i), base(CG.state.repo.files.path[i])), () => CG.fileCard(i));
+/* The top of a view: what it answers and what to do with it. */
+CG.intro = (title, lead, ...aside) => h("header", { class: "intro" }, h("div", {}, h("h1", {}, title), h("p", {}, lead)), aside.length ? h("div", { class: "row" }, aside) : null);
+/* A titled card that says how to read what it shows. */
+CG.panel = (title, how, ...body) => h("section", { class: "card stack" }, h("div", {}, h("h2", {}, title), how ? h("p", { class: "how" }, how) : null), body);
+CG.legend = (items) => h("div", { class: "legend" }, items.map(([color, text]) => h("span", {}, h("i", { style: `background:${color}` }), text)));
 CG.ring = (score, size = 56, width = 6) => {
   const r = (size - width) / 2, len = 2 * Math.PI * r;
   const color = statusColor(statusOf(score));
@@ -155,147 +249,33 @@ CG.ring = (score, size = 56, width = 6) => {
     h("span", { style: `font-size:${size * 0.3}px` }, score === null ? "–" : Math.round(score)));
 };
 CG.statusChip = (st) => h("span", { class: "chip " + st }, STATUS[st]);
+const EFFORT = { Small: "under an hour", Medium: "about a day", Large: "several days" };
+CG.effortChip = (effort) => (effort ? CG.hover(h("span", { class: "chip effort" }, `${effort} change`), () => ({ title: `${effort} change`, text: [`A rough guess from how many files and lines are involved: ${EFFORT[effort] || effort}.`] })) : null);
 CG.meter = (value, color = "var(--accent)") => h("div", { class: "meter" }, h("i", { style: `width:${clamp(value, 0, 100)}%;background:${color}` }));
 CG.segment = (options, current, onpick) => h("div", { class: "segment", role: "group" },
-  options.map(([id, text]) => h("button", { "aria-pressed": String(id === current), onclick: (e) => { [...e.target.parentNode.children].forEach((b) => b.setAttribute("aria-pressed", String(b === e.target))); onpick(id); } }, text)));
+  options.map(([id, text]) => h("button", { type: "button", "aria-pressed": String(id === current), onclick: (e) => { [...e.currentTarget.parentNode.children].forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); onpick(id); } }, text)));
 /* [label, value, context]: the context says what the number is measured against or over which time. */
 CG.facts = (pairs) => h("div", { class: "facts" }, pairs.map(([k, v, context]) => h("div", { class: "fact" }, h("b", {}, typeof v === "number" ? fmt(v) : v), h("span", {}, k), context ? h("small", {}, context) : null)));
 CG.empty = (text) => h("div", { class: "empty" }, text);
+/* Rows with a bar: [{label, sub, share, value, color, onclick, card}] */
+CG.bars = (rows) => h("div", { class: "list" }, rows.map((r) => {
+  const row = h("button", { class: "item bar", onclick: r.onclick },
+    h("span", { class: "stack tight" }, h("span", { class: "ellipsis strong" }, r.label), r.sub ? h("span", { class: "small muted ellipsis" }, r.sub) : null),
+    CG.meter(r.share, r.color), h("span", { class: "small muted num" }, r.value));
+  return r.card ? CG.hover(row, r.card) : row;
+}));
 
-/* A code excerpt. `marks` are [from, to, label] line ranges to shade. */
-CG.code = (snippet, opts = {}) => {
-  const marks = snippet.marks || [];
-  const first = marks.length ? Math.min(...marks.map((m) => m[0])) : null;
-  const link = CG.github(snippet.file, first);
-  return h("div", { class: "code" },
-    h("header", {}, h("a", { class: "ellipsis", href: CG.href("file", snippet.file), title: snippet.file }, `${base(snippet.file)}:${first ?? snippet.from}`),
-      link ? h("a", { href: link, target: "_blank", rel: "noopener" }, "GitHub ↗") : null),
-    h("pre", { style: opts.height ? `max-height:${opts.height}px` : null }, snippet.lines.map((line, k) => {
-      const no = snippet.from + k;
-      const mark = marks.find((m) => no >= m[0] && no <= m[1]);
-      return h("div", { class: "ln" + (mark ? " mark" : "") }, h("i", {}, no), h("span", {}, line || " "), mark && mark[2] && no === mark[0] ? h("em", {}, mark[2]) : null);
-    })), snippet.more ? h("footer", {}, `${fmt(snippet.more)} more lines`) : null);
-};
-
-/* ---------- diagrams ---------- */
-/* A loop drawn as a ring: each arrow is an import, the dashed red one is the suggested cut. */
-CG.loopRing = (hops, level, cutFrom, cutTo, onpick) => {
-  const repo = CG.state.repo;
-  const nodes = hops.map((x) => x.from);
-  const n = nodes.length, W = 560, H = n > 3 ? 360 : 300, cx = W / 2, cy = H / 2, R = H / 2 - 46;
-  const at = (k) => { const a = -Math.PI / 2 + (2 * Math.PI * k) / n; return [cx + R * 1.5 * Math.cos(a) * (n === 2 ? 0 : 1) + (n === 2 ? (k ? 150 : -150) : 0), cy + (n === 2 ? 0 : R * Math.sin(a))]; };
-  const name = (id) => (level === "module" ? CG.moduleById(id) : base(id));
-  const cut = Math.max(0, hops.findIndex((x) => x.from === cutFrom && x.to === cutTo) >= 0 ? hops.findIndex((x) => x.from === cutFrom && x.to === cutTo) : hops.reduce((best, x, k) => (x.n < hops[best].n ? k : best), 0));
-  const edges = hops.map((hop, k) => {
-    const [x1, y1] = at(k), [x2, y2] = at((k + 1) % n);
-    const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
-    const bend = n === 2 ? 74 : 22;
-    const dx = x2 - x1, dy = y2 - y1, len = Math.hypot(dx, dy) || 1;
-    const qx = mx + (dy / len) * bend, qy = my - (dx / len) * bend;
-    const trim = (px, py, tx, ty, d) => { const l = Math.hypot(tx - px, ty - py) || 1; return [px + ((tx - px) / l) * d, py + ((ty - py) / l) * d]; };
-    const [sx, sy] = trim(x1, y1, qx, qy, 34), [ex, ey] = trim(x2, y2, qx, qy, 38);
-    const color = k === cut ? "var(--bad)" : "var(--accent)";
-    const ang = Math.atan2(ey - qy, ex - qx);
-    return s("g", { class: "clickable", onclick: () => onpick?.(k) },
-      s("path", { class: "flowline", d: `M${sx},${sy} Q${qx},${qy} ${ex},${ey}`, fill: "none", "stroke-width": k === cut ? 3 : 2, style: `stroke:${color}` }),
-      s("path", { d: `M${ex + 9 * Math.cos(ang)},${ey + 9 * Math.sin(ang)} L${ex + 6 * Math.cos(ang + 2.4)},${ey + 6 * Math.sin(ang + 2.4)} L${ex + 6 * Math.cos(ang - 2.4)},${ey + 6 * Math.sin(ang - 2.4)} Z`, style: `fill:${color}` }),
-      s("text", { x: (mx + qx) / 2, y: (my + qy) / 2 + 4, "text-anchor": "middle", "font-size": 11, "font-weight": 600, style: `fill:${color}; paint-order:stroke; stroke:var(--panel); stroke-width:5px` },
-        level === "module" ? `${hop.n} import${hop.n === 1 ? "" : "s"}${k === cut ? " · cut here" : ""}` : k === cut ? "cut here" : `line ${hop.line}`),
-      s("title", {}, `${name(hop.from)} imports ${name(hop.to)}\n${repo.files.path[hop.file]}:${hop.line}`));
-  });
-  const circles = nodes.map((id, k) => {
-    const [x, y] = at(k);
-    const text = name(id);
-    const w = Math.max(64, Math.min(190, text.length * 7 + 22));
-    return s("g", { class: level === "file" ? "clickable" : "", onclick: level === "file" ? () => CG.openFile(repo.byPath.get(id)) : null },
-      s("rect", { x: x - w / 2, y: y - 17, width: w, height: 34, rx: 17, style: "fill:var(--panel);stroke:var(--ink);stroke-width:1.5" }),
-      s("text", { x, y: y + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, text.length > 25 ? "…" + text.slice(-24) : text), s("title", {}, id));
-  });
-  return s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%", style: "max-width:640px;margin:0 auto;display:block" }, edges, circles);
-};
-/* Loop ring plus a plain-language walk through it and the import line behind each arrow. */
-CG.loopStory = (hops, level, cutFrom, cutTo) => {
-  const repo = CG.state.repo;
-  const name = (id) => (level === "module" ? CG.moduleById(id) : base(id));
-  const proof = h("div", { class: "stack" });
-  const show = (k) => {
-    const x = hops[k];
-    proof.replaceChildren(h("div", { class: "row small" }, h("b", {}, `${name(x.from)} → ${name(x.to)}`), h("span", { class: "muted" }, level === "module" ? plural(x.n, "import") + ", for example:" : "this line:")),
-      CG.code({ file: repo.files.path[x.file], from: x.line, marks: [[x.line, x.line]], lines: [x.code] }));
+/* Draws `draw(width)` at the real width of its box, so text keeps its size on every screen. */
+CG.responsive = (draw) => {
+  const box = h("div", { class: "responsive" });
+  let last = 0;
+  const redraw = () => {
+    const w = Math.round(box.clientWidth);
+    if (w && Math.abs(w - last) > 8) { last = w; box.replaceChildren(draw(w)); }
   };
-  const cut = hops.findIndex((x) => x.from === cutFrom && x.to === cutTo);
-  show(cut >= 0 ? cut : hops.reduce((best, x, k) => (x.n < hops[best].n ? k : best), 0));
-  const sentence = hops.map((x, k) => `${k ? "which needs " : name(x.from) + " needs "}${name(x.to)}`).join(", ") + " again.";
-  return h("div", { class: "stack" }, CG.loopRing(hops, level, cutFrom, cutTo, show),
-    h("p", {}, sentence.replace(/ again\.$/, ". That closes the circle."), " ", h("span", { class: "muted" }, "None of them can be understood, built or changed on its own. Click an arrow to see its import.")), proof);
+  /* drawing changes the box, so do it after the observer has finished */
+  new ResizeObserver(() => setTimeout(redraw)).observe(box);
+  return box;
 };
-
-CG.histogram = (bins, limit, unit) => {
-  const max = Math.max(1, ...bins.counts), W = 560, H = 200, n = bins.counts.length, bw = W / n;
-  return s("svg", { viewBox: `0 0 ${W} ${H + 34}`, width: "100%" }, bins.counts.map((c, k) => {
-    const lo = bins.edges[k], hi = bins.edges[k + 1];
-    const over = lo > limit;
-    const height = c ? Math.max(3, (H - 22) * Math.sqrt(c / max)) : 0;
-    return s("g", {}, s("rect", { x: k * bw + 6, y: H - height, width: bw - 12, height, rx: 6, style: `fill:${over ? "var(--bad)" : "var(--accent)"};opacity:${over ? 1 : 0.75}` }),
-      s("text", { x: k * bw + bw / 2, y: H - height - 6, "text-anchor": "middle", "font-size": 11, "font-weight": 600 }, short(c)),
-      s("text", { class: "muted-t", x: k * bw + bw / 2, y: H + 16, "text-anchor": "middle", "font-size": 11 }, hi === undefined ? `${lo}+` : hi - 1 === lo ? `${lo}` : `${lo}–${hi - 1}`));
-  }), s("text", { class: "muted-t", x: W / 2, y: H + 32, "text-anchor": "middle", "font-size": 10 }, unit + " · red is over the limit · bar height uses a square-root scale"));
-};
-
-/* Modules as rectangles sized by lines of code and coloured by a share between 0 and 100. */
-CG.treemap = (rows, value, text) => {
-  const W = 1000, H = 440;
-  const root = d3.hierarchy({ children: rows }).sum((d) => d.loc || 0).sort((a, b) => b.value - a.value);
-  d3.treemap().size([W, H]).paddingInner(3).round(true)(root);
-  return s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%" }, root.leaves().map((leaf) => {
-    const m = leaf.data, v = value(m), w = leaf.x1 - leaf.x0, ht = leaf.y1 - leaf.y0;
-    const color = v === null ? "var(--cx)" : `color-mix(in srgb, var(--good) ${v}%, var(--bad))`;
-    return s("g", { class: "clickable", onclick: () => CG.go("files", "module:" + m.id) },
-      s("rect", { x: leaf.x0, y: leaf.y0, width: w, height: ht, rx: 6, style: `fill:${color};opacity:.82` }),
-      w > 70 && ht > 34 ? s("text", { x: leaf.x0 + 8, y: leaf.y0 + 17, "font-size": 12, "font-weight": 600, style: "fill:#fff" }, m.name.length > w / 7.5 ? "…" + m.name.slice(-Math.floor(w / 7.5)) : m.name) : null,
-      w > 70 && ht > 34 ? s("text", { x: leaf.x0 + 8, y: leaf.y0 + 31, "font-size": 11, style: "fill:#fff;opacity:.9" }, text(m)) : null,
-      s("title", {}, `${m.name}: ${text(m)} · ${fmt(m.loc)} lines`));
-  }));
-};
-
-/* Churn against complexity: the top right corner is where to refactor. */
-CG.scatter = () => {
-  const repo = CG.state.repo, f = repo.files, limit = repo.meta.options.cognitiveLimit, hot = repo.meta.options.hotChurn;
-  const W = 900, H = 420, pad = 40;
-  const ids = f.path.map((_, i) => i).filter((i) => f.churn[i] > 0);
-  const maxX = Math.max(hot * 2, d3.max(ids, (i) => f.churn[i]) || 1), maxY = Math.max(limit * 2, d3.max(ids, (i) => f.cog[i]) || 1);
-  const x = d3.scaleSqrt([0, maxX], [pad, W - 10]), y = d3.scaleSqrt([0, maxY], [H - pad, 10]);
-  return s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%" },
-    s("rect", { x: x(hot), y: 10, width: W - 10 - x(hot), height: y(limit) - 10, rx: 8, style: "fill:var(--bad-soft)" }),
-    s("text", { x: W - 18, y: 28, "text-anchor": "end", "font-size": 12, "font-weight": 700, style: "fill:var(--bad)" }, "complex and busy: refactor first"),
-    x.ticks(8).map((t) => s("text", { class: "muted-t", x: x(t), y: H - 22, "text-anchor": "middle", "font-size": 10 }, t)),
-    y.ticks(8).map((t) => s("text", { class: "muted-t", x: pad - 8, y: y(t) + 3, "text-anchor": "end", "font-size": 10 }, t)),
-    s("text", { class: "muted-t", x: W / 2, y: H - 4, "text-anchor": "middle", "font-size": 11 }, "times changed →"),
-    s("text", { class: "muted-t", x: 12, y: H / 2, "text-anchor": "middle", "font-size": 11, transform: `rotate(-90 12 ${H / 2})` }, "hardest method →"),
-    ids.map((i) => {
-      const bad = f.churn[i] >= hot && f.cog[i] > limit;
-      return s("circle", { class: "clickable", cx: x(f.churn[i]), cy: y(f.cog[i]), r: bad ? 5 : 2.6, style: `fill:${bad ? "var(--bad)" : "var(--accent)"};opacity:${bad ? 0.85 : 0.35}`, onclick: () => CG.openFile(i) },
-        s("title", {}, `${f.path[i]}\nchanged ${f.churn[i]}×, hardest method ${f.cog[i]}`));
-    }));
-};
-
-/* Directed flows between two sets of names (modules or layers): width is the number of imports. */
-CG.flowDiagram = (flows, onpick) => {
-  const left = [...new Set(flows.map((f) => f.from))], right = [...new Set(flows.map((f) => f.to))];
-  const W = 760, row = 42, H = Math.max(left.length, right.length) * row + 34;
-  const yl = (k) => 38 + k * row + ((H - 34 - left.length * row) / 2), yr = (k) => 38 + k * row + ((H - 34 - right.length * row) / 2);
-  const max = Math.max(...flows.map((f) => f.n));
-  const box = (x, y, text) => s("g", {}, s("rect", { x, y: y - 15, width: 190, height: 30, rx: 9, style: "fill:var(--soft)" }), s("text", { x: x + 95, y: y + 4, "text-anchor": "middle", "font-size": 12, "font-weight": 600 }, text.length > 26 ? "…" + text.slice(-25) : text));
-  return s("svg", { viewBox: `0 0 ${W} ${H}`, width: "100%" },
-    flows.map((f) => {
-      const a = yl(left.indexOf(f.from)), b = yr(right.indexOf(f.to));
-      return s("g", { class: "clickable", onclick: () => onpick(f) },
-        s("path", { d: `M200,${a} C380,${a} 380,${b} 560,${b}`, fill: "none", "stroke-width": 2 + 12 * Math.sqrt(f.n / max), style: `stroke:${f.declared ? "var(--bad)" : "var(--watch-fill)"};opacity:.6` }),
-        s("title", {}, `${f.from} → ${f.to}: ${f.n} imports break ${f.rule}`));
-    }),
-    left.map((t, k) => box(10, yl(k), t)), right.map((t, k) => box(560, yr(k), t)),
-    s("text", { class: "muted-t", x: 105, y: 11, "text-anchor": "middle", "font-size": 10 }, "FROM"), s("text", { class: "muted-t", x: 655, y: 11, "text-anchor": "middle", "font-size": 10 }, "MUST NOT REACH"));
-};
-
-CG.bars = (rows) => h("div", { class: "list" }, rows.map((r) => h("button", { class: "item", onclick: r.onclick, style: "grid-template-columns:minmax(120px,1.2fr) minmax(80px,2fr) auto" },
-  h("span", { class: "ellipsis", title: r.title || r.label }, r.label), CG.meter(r.share, r.color), h("span", { class: "small muted num" }, r.value))));
+const ruler = document.createElement("canvas").getContext("2d");
+CG.textWidth = (text, size, weight = 400) => { ruler.font = `${weight} ${size}px Inter, sans-serif`; return ruler.measureText(text).width; };

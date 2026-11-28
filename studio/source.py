@@ -68,6 +68,7 @@ class Unit:
     fields: dict = field(default_factory=dict)        # type name -> field names
     about: str = ""
     inline_tests: bool = False
+    test_lines: set = field(default_factory=set)      # lines of tests written inside the file
 
     @property
     def path(self):
@@ -249,13 +250,15 @@ def _conditions(body, limit=8):
     while stack:
         node = stack.pop()
         if node.type in IF_LIKE | ELIF | TERNARY | {"while_statement", "while_expression", "while", "guard_statement", "if_modifier", "unless_modifier"}:
-            cond = node.child_by_field_name("condition")
-            if cond is not None:
-                text = _clip(text_of(cond).strip(), 90)
+            parts = node.children_by_field_name("condition")        # Swift splits `if let a = b` into several
+            if parts:
+                raw = node.text[parts[0].start_byte - node.start_byte:parts[-1].end_byte - node.start_byte]
+                text = _clip(raw.decode("utf-8", "replace").strip(), 90)
                 if text.startswith("(") and text.endswith(")"):
                     text = text[1:-1]
                 negate = node.type in ("unless", "unless_modifier", "guard_statement")
-                found.append((node.start_point[0] + 1, ("not " if negate else "") + text))
+                if text not in ("let", "var") and not text.startswith("#"):    # compile-time checks cannot be tested
+                    found.append((node.start_point[0] + 1, ("not " if negate else "") + text))
         stack.extend(node.children)
     return sorted(found)[:limit]
 
@@ -607,6 +610,25 @@ def _documentation(root, declarations, stem, lang):
     return "" if re.match(r"(?i)(copyright|licensed|\(c\) )", text) else text[:360]
 
 
+def _only_namespace(node):
+    body = node.child_by_field_name("body")
+    return body is None or all(c.type in ("class", "module", "comment", "call", "assignment") for c in body.named_children)
+
+
+def _marked_test(node):
+    """Whether a Rust item carries `#[cfg(test)]`; grammars place the attribute inside the item or just before it."""
+    attribute = lambda n: n.type.startswith("attribute")
+    marks = [c for c in node.children if attribute(c)]
+    before = node.prev_named_sibling
+    while before is not None and (attribute(before) or "comment" in before.type):
+        marks.append(before)
+        before = before.prev_named_sibling
+    return any(b"cfg(test)" in m.text for m in marks)
+
+
+BLANK = "_"                                           # a placeholder in many languages, never a name another file uses
+
+
 def _walk_unit(unit, root, lang):
     """One pass over the tree: declarations, imports, references, strings, methods, fields."""
     path, family = unit.path, lang.family
@@ -636,12 +658,18 @@ def _walk_unit(unit, root, lang):
             if kind == "file_scoped_namespace_declaration" or (kind == "namespace_definition" and node.child_by_field_name("body") is None):
                 file_namespace = package
         line = node.start_point[0] + 1
+        if kind == "mod_item" and lang.id == "rust" and _marked_test(node):
+            unit.test_lines.update(range(line, node.end_point[0] + 2))
+            unit.inline_tests = True
+            continue                                          # inline tests are evidence, not production code
         if kind in lang.types:
             line = head_line(node)
             name, _ = name_of(node)
             declares = node.child_by_field_name("declaration_kind")
             extension = declares is not None and text_of(declares) == "extension"
             opaque = family == "c" and kind.endswith("_specifier") and node.child_by_field_name("body") is None
+            if lang.id == "ruby" and kind == "module" and _only_namespace(node):
+                name = ""                                     # reopened in many files only to hold what is inside
             if name and not opaque:
                 if not extension:
                     unit.decls.append(Decl(name, "type", line, node.end_point[0] + 1, owner, namespace))
@@ -668,7 +696,10 @@ def _walk_unit(unit, root, lang):
                 in_function = True
         elif not in_function and not owner and kind in TOP_VALUES:
             target = node.child_by_field_name("name") or node.child_by_field_name("left")
-            if target is not None and target.type in IDENTIFIERS:
+            value = node.child_by_field_name("value")
+            imported = family == "js" and (b"require(" in node.text[:200]      # an imported name, or another name for one
+                                           or value is not None and value.type in ("member_expression", "identifier"))
+            if target is not None and target.type in IDENTIFIERS and text_of(target) != BLANK and not imported:
                 unit.decls.append(Decl(text_of(target), "value", line, node.end_point[0] + 1, "", namespace))
         if owner and (not in_function or lang.id in ("python", "ruby")):
             for name in _field_names(node, lang.id):
@@ -681,9 +712,11 @@ def _walk_unit(unit, root, lang):
         elif family == "php" and kind == "qualified_name":
             unit.qualified.append(("", text_of(node).lstrip("\\"), line))
         if kind in IDENTIFIERS and not node.named_child_count:
-            seen = refs[text_of(node)]
-            if len(seen) < 40 and (not seen or seen[-1] != line):
-                seen.append(line)
+            word = text_of(node)
+            if word != BLANK:
+                seen = refs[word]
+                if len(seen) < 40 and (not seen or seen[-1] != line):
+                    seen.append(line)
             continue
         if kind in STRINGS:
             value = _strings_in(node)
@@ -721,7 +754,7 @@ def _generic_parsed(source, unit, text):
         cls.lcom = compute_lcom(cls.fields, cls.methods)
     return ParsedFile(source=source, package_name=unit.package or None, imports=[i.spec for i in unit.imports],
                       import_lines={i.spec: i.line for i in reversed(unit.imports)}, classes=list(classes.values()), methods=methods,
-                      loc=non_blank(text), total_lines=len(text.splitlines()) or 1, lcom=max((c.lcom for c in classes.values()), default=0.0))
+                      loc=non_blank("\n".join(l for n, l in enumerate(text.splitlines(), 1) if n not in unit.test_lines)), total_lines=len(text.splitlines()) or 1, lcom=max((c.lcom for c in classes.values()), default=0.0))
 
 
 def parse(source):

@@ -29,11 +29,25 @@ MANY = 3  # a name declared in more files than this is ambiguous (partial classe
 class Result:
     def __init__(self):
         self.edges = {}                       # (source, target) -> first line
+        self.free = set()                     # edges no import states: both files are in one compilation scope
         self.coverage = defaultdict(lambda: [0, 0])   # language -> [internal imports, resolved]
 
-    def add(self, source, target, line):
-        if source != target:
-            self.edges[(source, target)] = min(line, self.edges.get((source, target), line))
+    def add(self, source, target, line, free=False):
+        pair = (source, target)
+        if source == target:
+            return
+        if not free:
+            self.free.discard(pair)
+        elif pair not in self.edges:
+            self.free.add(pair)
+        self.edges[pair] = min(line, self.edges.get(pair, line))
+
+    def stated(self):
+        """The edges that can form a circle worth breaking: files of one Go package or Swift module see each other anyway."""
+        out = Result()
+        out.edges = {pair: line for pair, line in self.edges.items() if pair not in self.free}
+        out.coverage = self.coverage
+        return out
 
     def count(self, language, resolved):
         self.coverage[language][0] += 1
@@ -70,19 +84,21 @@ def _name_index(units, kinds=("type",)):
     index = defaultdict(set)
     for u in units:
         for d in u.decls:
-            if d.kind in kinds:
+            if d.kind in kinds and not d.owner:
                 index[d.name].add(u.path)
     return index
 
 
 def _jvm(sources, targets, root, out):
     by_name, by_package = {}, defaultdict(dict)
+    variants = set()                        # one name declared by several files, e.g. Kotlin `expect` and `actual`
     for u in targets:
-        names = {d.name for d in u.decls if d.kind != "member"}
+        names = {d.name for d in u.decls if d.kind != "member" and not d.owner}   # a nested type is reached through its owner
         names.add(posixpath.basename(u.path).rsplit(".", 1)[0])
         for name in sorted(names):
             fqn = f"{u.package}.{name}" if u.package else name
-            by_name.setdefault(fqn, u.path)
+            if by_name.setdefault(fqn, u.path) != u.path:
+                variants.add(by_name[fqn])
             by_package[u.package].setdefault(name, u.path)
     languages = {u.path: u.language for u in targets}
     prefixes = {".".join(p.split(".")[:2]) for p in by_package if p}
@@ -103,12 +119,13 @@ def _jvm(sources, targets, root, out):
                     hits = [(by_name[probe], imp.line)]
             for target, line in hits:
                 if wanted(target):
-                    out.add(u.path, target, line)
+                    out.add(u.path, target, line, free=target in variants)
             if not java and any(spec.startswith(p + ".") for p in prefixes):
                 out.count(u.language, hits)
+        own = {d.name for d in u.decls}                  # its own declaration of that name shadows the neighbour's
         for name, target in by_package.get(u.package, {}).items():
-            if name in u.refs and wanted(target):
-                out.add(u.path, target, _first_line(u, name))
+            if name in u.refs and name not in own and wanted(target):
+                out.add(u.path, target, _first_line(u, name), free=target in variants)
 
 
 def _python_roots(units, root):
@@ -245,7 +262,7 @@ def _go(sources, targets, root, out):
             if name in u.refs:
                 own = next((m for m in packages[folder] if m.path == target), None)
                 if own is not None and (not u.package or own.package == u.package.removesuffix("_test")):
-                    out.add(u.path, target, _first_line(u, name))
+                    out.add(u.path, target, _first_line(u, name), free=True)
 
 
 def _rust_crates(root):
@@ -344,7 +361,9 @@ def _rust(sources, targets, root, out):
             else:
                 continue
             if target:
-                out.add(u.path, target, line)
+                inner = module_path(target, base) if target.startswith(base + "/" if base else "") else ()
+                child = len(inner) > len(own) and inner[:len(own)] == tuple(own)   # a module using its own sub-module
+                out.add(u.path, target, line, free=child)
             if is_use:
                 out.count(u.language, target)
 
@@ -482,7 +501,7 @@ def _swift(sources, targets, root, out):
             found = names.get(name)
             if found and name not in own and len(found) <= MANY:
                 for target in found:
-                    out.add(u.path, target, lines[0])
+                    out.add(u.path, target, lines[0], free=True)
 
 
 def _dart(sources, targets, root, out):
