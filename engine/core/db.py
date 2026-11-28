@@ -319,8 +319,8 @@ class AnalysisDB:
     def query_suspicious_classes(
         self,
         snapshot: str,
-        min_loc: int = 000,
-        min_fan_in: int = 0,
+        min_loc: int = 300,
+        min_fan_in: int = 5,
         min_lcom: float = 0.7,
     ) -> list[tuple[Any, ...]]:
         """Phase 3 Gatekeeper query: identify suspicious classes for selective embedding."""
@@ -331,9 +331,9 @@ class AnalysisDB:
             WHERE snapshot = ?
               AND method_name IS NULL
               AND class_name IS NOT NULL
-              AND loc > ?
-              AND fan_in > ?
-              AND lcom > ?
+              AND loc >= ?
+              AND fan_in >= ?
+              AND lcom >= ?
             ORDER BY (loc * fan_in * lcom) DESC, path ASC
             """,
             [snapshot, min_loc, min_fan_in, min_lcom],

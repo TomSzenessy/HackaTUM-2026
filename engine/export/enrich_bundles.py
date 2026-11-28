@@ -143,7 +143,6 @@ def enrich_bundle(
     cf_sim = _sim_matrix(concept_vecs, file_vecs) if concept_vecs else []
 
     emb_label = f"{batch.backend}:{batch.model} ({batch.dimensions}d)"
-    file_idx_by_id = {f["id"]: i for i, f in enumerate(files)}
 
     # 1. Upgrade/create file_inspections for ALL shipped files so clicking any file shows neural peers & docs
     for i, f in enumerate(files):

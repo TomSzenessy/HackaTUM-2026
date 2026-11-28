@@ -48,7 +48,8 @@ source code.
 - Running a hosted multi-tenant SaaS backend or continuous live git polling at
   demo time.
 - Piping entire repositories into LLMs or emitting unranked static-analysis dumps.
-- Supporting languages beyond Java and TypeScript/TSX in the initial release.
+- Deep, language-specific semantics for every language: beyond the dedicated plugins
+  (Java, TypeScript/JavaScript, Python, C/C++), languages share one generic tree-sitter plugin.
 
 ## Success evidence
 

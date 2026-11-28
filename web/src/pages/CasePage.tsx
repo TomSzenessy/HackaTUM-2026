@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import type { Finding, RepoBundle, Route } from '../types'
+import type { RepoBundle, Route } from '../types'
 import { CodeViewer } from '../components/CodeViewer'
 import { FindingTrace } from '../components/FindingTrace'
 import {
@@ -10,11 +10,10 @@ import {
   FileIcon,
   SparkIcon,
 } from '../components/Icons'
-import { CategoryTag, Delta, SeverityMark } from '../components/Primitives'
+import { CategoryTag, SeverityMark } from '../components/Primitives'
 import {
   basename,
   cn,
-  formatNumber,
   lowerFirst,
   severityLabels,
 } from '../lib/format'

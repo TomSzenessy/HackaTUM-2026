@@ -63,7 +63,7 @@
           h("span", { class: "stack small muted", style: "gap:0" }, h("span", { class: "ellipsis", title: d.chunks[g.chunk]?.path }, `closest: ${d.chunks[g.chunk]?.heading || "none"}`), h("span", {}, `${Math.round(g.sim * 100)}% match${g.mentioned ? " · names it" : " · never names it"}`))), () => CG.fileCard(g.file))), rows.length ? null : CG.empty("No Markdown documentation was embedded."))];
     }],
     misplaced: ["Misplaced files", async () => {
-      const repo = CG.state.repo, f = repo.files;
+      const repo = CG.state.repo;
       return [h("p", { class: "muted" }, "Both signals agree: the file reads like another module and imports it more than its own."),
         h("div", { class: "card list" }, repo.misplaced.map((m) => h("div", { class: "item moved" }, fileSide(m.file),
           h("span", { class: "row", style: "flex-wrap:nowrap" }, h("span", { class: "chip ellipsis" }, CG.moduleName(m.file)), "→", h("span", { class: "chip blue ellipsis" }, CG.moduleById(m.to))),

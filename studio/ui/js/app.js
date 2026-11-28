@@ -2,7 +2,7 @@
 (() => {
   const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Similarity"], ["history", "History"], ["export", "Export"]];
   /* pages that belong to a tab without having their own */
-  const UNDER = { c: "overview", pipeline: "overview", file: "files", code: "files", compare: "similar" };
+  const UNDER = { c: "overview", pipeline: "overview", file: "files", code: "files" };
   const bar = document.getElementById("bar"), main = document.getElementById("main");
   let mounted = null, ticket = 0, current = "overview";
 
@@ -10,9 +10,8 @@
     const m = CG.state.repo?.meta;
     if (!m) return null;
     const usage = m.usage;
-    const detail = usage.rows.map((r) => `${r.model}: ${fmt(r.input + r.reused)} tokens in${r.output + r.reusedOutput ? `, ${fmt(r.output + r.reusedOutput)} out` : ""} = ${money(r.fullUsd)}`).join("\n");
     const names = [m.ai ? m.llm : null, m.embedded ? "embeddings" : null].filter(Boolean);
-    return h("button", { class: "chip ai", title: "What this analysis cost", onclick: () => costDialog(detail) }, names.length ? ["✦ ", h("span", { class: "wide" }, `${m.ai ? m.llm : "Embeddings only"} · `), money(usage.fullUsd)] : "No AI · $0");
+    return h("button", { class: "chip ai", title: "What this analysis cost", onclick: () => costDialog() }, names.length ? ["✦ ", h("span", { class: "wide" }, `${m.ai ? m.llm : "Embeddings only"} · `), money(usage.fullUsd)] : "No AI · $0");
   };
   const costDialog = () => {
     const m = CG.state.repo.meta, prices = CG.state.index.prices;
@@ -28,6 +27,7 @@
         h("a", { class: "btn ghost sm", href: CG.href("pipeline"), onclick: () => box.close() }, "Pipeline view →")),
       h("p", { class: "small muted" }, "AI writes module descriptions, topic names, drift verdicts, and finding reviews. Every score, ranking, and proof is computed deterministically without it.")));
     box.addEventListener("close", () => box.remove());
+    box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
     document.body.append(box); box.showModal();
   };
 
@@ -55,6 +55,14 @@
     const box = h("dialog", {}, input, list);
     input.addEventListener("input", draw);
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && hits[0]) { location.hash = hits[0].go; box.close(); } });
+    box.addEventListener("keydown", (e) => {   // arrows walk input -> results -> input
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const stops = [input, ...list.querySelectorAll("a.item")];
+      const at = stops.indexOf(document.activeElement);
+      if (at < 0) return;
+      e.preventDefault();
+      stops[Math.min(stops.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))].focus();
+    });
     box.addEventListener("close", () => box.remove());
     box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
     document.body.append(box); draw(); box.showModal(); input.focus();

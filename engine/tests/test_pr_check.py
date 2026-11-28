@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from conftest import run_git
+from gittools import run_git
 from engine.tools.pr_check import main as pr_main
 
 

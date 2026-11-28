@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from conftest import run_git
+from gittools import run_git
 from engine.tools.validate_history import validate
 
 
@@ -16,12 +15,9 @@ def _write(repo: Path, rel: str, text: str) -> None:
 
 
 def _commit(repo: Path, message: str, date: str) -> None:
-    os.environ["GIT_AUTHOR_DATE"] = os.environ["GIT_COMMITTER_DATE"] = date
-    try:
-        run_git(repo, "add", "-A")
-        run_git(repo, "commit", "-q", "-m", message)
-    finally:
-        os.environ.pop("GIT_AUTHOR_DATE"); os.environ.pop("GIT_COMMITTER_DATE")
+    dates = {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}  # per call, never os.environ (#74)
+    run_git(repo, "add", "-A")
+    run_git(repo, "commit", "-q", "-m", message, env=dates)
 
 
 def test_fixed_violation_counts_as_resolved(tmp_path: Path) -> None:

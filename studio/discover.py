@@ -29,8 +29,8 @@ MANIFESTS = ("package.json", "go.mod", "Cargo.toml", "pyproject.toml", "setup.py
              "pubspec.yaml", "Package.swift", "build.gradle", "build.gradle.kts", "pom.xml",
              "CMakeLists.txt", "meson.build", "BUILD.bazel", "BUILD", "Makefile.am")
 WRAPPERS = frozenset({"src", "lib", "libs", "app", "pkg", "source", "sources", "Source", "Sources", "main", "java", "kotlin", "scala", "internal"})
-PREFIX = {"jvm": "java", "js": "web", "python": "py", "go": "go", "rust": "rs", "csharp": "cs", "php": "php", "ruby": "rb", "c": "c",
-          "swift": "swift", "dart": "dart"}
+# js, python and c/c++ modules come from the engine plugins (assign_modules), so they need no prefix here
+PREFIX = {"jvm": "java", "go": "go", "rust": "rs", "csharp": "cs", "php": "php", "ruby": "rb", "swift": "swift", "dart": "dart"}
 DOC_NAMES = (".md", ".mdx", ".rst", ".adoc")
 # Build and tool configuration: code, but not part of the program.
 BUILD_FILES = re.compile(r"(^|/)(Package(@[\w.-]+)?\.swift|[\w.-]+\.config\.[cm]?[jt]s|\.?(eslintrc|prettierrc|babelrc)[\w.]*|"

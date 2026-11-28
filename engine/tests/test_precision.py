@@ -353,3 +353,43 @@ def test_generic_layer_rules_gated_by_convention_and_downweighted_with_declared_
     ranked = rank_top_findings(stubs, g_declared, git, top_k=5)
     assert ranked[0].title.startswith("ArchUnit rule violation")
     assert ranked[0].score_breakdown.severity > ranked[1].score_breakdown.severity + 2.0
+
+
+def test_role_suffixes_respect_language_and_name_boundaries(tmp_path: Path) -> None:
+    cases = {
+        "Audit.java": "logic", "Commit.java": "logic", "Latest.java": "logic",
+        "ApiKey.java": "logic", "Edit.ts": "logic", "Submit.tsx": "logic",
+        "AuditTest.java": "test", "AuditIT.java": "test",
+        "edit.spec.ts": "test", "submit.test.tsx": "test",
+    }
+    for name, expected in cases.items():
+        path = tmp_path / name
+        path.write_text("")
+        parsed = SimpleNamespace(
+            source=SimpleNamespace(rel_path=name, abs_path=path), methods=[], classes=[], loc=1,
+        )
+        assert classify_role(parsed) == expected, name
+
+
+def test_generated_marker_requires_comment_or_annotation(tmp_path: Path) -> None:
+    ordinary = _parse(tmp_path, "Regular.java", 'class Regular { String banner = "DO NOT EDIT"; }')
+    generated = _parse(tmp_path, "Machine.java", "// AUTO-GENERATED\nclass Machine {}")
+    annotated = _parse(tmp_path, "Annotated.java", "@javax.annotation.processing.Generated(\"tool\")\nclass Annotated {}")
+    assert classify_role(ordinary) == "logic"
+    assert classify_role(generated) == "generated"
+    assert classify_role(annotated) == "generated"
+
+
+def test_source_discovery_keeps_package_names_and_prunes_resource_roots(tmp_path: Path) -> None:
+    from engine.analysis.filters import discover_source_files
+
+    kept = [
+        "src/main/java/org/acme/resources/UserResource.java",
+        "src/ports/out/Adapter.ts",
+        "src/public/index.ts",
+    ]
+    for name in kept + ["mod/src/main/resources/Placeholder.java", "src/test/resources/Fixture.java"]:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("class Example {}")
+    assert [f.rel_path for f in discover_source_files(tmp_path)] == sorted(kept)

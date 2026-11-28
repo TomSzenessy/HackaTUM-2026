@@ -23,7 +23,9 @@ from engine.intended.compare import ArchitectureComparison, EdgeViolation, compa
 from engine.intended.mapping import map_rules_to_modules
 from engine.intended.metrics import DEFAULT_METRICS, IntendedMetric
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedContext, IntendedRule, Selector
+from engine.intended.cfamily import BazelSource, CMakeSource, CppInternalConvention
 from engine.intended.ecosystems import GoInternalSource, ImportLinterSource, TachSource
+from engine.intended.pyrules import PythonArchTestsSource, PythonBannedImportsSource, PythonWorkspaceSource
 from engine.intended.lint import BiomeSource, DependencyCruiserSource, EslintSource, NxSource
 from engine.intended.sources import (
     DEFAULT_SOURCES,
@@ -60,6 +62,12 @@ def analyze_architecture(
 
 
 __all__ = [
+    "BazelSource",
+    "CMakeSource",
+    "CppInternalConvention",
+    "PythonArchTestsSource",
+    "PythonBannedImportsSource",
+    "PythonWorkspaceSource",
     "BiomeSource",
     "DependencyCruiserSource",
     "EslintSource",

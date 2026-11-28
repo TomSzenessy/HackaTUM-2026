@@ -210,6 +210,59 @@ def test_comparison_without_rules_marks_everything_unconstrained(tmp_path: Path)
     assert comparison.violations == []
 
 
+def test_module_api_exception_does_not_mask_later_forbidden_rule(tmp_path: Path) -> None:
+    parsed, ctx = _repo(tmp_path, "java_declared")
+    graph, intended, _ = analyze_architecture(tmp_path, parsed, ctx)
+    forbidden = IntendedRule(
+        "quiz-cannot-use-exam-api", "forbidden", Selector(package_prefix="org.app.quiz"),
+        Selector(package_prefix="org.app.exam.api"), "quiz cannot use exam API", True, "test",
+    )
+    intended.rules.append(forbidden)
+
+    comparison = compare_architectures(intended, graph)
+
+    assert [v.edge.target_file.rsplit("/", 1)[-1] for v in comparison.violations if v.rule is forbidden] == ["ExamApi.java"]
+
+
+def test_only_depends_on_placeholder_does_not_constrain_every_module(tmp_path: Path) -> None:
+    parsed, ctx = _repo(tmp_path, "java_declared")
+    graph, intended, _ = analyze_architecture(tmp_path, parsed, ctx)
+    quiz_module = next(f.module for f in intended.files.values() if f.class_name == "QuizService")
+    intended.rules = [IntendedRule(
+        "quiz-scope", "only_depends_on", Selector(module=quiz_module), Selector(),
+        "quiz can use only exam", True, "test", exceptions=(Selector(module="java:exam"),),
+    )]
+    assert quiz_module in graph.module_graph
+
+    comparison = compare_architectures(intended, graph)
+
+    assert comparison.unconstrained_modules == sorted(set(graph.module_graph) - {quiz_module})
+
+
+def test_build_selector_graph_prefers_forbidden_and_ignores_inactive_rules(tmp_path: Path) -> None:
+    class Rules:
+        name = "test"
+        languages = ()
+
+        def applies(self, repo_root, parsed_files):
+            return True
+
+        def extract(self, repo_root, parsed_files, context):
+            source, target = Selector(module="java:quiz"), Selector(module="java:exam")
+            return [
+                IntendedRule("documented", "allowed", source, target, "documented", True, self.name, enforced=False),
+                IntendedRule("off", "forbidden", source, Selector(module="java:other"), "off", True, self.name, active=False),
+                IntendedRule("ban", "forbidden", source, target, "ban", True, self.name),
+            ]
+
+    intended = build_intended_graph(tmp_path, [], IntendedContext(), sources=[Rules()])
+
+    edge = ("mod:java:quiz", "mod:java:exam")
+    assert list(intended.module_graph.edges) == [edge]
+    assert intended.module_graph.edges[edge] == {"constraint": "forbidden", "rules": ["documented", "ban"], "metrics": {}}
+    assert [rule.name for rule in intended.rules] == ["documented", "off", "ban"]
+
+
 def test_comparison_is_idempotent_and_deterministic(tmp_path: Path) -> None:
     parsed, ctx = _repo(tmp_path, "java_declared")
     graph, intended, first = analyze_architecture(tmp_path, parsed, ctx)

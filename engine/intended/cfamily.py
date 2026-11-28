@@ -58,14 +58,14 @@ class CMakeSource:
     def _closure(project: CMakeProject, start: CMakeTarget) -> list[CMakeTarget]:
         """The targets a target may use: its direct links, and what those pass on through PUBLIC / INTERFACE."""
         seen: dict[str, CMakeTarget] = {}
-        queue = [(n, True) for n, _ in start.links]
+        queue = [n for n, _ in start.links]
         while queue:
-            name, _direct = queue.pop(0)
+            name = queue.pop(0)
             dep = project.target(name)
             if dep is None or dep.name in seen or dep.name == start.name:
                 continue
             seen[dep.name] = dep
-            queue += [(n, False) for n, vis in dep.links if vis in ("PUBLIC", "INTERFACE")]
+            queue += [n for n, vis in dep.links if vis in ("PUBLIC", "INTERFACE")]
         return list(seen.values())
 
     def extract(self, repo_root: Path, parsed_files: list[ParsedFile], context: IntendedContext) -> list[IntendedRule]:

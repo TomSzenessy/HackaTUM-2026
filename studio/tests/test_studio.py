@@ -516,7 +516,7 @@ def test_api_survives_a_proxy_that_sends_no_usage(tmp_path, monkeypatch):
         def add(self, model, **counts):
             self.rows.append(counts)
 
-    def fake_client(timeout=None):
+    def fake_client(timeout=None, **_):
         def embeddings_create(model, input, **_):
             return SimpleNamespace(usage=None, data=[SimpleNamespace(index=k, embedding=[1.0, 0.0, 0.0, 0.0]) for k in range(len(input))])
 
@@ -764,3 +764,53 @@ def test_handoff_uses_the_prompt_the_model_writes(monkeypatch):
     monkeypatch.setattr(handoff.api, "ask", lambda *a, **k: {"text": "wrong key"})
     out = handoff.generate(report, ["docs:a"], cfg)
     assert out["source"] == "template" and "gave no prompt" in out["note"]
+
+def test_every_symbol_records_where_it_ends(analysed):
+    """The code view highlights a symbol from its first to its last line (#37)."""
+    _, data = analysed
+    symbols = [s for per_file in data["files"]["symbols"] for s in per_file]
+    assert symbols
+    for name, start, loc, _difficulty, end in symbols:
+        assert end >= start, name
+
+
+def test_typescript_arrow_functions_and_function_expressions_are_symbols(tmp_path):
+    """Exported arrow functions and function expressions appear in the code view's symbol list (#37, from #38)."""
+    path = tmp_path / "cli.tsx"
+    path.write_text("export const run = async (args: string[]) => {\n  return args.length\n}\n"
+                    "export const helper = function named(x: number) {\n  return x + 1\n}\n")
+    names = [m["name"] for m in source.parse(SourceFile("cli.tsx", path, "tsx", "", "unknown")).fns]
+    assert "run" in names and "named" in names
+
+
+def test_a_namespace_macro_is_not_a_function(tmp_path):
+    """`FMT_BEGIN_NAMESPACE` before `namespace detail {` must not become a method `namespace()` (#57, fmt)."""
+    path = tmp_path / "format-inl.h"
+    path.write_text("#define FMT_BEGIN_NAMESPACE namespace fmt {\n#define FMT_END_NAMESPACE }\n"
+                    "FMT_BEGIN_NAMESPACE\nnamespace detail {\n"
+                    "inline int helper(int a) { if (a) { return a; } return 0; }\n}\nFMT_END_NAMESPACE\n")
+    names = [m["name"] for m in source.parse(SourceFile("format-inl.h", path, "cpp", "", "unknown")).fns]
+    assert "namespace" not in names
+    assert "helper" in names
+
+
+def test_a_repository_without_history_is_not_scored_on_history(workspace, tmp_path):
+    """Too few commits: history checks are 'not measured' with a reason and give no advice (#57)."""
+    files = {f"pkg{k}/mod{j}.py": f"def f{k}_{j}(x):\n    return x + {j}\n" for k in range(3) for j in range(5)}
+    repo = repository(tmp_path, files)
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    for key in ("churn", "hidden"):
+        assert data["criteria"][key]["value"] is None
+        assert "commits" in data["criteria"][key]["why"]
+    assert not [f for f in data["findings"] if f["c"] in ("churn", "hidden")]
+
+
+def test_modules_get_one_of_four_zones_from_their_layers(analysed):
+    """The map's first view groups modules into Frontend, API, Logic and Data (#41)."""
+    from studio import zones
+    _, data = analysed
+    assert data["main"]["zones"] == ["Frontend", "API", "Logic", "Data"]
+    assert all(m["zone"] in range(4) for m in data["main"]["modules"])
+    assert zones.module_zone([("client", 300), ("repository", 50), ("unknown", 900)]) == 0
+    assert zones.module_zone([("web", 10), ("service", 10)]) == 1          # tie: the earlier zone
+    assert zones.module_zone([("unknown", 100), ("shared", 20)]) == zones.ZONES.index("Logic")

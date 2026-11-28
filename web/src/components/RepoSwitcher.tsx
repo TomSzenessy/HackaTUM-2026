@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { RepoSummary } from '../types'
+import { prefetchOtherBundles } from '../lib/data'
 import { classificationLabels, formatSigned, cn } from '../lib/format'
 import { ChevronDownIcon } from './Icons'
 
@@ -29,8 +30,10 @@ export function RepoSwitcher({ repositories, current, onSelect }: RepoSwitcherPr
     }
   }, [open])
 
+  const warm = () => prefetchOtherBundles(current.slug, repositories)
+
   return (
-    <div className="repo-switcher" ref={rootRef}>
+    <div className="repo-switcher" ref={rootRef} onPointerEnter={warm} onFocus={warm}>
       <button
         type="button"
         className={cn('repo-trigger', open && 'is-open')}

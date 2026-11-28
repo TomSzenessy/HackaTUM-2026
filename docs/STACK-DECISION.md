@@ -13,7 +13,8 @@ checkGPT splits cleanly into two surfaces connected by a strict static JSON
 artifact contract (`report.json` + `code_snippets.json`):
 
 1. **Analysis Engine (`engine/`):** Python 3.11+ with `tree-sitter-language-pack`
-   (precompiled Java & TypeScript/TSX AST parsing), `networkx` (directed graphs,
+   (precompiled grammars; Java, TypeScript/TSX/JavaScript, Python and C/C++ have dedicated
+   plugins, further languages one generic plugin), `networkx` (directed graphs,
    Fan-In/Out, Tarjan Strongly Connected Components), `duckdb` (single embedded
    `analysis.duckdb` with 4 core tables, plus the intended-architecture tables of #39), `pydantic` v2 (shared output contract),
    `subprocess` `git` (fast single-pass `git log` forensics and detached

@@ -33,8 +33,8 @@ deterministic fallback. Never commit `.env`.
 
 ## About
 
-**checkGPT** visualizes and judges large (300k+ LOC) Java and TypeScript
-codebases by comparing **Intended Architecture** (folder hierarchy, layering
+**checkGPT** visualizes and judges large (300k+ LOC) codebases (Java, TypeScript/JavaScript,
+Python, C/C++ and eight more languages) by comparing **Intended Architecture** (folder hierarchy, layering
 rules, and existing `ArchUnit` rules) against **Actual Architecture** (real
 AST dependency graphs, Git co-change coupling, and selective semantic
 embeddings).

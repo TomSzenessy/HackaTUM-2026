@@ -119,3 +119,15 @@ def test_naive_llm_baseline_is_deterministic(tmp_path: Path) -> None:
     assert tokens == 1000
     base = naive_llm_baseline(1_000_000)
     assert base["context_windows"] == 5 and base["cost_eur"] == pytest.approx(0.14)
+
+
+def test_cache_dir_set_in_dotenv_is_used(tmp_path: Path, monkeypatch) -> None:
+    """CHECKGPT_CACHE_DIR in `.env` counts like the process environment (#75)."""
+    import engine.core.envfile as envfile
+    from engine.evaluation.judge import default_cache_dir
+
+    env_file = tmp_path / ".env"
+    env_file.write_text(f"CHECKGPT_CACHE_DIR={tmp_path / 'cache'}\n", encoding="utf-8")
+    monkeypatch.delenv("CHECKGPT_CACHE_DIR", raising=False)
+    monkeypatch.setattr(envfile, "_default_env_path", lambda: env_file)
+    assert default_cache_dir() == tmp_path / "cache"

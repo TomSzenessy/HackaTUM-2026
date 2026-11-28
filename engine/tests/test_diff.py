@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from gittools import run_git
+
 import engine.history.diff as diff
 from engine.history.diff import (
     count_cycle_changes,
@@ -28,13 +30,8 @@ def test_swapped_pairs_are_two_new_and_two_resolved() -> None:
 
 def _commit(repo: Path, name: str, when: str) -> None:
     (repo / name).write_text(name, encoding="utf-8")
-    env = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when, "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
-    subprocess.run(["git", "add", name], cwd=repo, check=True, env=env)
-    subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
-         "commit", "-q", "-m", name],
-        cwd=repo, check=True, env=env,
-    )
+    run_git(repo, "add", name)
+    run_git(repo, "commit", "-q", "-m", name, env={"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when})
 
 
 def test_timed_baseline_date_is_not_extended_to_end_of_day(tmp_path: Path) -> None:

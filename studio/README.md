@@ -1,5 +1,6 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/meaning.py studio/finding_context.py studio/source.py studio/imports.py studio/complexity.py studio/syntax.py studio/handoff.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs studio/tests/export.cjs -->
+<!-- index: design | checkGPT Studio, the primary UI: pipeline, local server, findings, page and its browser checks | Changing anything under studio/: analysis, findings, server, UI or its tests. -->
+<!-- covers: studio/*.py studio/config.json studio/requirements.txt studio/.gitignore studio/ui/** studio/tests/** -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -32,7 +33,7 @@ The map legend sits below the map on phones and lists every group for the select
 colour setting. Use its buttons to isolate any group.
 
 > Status: active. A check that cannot be measured is shown as **Not measured** and its weight is excluded from the overall total.
-> **Architecture rules weight**. `intended` has weight `1.0` out of `10.1` when all 15 checks are measured. The score and its estimated changes use the share of imports that break enforceable rules stated by the project. If no such rules are recognised, the check is marked **Not measured** and excluded from the weighted average. Folder conventions remain visible in findings.
+> **Architecture rules weight**. `intended` has weight `1.0` out of `10.5` when all 15 checks are measured (weights in `studio/config.json`). The score and its estimated changes use the share of imports that break enforceable rules stated by the project. If no such rules are recognised, the check is marked **Not measured** and excluded from the weighted average. Folder conventions remain visible in findings.
 
 Intended architecture is read by `engine/intended`: ArchUnit tests; Biome, ESLint, dependency-cruiser and Nx
 import boundaries; workspace dependencies; import-linter, Tach, Python architecture tests and banned imports;
@@ -119,6 +120,44 @@ highlights, for example when a declaration also uses an import. `snapshotBytes` 
 bundled for optional comparisons. Rerun older reports to build the complete source snapshot
 and apply the current architecture score.
 
+## Language ownership
+
+One owner per concern for every language (#60). The engine owns the parse of every language it has a plugin for
+(`ParsedFile`: classes, methods, LOC, LCOM, McCabe complexity); Studio keeps its own tree walk only for what the engine
+does not model (declared names, references, per-method cognitive difficulty, excerpts). Import resolution:
+
+| Language | Parse | Import resolution | Why |
+|---|---|---|---|
+| Java, TS/JS, Python, C/C++ | engine | engine (`build_dependency_graph`) | engine resolver is at least as good |
+| Go, Kotlin, Scala, C#, PHP, Rust, Ruby, Swift | engine (`ENGINE_LANGUAGES` in `source.py`) | Studio (`RESOLVERS` in `resolve.py`) | engine links only what an import statement names; Studio links the names a file uses |
+| Dart, Vue, Svelte | Studio (no engine plugin) | Studio | no engine plugin |
+
+Comparison on small public repositories (shallow clones at the stated commit; "before" is Studio's own generic parse
+against the engine plugin; edges are Studio's resolver against the engine's `build_dependency_graph`, coverage is
+resolved / internal imports):
+
+| Repo @ commit | Symbols studio / engine (methods, classes) | Method difficulty on shared methods | Edges studio / engine / both | Coverage studio / engine |
+|---|---|---|---|---|
+| Go `spf13/cobra` @ adbc881 | 270 / 270, 17 / 15 | 81 of 270 differ (cognitive+1 vs McCabe) | 53 / 70 / 6 | 5 of 5 / 5 of 5 |
+| Rust `BurntSushi/ripgrep` @ 3e85c6c (87 files, a few Ruby) | 2400 / 2865, 394 / 369 | 154 of 1161 differ | 175 / 195 / 133 | 461 of 461 / 467 of 602 |
+| Kotlin `Kotlin/kotlinx-cli` @ 32112b6 | 57 / 62, 44 / 43 | 11 of 57 differ | 23 / 0 / 0 | none counted |
+| C# `jbogard/MediatR` @ 1fad4c7 | 249 / 268, 109 / 108 | 53 of 243 differ | 298 / 268 / 79 | 25 of 42 / 42 of 49 |
+| PHP `Seldaek/monolog` @ 6d4cf3a | 708 / 724, 123 / 123 | 147 of 701 differ | 529 / 294 / 294 | 294 of 294 / 294 of 294 |
+| Ruby `sinatra/sinatra` @ 2e3f791 | 583 / 582, 81 / 156 | 96 of 563 differ | 106 / 58 / 58 | 77 of 85 / 58 of 59 |
+| Swift `JohnSundell/Ink` @ bcc9f21 | 109 / 108, 38 / 60 | 37 of 98 differ | 110 / 15 / 1 | none counted / 1 of 1 |
+| Scala `scala/scala-parser-combinators` @ ff7b25f | 255 / 229, 52 / 59 | 57 of 205 differ | 40 / 10 / 0 | 4 of 5 / 2 of 19 |
+
+Reading it: the symbol sets agree closely and the engine finds more methods (Rust, Kotlin, C#, PHP), so the parse moved
+to the engine. The engine's Rust plugin first counted `#[cfg(test)]` modules as code and imports of the file; it now
+leaves them out like Studio did. The difficulty Studio shows per method is its own cognitive score from its walk and is
+unchanged; the engine's McCabe value now fills `ParsedFile.methods` for these languages (the DuckDB export), as it
+already did for Java and Python. Edges are not interchangeable: the engine expands an import to every file of the
+namespace or package (C# `Program.cs` to a whole namespace, Go `doc/man_docs.go` to every file of `cobra`) and sees no
+same-package use (Kotlin 0 of 23, Swift 15 of 110, Scala 10 of 40), while Studio links only names a file uses and
+marks same-package edges as free. In none of the eight did the engine keep every Studio edge, so resolution stays with
+Studio and is documented here instead of being a second, silent resolver. The engine's own pipeline still resolves these
+languages with `engine/languages/resolvers.py`; moving name-based resolution into the plugins is the way to end that.
+
 ## Models and privacy
 
 **Write with AI** on the Export tab (AI Prompt, local server only) sends the facts the page already shows for the
@@ -167,10 +206,24 @@ with `npm ci --prefix web` and `web/node_modules/.bin/playwright install chromiu
 ```bash
 node studio/tests/responsive.cjs http://127.0.0.1:4177 .agent/reviews/studio-responsive
 node studio/tests/runtime.cjs http://127.0.0.1:4177 [slug]
+node studio/tests/navigation.cjs http://127.0.0.1:4177 [slug]
+node studio/tests/zones.cjs http://127.0.0.1:4177 [slug]
+node studio/tests/a11y.cjs http://127.0.0.1:4177 [slug]
 ```
 
+`zones.cjs` checks the map's zone view: it opens on Frontend / API / Logic / Data with arrows for
+imports between zones, Enter on a zone moves focus into its modules, at most two zones are open, the
+address (`map/zone:API,Data`) survives reload and back, and an unknown zone shows a notice.
+`navigation.cjs` checks the code view's breadcrumb (repo › module › file › symbol), symbol links
+(`#/<repo>/code/<path>:@<symbol>`), browser back and the notice for an unknown symbol.
 `runtime.cjs` opens every tab and criterion page plus malformed addresses (`map/file:abc`,
 `map/layout:meaning` without embeddings, `code/…:L0-5`) and fails on an uncaught error, the
 "could not be shown" card or a literal `null` in the page.
+
+`a11y.cjs` (#72) fails when text in a button, chip or muted label drops below 4.5:1 on any page in
+light or dark, when an SVG mark that reacts to a click lacks `role="button"`, a name, focus or
+Enter/Space activation, when a page has more than 200 Tab stops, or when quick find ignores the
+arrow keys or a dialog ignores a click on its backdrop. Chart dots and table dots are deliberately
+not Tab stops; the lists next to them are the keyboard path.
 
 Reports, clones and caches (`data/`, `repos/`, `cache/`) are never committed.

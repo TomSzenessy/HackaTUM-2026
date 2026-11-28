@@ -1,8 +1,19 @@
 /* Every file: a sortable list, and an inspector with what it needs on the left and who needs it on the right. */
 (() => {
+  /* Table dots: a name for assistive tech and a card on hover, but not a Tab stop per dot (the row's file link opens the same facts). */
+  const rowDot = (x) => { const d = CG.hover(h("span", { class: "dot", role: "img", "aria-label": x.text, style: `background:${statusColor(x.kind)}` }), () => ({ title: x.text, text: [x.why] })); d.setAttribute("tabindex", "-1"); return d; };
   /* The checks a single file fails: a short label, and the reason on hover. Same limits as the repository-wide checks. */
+  /* Flags depend only on the report, so each file's list is worked out once per repository: sorting the
+     Files table by "Checks" used to rebuild it about N log N times (#77). */
+  const flagCache = new WeakMap();
   CG.flags = (i) => {
-    const repo = CG.state.repo, f = repo.files, p = repo.meta.options, out = [];
+    const repo = CG.state.repo;
+    let memo = flagCache.get(repo);
+    if (!memo) flagCache.set(repo, (memo = { lists: [], misplaced: new Set((repo.misplaced || []).map((m) => m.file)) }));
+    return (memo.lists[i] ||= fileFlags(repo, i, memo.misplaced));
+  };
+  const fileFlags = (repo, i, misplaced) => {
+    const f = repo.files, p = repo.meta.options, out = [];
     const flag = (kind, key, text, why) => out.push({ kind, key, text, why });
     const hard = f.cog[i] > p.cognitiveLimit, wide = (100 * f.dep[i]) / f.path.length;
     if (f.cycle[i]) flag("improve", "cycles", "in a circle", "Following its imports leads back to it.");
@@ -13,8 +24,15 @@
     if (f.loc[i] > p.longFile) flag("watch", "length", "very long", `${fmt(f.loc[i])} lines; the limit is ${p.longFile}.`);
     if (f.dup[i]) flag("watch", "duplication", "copied code", "Some of its code also exists elsewhere.");
     if (f.path.length >= p.blastMinFiles && wide >= p.blastShare) flag("watch", "blast", "wide effect", `A change here can affect ${Math.round(wide)}% of all files.`);
-    if (repo.misplaced?.some((m) => m.file === i)) flag("watch", "drift", "wrong folder?", "Its content and imports point to another module.");
+    if (misplaced.has(i)) flag("watch", "drift", "wrong folder?", "Its content and imports point to another module.");
     return out;
+  };
+
+  /* Commit topics over the whole window, worked out once per repository instead of on every file open (#77). */
+  const topicCache = new WeakMap();
+  const topicsOf = (repo) => {
+    if (!topicCache.has(repo)) topicCache.set(repo, CG.assessCommitTopics(repo.commitTopics, repo.commitTopics.commits.length));
+    return topicCache.get(repo);
   };
 
   /* Arrows run left to right: what the file imports flows into it, and it flows into the files that import it. */
@@ -138,7 +156,7 @@
     } else CG.add(similar, [h("h2", {}, "Similar in meaning"), CG.empty("This file was not embedded.")]);
 
     const together = repo.cochange.filter(([a, b]) => a === i || b === i).slice(0, 10);
-    const fileTopics = repo.commitTopics ? CG.assessCommitTopics(repo.commitTopics, repo.commitTopics.commits.length).files.find((x) => x.file === i) : null;
+    const fileTopics = repo.commitTopics ? topicsOf(repo).files.find((x) => x.file === i) : null;
     const history = h("div", { class: "card stack" }, h("h2", {}, "History"), CG.facts([["Times changed", f.churn[i], repo.window.phrase], ["Lines rewritten", f.changed[i], repo.window.phrase]]),
       fileTopics ? [h("h3", {}, `Divergent commit topics (${fileTopics.topics.length})`),
         h("div", { class: "stack tight" }, fileTopics.topics.slice(0, 4).map((t) => h("div", { class: "small" }, h("b", {}, `Topic ${t.id + 1} (${t.commits.length}): `), h("span", { class: "muted" }, t.commits[0].subject))))] : null,
@@ -190,15 +208,17 @@
       const get = columns[sort][1];
       ids.sort((a, b) => { const x = get(a), y = get(b); return (typeof x === "number" ? x - y : x.localeCompare(y)) * (down ? -1 : 1) || f.path[a].localeCompare(f.path[b]); });
       CG.replace(head, ...columns.map(([name], k) => h("th", {}, h("button", { onclick: () => { down = k === sort ? !down : k > 1; sort = k; draw(); } }, name + (k === sort ? (down ? " ↓" : " ↑") : "")))));
-      CG.replace(body, ...ids.slice(0, shown).map((i) => h("tr", { onclick: () => CG.openFile(i) },
+      /* a click on the row opens the file; a click on its link (Cmd/Ctrl/middle click too) is left to the browser */
+      CG.replace(body, ...ids.slice(0, shown).map((i) => h("tr", { onclick: (e) => { if (!e.target.closest("a")) CG.openFile(i); } },
         h("td", {}, CG.hover(h("a", { href: CG.fileHref(i) }, base(f.path[i])), () => CG.fileCard(i))), h("td", {}, h("span", { class: "row", style: "flex-wrap:nowrap;gap:6px" }, CG.moduleDot(i), h("span", { class: "ellipsis", style: "max-width:220px" }, CG.moduleName(i)))),
         [2, 3, 4, 5, 6].map((k) => h("td", { class: "num" }, fmt(columns[k][1](i)))),
-        h("td", {}, h("span", { class: "row", style: "gap:3px;flex-wrap:nowrap" }, CG.flags(i).map((x) => CG.hover(h("span", { class: "dot", style: `background:${statusColor(x.kind)}` }), () => ({ title: x.text, text: [x.why] }))))))));
+        h("td", {}, h("span", { class: "row", style: "gap:3px;flex-wrap:nowrap" }, CG.flags(i).map((x) => rowDot(x)))))));
       count.textContent = `${fmt(ids.length)} of ${fmt(f.path.length)} files`;
       more.hidden = ids.length <= shown;
     };
     const input = h("input", { type: "search", placeholder: "Filter by name or folder…", value: query, "aria-label": "Filter files" });
-    input.addEventListener("input", () => { query = input.value; shown = 100; draw(); });
+    let typing = 0;  /* sorting thousands of rows on every key press froze big repositories (#77) */
+    input.addEventListener("input", () => { clearTimeout(typing); typing = setTimeout(() => { query = input.value; shown = 100; draw(); }, 150); });
     draw();
     return h("div", { class: "view" },
       h("div", { class: "row between" }, h("div", {}, h("h1", {}, module >= 0 ? repo.modules[module].name : "Files"), h("p", { class: "muted" }, module >= 0 ? repo.modules[module].about || "" : "Click any file to see what it needs, who needs it, its docs and its look-alikes.")),

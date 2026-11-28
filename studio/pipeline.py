@@ -31,7 +31,7 @@ from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.cost import estimate_tokens
 from engine.history.ai_evidence import tools_in_commit
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
-from studio import api, compare, discover, engine_bridge, finding_context, findings, measure, resolve, source
+from studio import api, compare, discover, engine_bridge, finding_context, findings, measure, resolve, source, zones
 from studio.engine_bridge import Cancelled
 from studio.languages import BY_ID
 from studio.meaning import MIN_EMBEDDED, meaning
@@ -327,7 +327,7 @@ def parse_units(files, progress, done=0, total=1):
 def module_labels(modules):
     """Short names people recognise; the language is added only when two modules would look the same."""
     kinds = {"java": "Java", "web": "web", "py": "Python", "go": "Go", "rs": "Rust", "cs": "C#", "php": "PHP", "rb": "Ruby",
-             "c": "C", "cc": "C/C++", "swift": "Swift", "dart": "Dart"}
+             "cc": "C/C++", "swift": "Swift", "dart": "Dart"}
     names = Counter(m.split(":", 1)[1] for m in modules)
     return {m: m.split(":", 1)[1] + (f" ({kinds.get(m.split(':', 1)[0], '')})" if names[m.split(':', 1)[1]] > 1 else "") for m in modules}
 
@@ -567,7 +567,8 @@ def _module_row(m, ps, *, module_of, fg, units, label, mcyc, tested_by, about, t
     row = {"id": m, "name": label[m], "loc": loc, "files": len(ps), "cycle": mcyc.get(m, 0), "inside": inside, "outside": outside,
            "cohesion": pct(inside, inside + outside), "tested": pct(sum(p in tested_by for p in testable), len(testable)),
            "docs": pct(sum(bool(about[p]) for p in declaring), len(declaring)), "complex": pct(sum(too_hard(p) for p in ps), len(ps)),
-           "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc)}
+           "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc),
+           "zone": zones.module_zone([(units[p].parsed.source.layer, units[p].parsed.loc) for p in ps])}
     if same is not None:
         embedded = [idx[p] for p in ps if idx[p] in same]
         row["alike"] = pct(sum(same[i] for i in embedded), len(embedded)) if embedded else None
@@ -835,6 +836,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     core = {
         "criteria": criteria,
         "modules": mods,
+        "zones": list(zones.ZONES),
         "medges": [[midx[a], midx[b], x["w"], x["bad"]] for (a, b), x in sorted(medges.items())],
         "files": {
             "path": paths,
@@ -870,8 +872,10 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     detail = {"about": [about[p] for p in paths],
               "tests": [tested_by.get(p, [])[:6] for p in paths],
               "commits": [commits.get(p, [])[:6] for p in paths],
-              "symbols": [sorted([[c.name, c.start_line, c.loc, None] for c in units[p].parsed.classes]
-                                 + [[m["name"] + "()", m["start"], m["loc"], m["cog"]] for m in units[p].fns], key=lambda s: s[1]) for p in paths],
+              # [name, start line, lines of code, difficulty or None for a type, end line (#37)]
+              "symbols": [sorted([[c.name, c.start_line, c.loc, None, c.end_line] for c in units[p].parsed.classes]
+                                 + [[m["name"] + "()", m["start"], m["loc"], m["cog"], m.get("end", m["start"] + max(1, m["loc"]) - 1)]
+                                    for m in units[p].fns], key=lambda s: s[1]) for p in paths],
               "uses": {f"{idx[a]}>{idx[b]}": names for a, b in fg.edges if (names := list(compare.used_names(units[a], units[b]))[:6])}}
     if sem:
         core["files"].update({"x": sem["x"], "y": sem["y"], "cluster": sem["cluster"]})

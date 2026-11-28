@@ -66,6 +66,7 @@ class LanguageSpec:
     excluded_suffixes: tuple[str, ...] = ()
     excluded_prefixes: tuple[str, ...] = ()
     excluded_names: tuple[str, ...] = ()
+    inline_tests: Callable[[Node], list[Node]] | None = None  # test nodes written inside a source file (Rust `#[cfg(test)] mod`)
     module_depth: int = 1  # folders below the shared root that name a module (Python packages: 2)
 
 
@@ -167,7 +168,7 @@ def _php_imports(node: Node, src: bytes) -> list[str]:
     for clause in _all(node, ("namespace_use_clause",)):
         qualified = _first(clause, {"qualified_name"})
         name = text_of(qualified, src) if qualified is not None else text_of(_first(clause, {"name"}), src)
-        if prefix and qualified is None:
+        if prefix:
             name = f"{prefix}\\{name}"
         out.append(name.lstrip("\\"))
     return out
@@ -179,7 +180,8 @@ def _rust_use_paths(node: Node, src: bytes, prefix: str) -> list[str]:
         path = text_of(node, src)
         return [f"{prefix}::{path}" if prefix else path]
     if t == "use_as_clause":
-        return _rust_use_paths(node.child_by_field_name("path") or node.named_children[0], src, prefix)
+        path = node.child_by_field_name("path")
+        return _rust_use_paths(path, src, prefix) if path is not None else []
     if t == "use_wildcard":
         inner = node.named_children[0] if node.named_children else None
         return _rust_use_paths(inner, src, prefix) if inner is not None else [prefix]
@@ -247,6 +249,19 @@ def _go_owner(node: Node, src: bytes) -> str | None:
     receiver = node.child_by_field_name("receiver")
     t = _first(receiver, {"type_identifier"}) if receiver is not None else None
     return text_of(t, src) if t is not None else None
+
+
+def _rust_inline_tests(node: Node) -> list[Node]:
+    """The `#[cfg(test)]` attributes of a `mod`: the grammar puts them inside the item or just before it."""
+    if node.type != "mod_item":
+        return []
+    attribute = lambda n: n.type.startswith("attribute")
+    marks = [c for c in node.children if attribute(c)]
+    before = node.prev_named_sibling
+    while before is not None and (attribute(before) or "comment" in before.type):
+        marks.append(before)
+        before = before.prev_named_sibling
+    return [m for m in marks if attribute(m) and re.search(rb"\bcfg\s*\(\s*test\s*\)", m.text)]
 
 
 def _rust_owner(node: Node, src: bytes) -> str | None:
@@ -348,7 +363,7 @@ GENERIC_SPECS: tuple[LanguageSpec, ...] = (
         import_types=("use_declaration", "mod_item"), imports=_rust_imports,
         decision_types=_COMMON_DECISIONS, owner=_rust_owner,
         self_fields=_member_self_fields("field_expression", ("self",)),
-        build_markers=("Cargo.toml",),
+        build_markers=("Cargo.toml",), inline_tests=_rust_inline_tests,
     ),
     LanguageSpec(
         name="ruby", grammar="ruby", extensions=(".rb",), prefix="rb", strategy="ruby",
@@ -404,7 +419,19 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
     root = _get_cached_parser(spec.grammar).parse(raw).root_node
     imports: list[str] = []
     import_lines: dict[str, int] = {}
+    test_lines: set[int] = set()  # lines of tests written inside the file: neither code nor imports of the file
+    skipped: list[Node] = []
+    if spec.inline_tests is not None:
+        for node in _all(root, ("mod_item",)):
+            marks = spec.inline_tests(node)
+            if marks:
+                skipped.append(node)
+                for part in (node, *marks):
+                    test_lines.update(range(part.start_point[0] + 1, part.end_point[0] + 2))
+    inside_tests = lambda n: any(t.start_byte <= n.start_byte and n.end_byte <= t.end_byte for t in skipped)
     for node in _all(root, spec.import_types):
+        if skipped and inside_tests(node):
+            continue
         for spec_text in spec.imports(node, raw):
             if spec_text and spec_text not in import_lines:
                 imports.append(spec_text)
@@ -447,6 +474,8 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
 
     def walk(node: Node, current: ClassInfo | None) -> None:
         t = node.type
+        if skipped and node in skipped:
+            return
         if t in spec.class_types:
             cls = ClassInfo(
                 name=name_of(node, raw),
@@ -484,7 +513,7 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
         import_lines=import_lines,
         classes=classes,
         methods=methods,
-        loc=_count_non_blank_loc(text),
+        loc=_count_non_blank_loc("\n".join(l for n, l in enumerate(text.splitlines(), 1) if n not in test_lines)),
         total_lines=len(text.splitlines()) or 1,
         lcom=max((c.lcom for c in classes), default=0.0),
     )

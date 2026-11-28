@@ -37,11 +37,15 @@ async function check(name, fn) {
 
 const browser = await chromium.launch()
 const context = await browser.newContext({ viewport: { width, height } })
-const page = await context.newPage()
-page.on('console', (msg) => {
-  if (msg.type() === 'error') consoleErrors.push(`console: ${msg.text()}`)
-})
-page.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`))
+// every page reports console errors and uncaught exceptions; any of them fails the run (#74)
+const watch = (target) => {
+  target.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(`console: ${msg.text()}`)
+  })
+  target.on('pageerror', (error) => consoleErrors.push(`pageerror: ${error.message}`))
+  return target
+}
+const page = watch(await context.newPage())
 console.log(`QA ${base} at ${width}x${height}; repos: ${repositories.map((r) => r.slug).join(', ')}`)
 
 async function open(route) {
@@ -251,7 +255,7 @@ if (repositories.length > 1) {
       await route.continue()
     })
     // Fresh page so nothing is cached.
-    const fresh = await context.newPage()
+    const fresh = watch(await context.newPage())
     await fresh.goto(`${base}/#/${repositories[0].slug}/overview`)
     await fresh.waitForTimeout(100)
     await fresh.evaluate((slug) => { window.location.hash = `#/${slug}/overview` }, other.slug)
@@ -306,8 +310,6 @@ await check('prefers-reduced-motion disables animation and transitions', async (
 
 console.log('\nCONSOLE ERRORS:', consoleErrors.length ? `\n${consoleErrors.join('\n')}` : 'none')
 console.log('FAILURES:', failures.length)
-if (failures.length) {
-  console.log(failures.join('\n'))
-  process.exitCode = 1
-}
+if (failures.length) console.log(failures.join('\n'))
+if (failures.length || consoleErrors.length) process.exitCode = 1
 await browser.close()

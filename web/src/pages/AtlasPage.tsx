@@ -44,6 +44,15 @@ export function AtlasPage({ bundle, initialModuleId, initialFileId, navigate }: 
   const [selectedFileId, setSelectedFileId] = useState<string | null>(initialFile?.id ?? null)
   const [blastModuleIds, setBlastModuleIds] = useState<string[] | null>(null)
 
+  const moduleNames = useMemo(
+    () => Object.fromEntries(graph.modules.map((m) => [m.id, m.name])),
+    [graph.modules]
+  )
+  const couplingCount = useMemo(() => {
+    const ids = new Set(graph.modules.map((m) => m.id))
+    return graph.edges.filter((edge) => ids.has(edge.source_id) && ids.has(edge.target_id)).length
+  }, [graph.modules, graph.edges])
+  const knownFileIds = useMemo(() => new Set(graph.files.map((f) => f.id)), [graph.files])
   const selectedModule = graph.modules.find((module) => module.id === selectedModuleId) ?? null
   const selectedFile = graph.files.find((file) => file.id === selectedFileId) ?? null
   const moduleFiles = useMemo(
@@ -145,11 +154,7 @@ export function AtlasPage({ bundle, initialModuleId, initialFileId, navigate }: 
           <div>
             <span className="atlas-stat__value">
               {String(
-                graph.edges.filter(
-                  (edge) =>
-                    graph.modules.some((module) => module.id === edge.source_id) &&
-                    graph.modules.some((module) => module.id === edge.target_id)
-                ).length
+                couplingCount
               ).padStart(2, '0')}
             </span>
             <span className="atlas-stat__label">Couplings</span>
@@ -285,9 +290,9 @@ export function AtlasPage({ bundle, initialModuleId, initialFileId, navigate }: 
               }}
               onShowBlastRadius={showBlastRadius}
               blastActive={blastModuleIds !== null}
-              moduleNames={Object.fromEntries(graph.modules.map((m) => [m.id, m.name]))}
+              moduleNames={moduleNames}
               inspection={report.file_inspections?.[selectedFile.id]}
-              knownFileIds={new Set(graph.files.map((f) => f.id))}
+              knownFileIds={knownFileIds}
               onJumpToFile={selectFile}
               relatedFindings={selectedModuleFileFindings}
               onOpenFinding={(findingId) =>

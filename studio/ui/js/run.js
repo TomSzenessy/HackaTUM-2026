@@ -20,7 +20,6 @@
     ["score", "ai"], ["ai", "save"],
   ];
   const BY_ID = Object.fromEntries(NODES.map((n) => [n.id, n]));
-  const ORDER = ["clone", "scan", "parse", "graph", "history", "safety", "meaning", "score", "ai", "save"];
   const R = 42, CIRC = 2 * Math.PI * R;
 
   const costNote = (index, o) => {
@@ -76,7 +75,7 @@
       const caption = s("text", { class: "pipe-label", x: n.x, y: n.y + R + 21, "text-anchor": "middle" }, n.label);
       const g = s("g", { class: "pipe-node", tabindex: "0", role: "button", "aria-label": `${n.label}: ${n.desc}`, onclick: () => onSelect(n.id) },
         bg, track, arc, num, unit, caption);
-      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(n.id); } });
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) g.dispatchEvent(new MouseEvent("click", { bubbles: true })); } });
       nodeLayer.append(g);
       nodeEls[n.id] = { g, arc, num, unit };
     }

@@ -31,7 +31,6 @@ class KeyHit:
 class JsSource:
     def __init__(self, text: str) -> None:
         self.text = text
-        self.close: dict[int, int] = {}
         self.parent: dict[int, int | None] = {}  # bracket open -> enclosing bracket open
         self.keys: list[KeyHit] = []
         self._scan()
@@ -100,7 +99,7 @@ class JsSource:
                 stack.append(i)
             elif c in "}])":
                 if stack:
-                    self.close[stack.pop()] = i
+                    stack.pop()
             elif c in _IDENT_START:
                 j = i
                 while j < n and t[j] in _IDENT:

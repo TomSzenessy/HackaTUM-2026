@@ -24,3 +24,10 @@ work is complete.
 A good handoff lets the next actor take one useful action without the original
 conversation. A bad handoff restates the repository, assumes shared context, or
 claims verification that was not run.
+
+## Feature branch handoffs (2026-11-28)
+
+Both entries record the state before integration. Use the merge PR and the linked issues for current status.
+
+- [Claude — `features/claude`](./2026-11-28-features-claude.md)
+- [Codex — `features/codex`](./2026-11-28-features-codex.md)

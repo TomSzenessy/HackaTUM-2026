@@ -2,7 +2,10 @@
 
 Java, TypeScript/JavaScript, Python, and C/C++ go through the engine's canonical language plugins
 (`engine.analysis.graph`), so both surfaces share one parser and import resolver (#60). Every other
-language family (Kotlin/Scala, Go, Rust, C#, PHP, Ruby, Swift, Dart) has a lightweight resolver here.
+language family (Kotlin/Scala, Go, Rust, C#, PHP, Ruby, Swift, Dart) is resolved here on purpose: these
+resolvers follow the names a file uses (same package, namespace or module), where the engine's strategies
+link only what an import statement names. The engine still parses all of them except Dart
+(see "Language ownership" in `studio/README.md`).
 """
 import posixpath
 import re

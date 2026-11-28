@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import type { Route, RouteName } from '../types'
 
 const DEFAULT_REPO = 'artemis'
@@ -61,7 +61,7 @@ export function useRoute(): {
     }
   }, [route])
 
-  const navigate = (next: Route, options?: { replace?: boolean }) => {
+  const navigate = useCallback((next: Route, options?: { replace?: boolean }) => {
     const hash = routeToHash(next)
     if (hash === window.location.hash) {
       window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
@@ -74,7 +74,7 @@ export function useRoute(): {
     } else {
       window.location.hash = hash
     }
-  }
+  }, [])
 
   return { route, navigate }
 }
