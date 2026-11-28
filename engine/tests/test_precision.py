@@ -212,3 +212,24 @@ def test_lowercase_ts_constants_module_is_constants(tmp_path: Path) -> None:
     pf = parse_source_file(SourceFile(rel_path="packages/lib/constants.ts", abs_path=path, language="typescript",
                                       module="web:packages/lib", layer="shared"))
     assert classify_role(pf) == "constants"
+
+
+def test_flat_long_class_is_not_a_hotspot_but_branchy_one_is(tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    from engine.scoring import rank_top_findings
+
+    flat = _parse(tmp_path, "src/main/java/a/Flat.java", "package a;\nclass Flat {\n" + "\n".join(
+        f"  void m{i}() {{ int x{i} = {i}; x{i}++; x{i}++; x{i}++; }}" for i in range(80)) + "\n}\n")
+    branchy_body = "\n".join(f"    if (x == {i}) {{ y += {i}; }}" for i in range(15))
+    branchy = _parse(tmp_path, "src/main/java/a/Branchy.java",
+                     f"package a;\nclass Branchy {{\n  int run(int x) {{\n    int y = 0;\n{branchy_body}\n    return y;\n  }}\n}}\n")
+    graph = SimpleNamespace(
+        module_cycles=[], file_cycles=[], edges=[], layer_violations=[], archunit_violations=[],
+        file_fan_in={flat.source.rel_path: 5, branchy.source.rel_path: 5}, file_fan_out={}, module_fan_in={},
+    )
+    git = SimpleNamespace(file_churn={flat.source.rel_path: 9, branchy.source.rel_path: 9},
+                          file_lines_changed={}, cochange_pairs=[])
+    titles = [f.title for f in rank_top_findings([flat, branchy], graph, git)]
+    assert any("Branchy.java" in t for t in titles)
+    assert not any("Flat.java" in t for t in titles)

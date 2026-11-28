@@ -162,8 +162,9 @@ COCHANGE_MAX_FILES_PER_COMMIT: int = 25  # Ignore giant formatting/rename commit
 COCHANGE_MIN_CONFIDENCE: float = 0.35
 
 # Hotspot thresholds.
-HOTSPOT_MIN_LOC: int = 200
-HOTSPOT_MIN_FAN_IN: int = 3
+# Complexity x churn hotspots (#16): a method this branchy, or a file this branchy in total.
+HOTSPOT_MIN_METHOD_COMPLEXITY: int = 10
+HOTSPOT_MIN_FILE_COMPLEXITY: int = 60
 HOTSPOT_MIN_LCOM: float = 0.55
 
 # LLM pricing (EUR per 1M tokens) for cost transparency.

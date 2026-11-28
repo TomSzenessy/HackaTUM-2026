@@ -58,3 +58,23 @@ export const helper = (x: number) => x * 2;
     assert "url" not in cls.fields and "retries" not in cls.fields and "plain" not in cls.fields
     names = {m.method_name for m in pf.methods}
     assert {"load", "save", "helper"} <= names
+
+
+def test_cyclomatic_complexity_java_and_ts(tmp_path: Path) -> None:
+    java = """package a;
+class C {
+  int f(int x, boolean b) {
+    if (x > 0 && b) { return 1; }
+    for (int i = 0; i < x; i++) { x--; }
+    try { g(); } catch (Exception e) { return 2; }
+    switch (x) { case 1: return 3; case 2: return 4; default: return x > 5 ? 6 : 7; }
+  }
+}
+"""
+    # 1 + if + && + for + catch + 3 switch labels (case, case, default) + ternary = 9
+    pf = _parse(tmp_path, "C.java", java, "java")
+    assert pf.methods[0].complexity == 9
+    ts = "export function h(a: number, b?: string) {\n  if (a || b) { return 1; }\n  while (a) { a--; }\n  return b ?? 'x';\n}\n"
+    # 1 + if + || + while + ?? = 5
+    pf_ts = _parse(tmp_path, "h.ts", ts, "typescript")
+    assert pf_ts.methods[0].complexity == 5

@@ -20,6 +20,7 @@ class MethodInfo:
     end_line: int  # 1-indexed
     loc: int
     referenced_fields: set[str] = field(default_factory=set)
+    complexity: int = 1  # McCabe cyclomatic complexity of the body (#16)
 
 
 @dataclass
@@ -123,6 +124,32 @@ def _collect_identifiers(node: Node, src: bytes, out: set[str]) -> None:
             stack.extend(curr.children)
 
 
+_DECISION_NODES = frozenset({
+    "if_statement", "for_statement", "enhanced_for_statement", "for_in_statement", "while_statement",
+    "do_statement", "catch_clause", "conditional_expression", "ternary_expression", "switch_label",
+    "switch_case", "case_clause", "switch_rule",
+})
+_BOOLEAN_OPERATORS = frozenset({"&&", "||", "??"})
+
+
+def cyclomatic_complexity(body: Node | None, src: bytes) -> int:
+    """1 + decision points (branches, loops, catches, case labels, ternaries, && / || / ??) (#16)."""
+    if body is None:
+        return 1
+    count = 1
+    stack = [body]
+    while stack:
+        node = stack.pop()
+        if node.type in _DECISION_NODES:
+            count += 1
+        elif node.type in ("binary_expression",):
+            operator = node.child_by_field_name("operator")
+            if operator is not None and _node_text(operator, src) in _BOOLEAN_OPERATORS:
+                count += 1
+        stack.extend(node.children)
+    return count
+
+
 def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
     parser = _get_cached_parser("java")
     tree = parser.parse(raw_bytes)
@@ -211,6 +238,7 @@ def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
                 end_line=end_l,
                 loc=mloc,
                 referenced_fields=refs,
+                complexity=cyclomatic_complexity(body, raw_bytes),
             )
             all_methods.append(minfo)
             if current_class is not None:
@@ -261,6 +289,7 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
             end_line=node.end_point[0] + 1,
             loc=_count_non_blank_loc(_node_text(node, raw_bytes)),
             referenced_fields=refs,
+            complexity=cyclomatic_complexity(body, raw_bytes),
         )
         all_methods.append(minfo)
         if owner is not None:
@@ -350,6 +379,7 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
                 end_line=end_l,
                 loc=mloc,
                 referenced_fields=refs,
+                complexity=cyclomatic_complexity(body, raw_bytes),
             )
             all_methods.append(minfo)
             if current_class is not None:

@@ -11,9 +11,9 @@ from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 
 from engine.config import (
-    HOTSPOT_MIN_FAN_IN,
+    HOTSPOT_MIN_FILE_COMPLEXITY,
     HOTSPOT_MIN_LCOM,
-    HOTSPOT_MIN_LOC,
+    HOTSPOT_MIN_METHOD_COMPLEXITY,
     SEVERITY_WEIGHTS,
 )
 from engine.git_forensics import GitForensics
@@ -604,27 +604,31 @@ def rank_top_findings(
             )
         )
 
-    # 4. Architectural hotspots (high LOC + Fan-In + LCOM + Churn)
+    # 4. Complexity x churn hotspots (#16): complex, frequently changed, widely used logic.
     for pf in parsed_files:
         rel = pf.source.rel_path
         if not allowed("hotspot", roles.get(rel, "logic")):
             continue
+        behaviour = [m for m in pf.methods if m.complexity > 1 or m.loc > 4]
+        total_cc = sum(m.complexity for m in behaviour)
+        max_cc = max((m.complexity for m in behaviour), default=0)
         fan_in = graph.file_fan_in.get(rel, 0)
         churn = git_data.file_churn.get(rel, 0)
-        if pf.loc < HOTSPOT_MIN_LOC and not (fan_in >= HOTSPOT_MIN_FAN_IN and pf.lcom >= HOTSPOT_MIN_LCOM):
-            continue
-        if fan_in < 1 and pf.lcom < HOTSPOT_MIN_LCOM:
+        if max_cc < HOTSPOT_MIN_METHOD_COMPLEXITY and total_cc < HOTSPOT_MIN_FILE_COMPLEXITY:
+            continue  # long but flat files (data holders, mappers) are not hotspots
+        if fan_in < 1 and churn < 2:
             continue
 
         reach = max(1, fan_in)
         eff_churn = max(1, churn)
-        sev = SEVERITY_WEIGHTS["hotspot"] * (1.0 + pf.lcom) * min(2.0, pf.loc / 300.0)
+        sev = SEVERITY_WEIGHTS["hotspot"] * (1.0 + math.log1p(total_cc) / 2.0) * (1.0 + 0.5 * pf.lcom)
         score = round(sev * reach * max(1.0, eff_churn ** 0.5), 2)
 
-        top_cls = max(pf.classes, key=lambda c: c.loc) if pf.classes else None
-        start_l = top_cls.start_line if top_cls else 1
-        end_l = min(pf.total_lines, (top_cls.start_line + 40) if top_cls else min(40, pf.total_lines))
-        symbol = top_cls.name if top_cls else PurePosixPath(rel).stem
+        worst = sorted(behaviour, key=lambda m: (-m.complexity, m.start_line))[:3]
+        name = PurePosixPath(rel).name
+        symbol = (worst[0].class_name or PurePosixPath(rel).stem) if worst else PurePosixPath(rel).stem
+        worst_text = ", ".join(f"{m.method_name}() CC {m.complexity} (lines {m.start_line}-{m.end_line})" for m in worst)
+        low_cohesion = pf.lcom >= HOTSPOT_MIN_LCOM
 
         candidates.append(
             DeterministicFinding(
@@ -632,36 +636,39 @@ def rank_top_findings(
                 category="hotspot",
                 severity=_severity_label(score, "hotspot"),
                 title=(
-                    f"Low-cohesion god-file hotspot: {PurePosixPath(rel).name}"
-                    if pf.lcom >= HOTSPOT_MIN_LCOM
-                    else f"High-reach complexity hotspot: {PurePosixPath(rel).name}"
+                    f"{'Low-cohesion complexity' if low_cohesion else 'Complexity'} hotspot: {name} "
+                    f"(CC {total_cc}, changed {churn}x)"
                 ),
                 score=score,
                 score_breakdown=ScoreBreakdown(
                     severity=round(sev, 2), reach=float(reach), churn=float(eff_churn)
                 ),
                 deterministic_facts=[
-                    f"{rel} has {pf.loc} LOC, {len(pf.methods)} methods, and LCOM = {pf.lcom:.2f}.",
-                    f"Fan-In = {fan_in} dependents, Fan-Out = {graph.file_fan_out.get(rel, 0)} imports.",
-                    f"Git churn = {churn} commits ({git_data.file_lines_changed.get(rel, 0)} lines modified).",
+                    f"{rel}: total cyclomatic complexity {total_cc} across {len(behaviour)} methods; "
+                    f"most complex: {worst_text}.",
+                    f"Changed in {churn} of the analysed commits ({git_data.file_lines_changed.get(rel, 0)} lines); "
+                    f"Fan-In = {fan_in} dependents, Fan-Out = {graph.file_fan_out.get(rel, 0)}.",
+                    f"{pf.loc} LOC, LCOM = {pf.lcom:.2f}.",
                 ],
                 affected_nodes=[rel, pf.source.module],
                 affected_edges=[],
                 evidence_refs=[
                     EvidenceRef(
                         file=rel,
-                        start_line=start_l,
-                        end_line=end_l,
-                        symbol=symbol,
-                        note=f"LOC={pf.loc}, LCOM={pf.lcom:.2f}, Fan-In={fan_in}",
+                        start_line=m.start_line,
+                        end_line=m.end_line,
+                        symbol=f"{m.class_name + '.' if m.class_name else ''}{m.method_name}",
+                        note=f"cyclomatic complexity {m.complexity}",
                     )
-                ],
+                    for m in worst[:2]
+                ] or [EvidenceRef(file=rel, start_line=1, end_line=min(pf.total_lines, 40), symbol=symbol)],
                 default_diagnosis=(
-                    f"{symbol} concentrates high complexity (LOC={pf.loc}, LCOM={pf.lcom:.2f}) "
-                    f"while acting as a high-reach dependency (Fan-In={fan_in})."
+                    f"{symbol} combines high branching complexity (CC {total_cc}, worst method CC {max_cc}) with "
+                    f"frequent change ({churn} commits) and wide use (Fan-In {fan_in}): every edit is risky and ripples."
                 ),
                 default_fix=(
-                    f"Split {symbol} along cohesive field/method clusters into smaller single-responsibility services."
+                    f"Extract the branches of {worst[0].method_name if worst else symbol}() into small, separately tested "
+                    "strategies or helpers, and add tests before the next change."
                 ),
             )
         )
