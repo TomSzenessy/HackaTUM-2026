@@ -670,3 +670,21 @@ def test_a_failed_model_listing_is_retried_soon(monkeypatch):
     assert server.embedding_models() == []
     assert calls[0]["timeout"] <= 5 and calls[0]["max_retries"] == 1
     assert server.MODELS["at"] - __import__("time").time() <= 61
+
+
+def test_every_symbol_records_where_it_ends(analysed):
+    """The code view highlights a symbol from its first to its last line (#37)."""
+    _, data = analysed
+    symbols = [s for per_file in data["files"]["symbols"] for s in per_file]
+    assert symbols
+    for name, start, loc, _difficulty, end in symbols:
+        assert end >= start, name
+
+
+def test_typescript_arrow_functions_and_function_expressions_are_symbols(tmp_path):
+    """Exported arrow functions and function expressions appear in the code view's symbol list (#37, from #38)."""
+    path = tmp_path / "cli.tsx"
+    path.write_text("export const run = async (args: string[]) => {\n  return args.length\n}\n"
+                    "export const helper = function named(x: number) {\n  return x + 1\n}\n")
+    names = [m["name"] for m in source.parse(SourceFile("cli.tsx", path, "tsx", "", "unknown")).fns]
+    assert "run" in names and "named" in names

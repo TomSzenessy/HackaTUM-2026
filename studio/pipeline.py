@@ -869,8 +869,10 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     detail = {"about": [about[p] for p in paths],
               "tests": [tested_by.get(p, [])[:6] for p in paths],
               "commits": [commits.get(p, [])[:6] for p in paths],
-              "symbols": [sorted([[c.name, c.start_line, c.loc, None] for c in units[p].parsed.classes]
-                                 + [[m["name"] + "()", m["start"], m["loc"], m["cog"]] for m in units[p].fns], key=lambda s: s[1]) for p in paths],
+              # [name, start line, lines of code, difficulty or None for a type, end line (#37)]
+              "symbols": [sorted([[c.name, c.start_line, c.loc, None, c.end_line] for c in units[p].parsed.classes]
+                                 + [[m["name"] + "()", m["start"], m["loc"], m["cog"], m.get("end", m["start"] + max(1, m["loc"]) - 1)]
+                                    for m in units[p].fns], key=lambda s: s[1]) for p in paths],
               "uses": {f"{idx[a]}>{idx[b]}": names for a, b in fg.edges if (names := list(compare.used_names(units[a], units[b]))[:6])}}
     if sem:
         core["files"].update({"x": sem["x"], "y": sem["y"], "cluster": sem["cluster"]})

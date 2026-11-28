@@ -74,24 +74,48 @@
     return spots.sort((a, b) => a.from - b.from).filter((x, k, all) => !all.slice(0, k).some((y) => y.from === x.from && y.to === x.to && y.label === x.label));
   };
 
+  /* Address of one symbol in a file: `code/<path>:@<name>`; back and direct links land on it (#37). */
+  CG.symbolHref = (path, name) => CG.href("code", `${path}:@${name}`);
+
+  /* repo › module › file › symbol: where this code sits, each step a link back up (#37) */
+  const breadcrumb = (repo, path, i, symbol) => {
+    const steps = [h("a", { href: CG.href("overview") }, repo.meta.name || repo.meta.slug)];
+    if (i !== undefined) {
+      const module = repo.modules[repo.files.mod[i]];
+      steps.push(h("a", { href: CG.href("files", "module:" + module.id) }, CG.moduleName(i)));
+      steps.push(symbol ? h("a", { href: CG.href("code", path) }, base(path)) : h("span", { "aria-current": "page" }, base(path)));
+    } else steps.push(h("a", { href: CG.href("files") }, "All files"), h("span", { "aria-current": symbol ? null : "page" }, base(path)));
+    if (symbol) steps.push(h("span", { "aria-current": "page" }, symbol));
+    const items = steps.flatMap((step, k) => (k ? [h("span", { class: "sep", "aria-hidden": "true" }, "›"), step] : [step]));
+    return h("nav", { class: "crumbs small", "aria-label": "Breadcrumb" }, items,
+      i !== undefined ? h("a", { class: "crumbs-about", href: CG.fileHref(i) }, `About ${base(path)} →`) : null);
+  };
+
   CG.views.code = async (arg) => {
     const repo = CG.state.repo;
-    const m = /^(.*?)(?::L(\d+)-(\d+))?$/.exec(arg || "");
-    const path = m[1], from = m[2] ? Number(m[2]) : null, to = m[3] ? Number(m[3]) : null;
-    const i = repo.byPath.get(path);
+    const m = /^(.*?)(?::@(.+?))?(?::L(\d+)-(\d+))?$/.exec(arg || "");
+    const path = m[1], i = repo.byPath.get(path);
     const [text, detail] = await Promise.all([CG.fileText(path), CG.loadDetail(repo.meta.slug)]);
-    const back = h("a", { href: i === undefined ? CG.href("files") : CG.fileHref(i) }, i === undefined ? "← All files" : `← About ${base(path)}`);
+    const symbols = i === undefined ? [] : detail.symbols[i] || [];
+    const symbol = m[2] ? symbols.find(([name]) => name === m[2]) : null;
+    /* a symbol spans its own lines; an unknown one falls back to the whole file with a notice */
+    const from = symbol ? symbol[1] : m[3] ? Number(m[3]) : null;
+    const to = symbol ? symbol[4] ?? symbol[1] + Math.max(1, symbol[2]) - 1 : m[4] ? Number(m[4]) : null;  // older reports have no end line
+    const back = breadcrumb(repo, path, i, symbol ? symbol[0] : null);
     if (text === null) return h("div", { class: "view" }, back, CG.noSource(path));
     const spots = spotsOf(path);
     const ranges = [...(from ? [{ from, to, kind: "focus" }] : []), ...spots.map((x) => ({ from: x.from, to: x.to, kind: "problem", label: x.label }))];
     const viewer = CG.viewer(path, text, ranges, { height: "calc(100vh - 210px)" });
-    const symbols = i === undefined ? [] : detail.symbols[i];
+    const missing = m[2] && !symbol ? h("p", { class: "note-line", role: "status" }, `${m[2]} is not in this version of ${base(path)}; showing the whole file.`) : null;
     const jump = (line, end, title, sub) => h("button", { class: "item jump", onclick: () => viewer.show(line, end) }, h("span", { class: "stack tight" }, h("span", { class: "strong" }, title), h("span", { class: "small muted" }, sub)));
     const rail = h("div", { class: "stack" },
       spots.length ? h("div", { class: "card stack" }, h("h2", {}, plural(spots.length, "marked place")),
         h("div", { class: "list rail" }, spots.map((x) => h("div", { class: "spot" }, jump(x.from, x.to, x.label, `line ${x.from}${x.to > x.from ? "–" + x.to : ""}`), h("a", { class: "small", href: CG.href("fix", x.finding.id) }, x.finding.title + " →"))))) : null,
-      symbols.length ? h("div", { class: "card stack" }, h("h2", {}, "Jump to"), h("div", { class: "list rail" }, symbols.map(([name, line, , cog]) => jump(line, line, name, cog === null ? `type · line ${line}` : `line ${line} · difficulty ${cog}`)))) : null);
-    const root = h("div", { class: "view" }, back, h("h1", { class: "path" }, path), h("div", { class: "codepage" }, viewer.el, rail));
+      symbols.length ? h("div", { class: "card stack" }, h("h2", {}, "Jump to"), h("div", { class: "list rail" }, symbols.map(([name, line, , cog]) =>
+        /* a link, not a button: it gets its own address, so back and shared links return to this symbol */
+        h("a", { class: "item jump", href: CG.symbolHref(path, name), "aria-current": name === symbol?.[0] ? "true" : null },
+          h("span", { class: "stack tight" }, h("span", { class: "strong" }, name), h("span", { class: "small muted" }, cog === null ? `type · line ${line}` : `line ${line} · difficulty ${cog}`)))))) : null);
+    const root = h("div", { class: "view" }, back, h("h1", { class: "path" }, symbol ? `${path} · ${symbol[0]}` : path), missing, h("div", { class: "codepage" }, viewer.el, rail));
     root.onMount = () => { const target = from || spots[0]?.from; if (target) viewer.show(target, to || target, false); };
     return root;
   };

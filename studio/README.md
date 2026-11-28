@@ -132,9 +132,12 @@ with `npm ci --prefix web` and `web/node_modules/.bin/playwright install chromiu
 ```bash
 node studio/tests/responsive.cjs http://127.0.0.1:4177 .agent/reviews/studio-responsive
 node studio/tests/runtime.cjs http://127.0.0.1:4177 [slug]
+node studio/tests/navigation.cjs http://127.0.0.1:4177 [slug]
 node studio/tests/a11y.cjs http://127.0.0.1:4177 [slug]
 ```
 
+`navigation.cjs` checks the code view's breadcrumb (repo › module › file › symbol), symbol links
+(`#/<repo>/code/<path>:@<symbol>`), browser back and the notice for an unknown symbol.
 `runtime.cjs` opens every tab and criterion page plus malformed addresses (`map/file:abc`,
 `map/layout:meaning` without embeddings, `code/…:L0-5`) and fails on an uncaught error, the
 "could not be shown" card or a literal `null` in the page.
