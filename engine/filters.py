@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from engine.config import (
@@ -118,16 +118,65 @@ def is_excluded_path(rel_path: str, filename: str) -> bool:
     return False
 
 
+MIN_BUILD_ROOTS = 3  # fewer declared build units than this: fall back to package/folder modules
+
+
+def _nearest_root(rel_path: str, roots: set[str]) -> str | None:
+    parts = rel_path.split("/")[:-1]
+    for i in range(len(parts), -1, -1):
+        candidate = "/".join(parts[:i])
+        if candidate in roots:
+            return candidate
+    return None
+
+
+def apply_build_modules(files: list[SourceFile], package_roots: set[str]) -> list[SourceFile]:
+    """Use the repository's declared build units as intended modules when it has several (#5, #15).
+
+    Java: every directory holding `src/main/java` is a Maven/Gradle module (keycloak has ~90).
+    TypeScript: every non-root directory holding a `package.json` is a workspace package
+    (cal.com's apps/* and packages/*). A single-unit repository (Artemis) keeps the package-
+    and folder-based modules from `infer_module`.
+    """
+    java_roots = {
+        f.rel_path.split("/src/main/java/", 1)[0]
+        for f in files
+        if f.language == "java" and "/src/main/java/" in f"/{f.rel_path}"
+    }
+    java_roots = {"" if r.startswith("src/main/java") else r for r in java_roots}
+    ts_roots = {r for r in package_roots if r}
+    ts_used = {
+        root for f in files if f.language in ("typescript", "tsx")
+        if (root := _nearest_root(f.rel_path, ts_roots)) is not None
+    }
+    out: list[SourceFile] = []
+    for f in files:
+        module = f.module
+        if f.language == "java" and len(java_roots) >= MIN_BUILD_ROOTS and "/src/main/java/" in f"/{f.rel_path}":
+            root = f.rel_path.split("/src/main/java/", 1)[0] if not f.rel_path.startswith("src/main/java/") else ""
+            module = f"java:{root or 'root'}"
+        elif f.language in ("typescript", "tsx") and len(ts_used) >= MIN_BUILD_ROOTS:
+            root = _nearest_root(f.rel_path, ts_roots)
+            if root:
+                module = f"web:{root}"
+        out.append(replace(f, module=module) if module != f.module else f)
+    return out
+
+
 def discover_source_files(repo_root: Path) -> list[SourceFile]:
     """Deterministically walk repo_root and return filtered SourceFile objects."""
     repo_root = repo_root.resolve()
     discovered: list[SourceFile] = []
+    package_roots: set[str] = set()
 
     for dirpath, dirnames, filenames in os.walk(repo_root):
         # Prune excluded directories in-place (sorted for determinism)
         dirnames[:] = sorted(
             d for d in dirnames if d not in EXCLUDED_DIRS and not d.startswith(".")
         )
+        if "package.json" in filenames:
+            rel_dir = Path(dirpath).relative_to(repo_root).as_posix()
+            package_roots.add("" if rel_dir == "." else rel_dir)
         for fname in sorted(filenames):
             ext = Path(fname).suffix.lower()
             language = EXTENSION_TO_LANGUAGE.get(ext)
@@ -159,7 +208,7 @@ def discover_source_files(repo_root: Path) -> list[SourceFile]:
             )
 
     discovered.sort(key=lambda sf: sf.rel_path)
-    return discovered
+    return apply_build_modules(discovered, package_roots)
 
 
 def discover_archunit_files(repo_root: Path) -> list[Path]:
@@ -174,3 +223,4 @@ def discover_archunit_files(repo_root: Path) -> list[Path]:
             if fname.endswith(".java") and ("Architecture" in fname or "ArchUnit" in fname or "ArchTest" in fname):
                 archunit_files.append(Path(dirpath) / fname)
     return archunit_files
+

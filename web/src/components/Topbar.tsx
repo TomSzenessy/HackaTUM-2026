@@ -126,6 +126,19 @@ function RunReceipt({ meta }: { meta: RepoMeta }) {
               </dd>
             </div>
             <div>
+              <dt>Imports resolved</dt>
+              <dd>
+                {Object.entries(meta.import_resolution ?? {}).length === 0
+                  ? '—'
+                  : Object.entries(meta.import_resolution ?? {}).map(([lang, pct], i) => (
+                      <span key={lang}>
+                        {i > 0 && <span> · </span>}
+                        {pct}% {lang === 'typescript' ? 'TS' : 'Java'}
+                      </span>
+                    ))}
+              </dd>
+            </div>
+            <div>
               <dt>Model spend</dt>
               <dd>
                 €{meta.llm_cost_eur.toFixed(2)} <span>·</span>{' '}

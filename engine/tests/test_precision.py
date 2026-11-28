@@ -87,3 +87,119 @@ def test_cycle_cut_is_the_thin_back_edge_and_ignores_entry_point() -> None:
     assert scc == ["a", "b", "c", "d"]
     assert [(a, b, len(es)) for a, b, es in cuts] == [("d", "a", 1)]
     assert cuts[0][2][0].source_file == "d/Back.java"
+
+
+def test_build_units_become_modules_when_repo_declares_several(tmp_path: Path) -> None:
+    from engine.filters import discover_source_files
+
+    for unit in ("core", "services", "model/jpa"):
+        d = tmp_path / unit / "src/main/java/org/acme/x"
+        d.mkdir(parents=True)
+        (d / "A.java").write_text("package org.acme.x;\nclass A {}\n", encoding="utf-8")
+        (tmp_path / unit / "pom.xml").write_text("<project/>", encoding="utf-8")
+    for pkg in ("apps/web", "packages/ui", "packages/lib"):
+        d = tmp_path / pkg / "src"
+        d.mkdir(parents=True)
+        (tmp_path / pkg / "package.json").write_text("{}", encoding="utf-8")
+        (d / "index.ts").write_text("export const a = 1;\n", encoding="utf-8")
+    modules = {f.rel_path: f.module for f in discover_source_files(tmp_path)}
+    assert modules["model/jpa/src/main/java/org/acme/x/A.java"] == "java:model/jpa"
+    assert modules["packages/ui/src/index.ts"] == "web:packages/ui"
+
+
+def test_single_build_unit_keeps_package_modules(tmp_path: Path) -> None:
+    from engine.filters import discover_source_files
+
+    d = tmp_path / "src/main/java/de/tum/cit/aet/artemis/exam/service"
+    d.mkdir(parents=True)
+    (d / "ExamService.java").write_text("package x;\nclass ExamService {}\n", encoding="utf-8")
+    modules = {f.rel_path: f.module for f in discover_source_files(tmp_path)}
+    assert set(modules.values()) == {"java:exam"}
+
+
+def test_module_api_rule_is_read_from_archunit_hierarchy(tmp_path: Path) -> None:
+    from engine.graph import check_module_api_violation
+    from engine.parser import extract_module_api_rules
+
+    arch = tmp_path / "src/test/java/a/arch"
+    arch.mkdir(parents=True)
+    (arch / "AbstractArchitectureTest.java").write_text(
+        'abstract class AbstractArchitectureTest { protected static final String APP_PACKAGE = "org.app"; }\n',
+        encoding="utf-8",
+    )
+    (arch / "AbstractModuleAccessArchitectureTest.java").write_text(
+        "public abstract class AbstractModuleAccessArchitectureTest {\n"
+        "  void check() { if (resideOutsideOfPackage(getModuleWithSubpackage()).test(o)) {\n"
+        "    resideInAnyPackage(getModuleApiSubpackage(), getModuleDomainSubpackage(), getModuleDtoSubpackage()); } }\n}\n",
+        encoding="utf-8",
+    )
+    (arch / "ExamApiArchitectureTest.java").write_text(
+        "import org.app.exam.config.ExamApiNotPresentException;\n"
+        "class ExamApiArchitectureTest extends AbstractModuleAccessArchitectureTest {\n"
+        "  public String getModulePackage() { return APP_PACKAGE + \".exam\"; }\n"
+        "  protected Set<Class<?>> getIgnoredClasses() {\n    // explained inline\n    return Set.of(ExamApiNotPresentException.class); }\n}\n",
+        encoding="utf-8",
+    )
+    rules = extract_module_api_rules(sorted(arch.glob("*.java")), tmp_path)
+    assert [(r.module_package, r.allowed_subpackages) for r in rules] == [("org.app.exam", ("api", "domain", "dto"))]
+    assert check_module_api_violation("org.app.quiz.service", "org.app.exam.service", "ExamService", rules)
+    assert check_module_api_violation("org.app.quiz.service", "org.app.exam.api", "ExamApi", rules) is None
+    assert check_module_api_violation("org.app.exam.web", "org.app.exam.service", "ExamService", rules) is None
+    assert check_module_api_violation("org.app.quiz", "org.app.exam.config", "ExamApiNotPresentException", rules) is None
+
+
+def test_select_top_findings_caps_categories_and_normalises() -> None:
+    from engine.scoring import select_top_findings
+
+    findings = [_finding("hotspot", f"H{i}.java", f"h{i}") for i in range(6)] + [
+        _finding("cycle", "C.java", "c0"), _finding("layer_violation", "L.java", "l0")
+    ]
+    for i, f in enumerate(findings):
+        f.score = 1000.0 - i * 10
+    top = select_top_findings(findings, 5)
+    cats = [f.category for f in top]
+    assert cats.count("hotspot") == 3 and "cycle" in cats and "layer_violation" in cats
+    assert top[0].score == 100.0 and all(0 <= f.score <= 100 for f in top)
+    only = select_top_findings([_finding("hotspot", f"H{i}.java", f"x{i}") for i in range(5)], 5)
+    assert len(only) == 5  # a single-category repo still fills the top K
+    assert select_top_findings(findings, 0) == []
+
+
+def test_ts_workspace_and_tsconfig_paths_resolve(tmp_path: Path) -> None:
+    from engine.filters import discover_source_files
+    from engine.graph import build_dependency_graph
+
+    files = {
+        "packages/lib/package.json": '{"name": "@acme/lib"}',
+        "packages/lib/src/index.ts": "export const x = 1;\n",
+        "packages/lib/dates/format.ts": "export const f = 1;\n",
+        "packages/ui/package.json": '{"name": "@acme/ui"}',
+        "packages/ui/src/button.ts": "import { x } from '@acme/lib';\nimport { f } from '@acme/lib/dates/format';\n",
+        "apps/web/package.json": '{"name": "web"}',
+        "apps/web/tsconfig.json": '{ // comment\n "compilerOptions": {"baseUrl": ".", "paths": {"~/*": ["./src/*"],},},}',
+        "apps/web/src/util.ts": "export const u = 1;\n",
+        "apps/web/src/page.ts": "import { u } from '~/util';\nimport React from 'react';\n",
+    }
+    for rel, text in files.items():
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text(text, encoding="utf-8")
+    from engine.parser import parse_source_file
+
+    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path)]
+    graph = build_dependency_graph(parsed)
+    pairs = {(e.source_file, e.target_file) for e in graph.edges}
+    assert ("packages/ui/src/button.ts", "packages/lib/src/index.ts") in pairs
+    assert ("packages/ui/src/button.ts", "packages/lib/dates/format.ts") in pairs
+    assert ("apps/web/src/page.ts", "apps/web/src/util.ts") in pairs
+    assert graph.import_resolution["typescript"] == {"internal": 3, "resolved": 3}
+
+
+def test_java_same_package_reference_creates_edge(tmp_path: Path) -> None:
+    from engine.graph import build_dependency_graph
+    from engine.parser import parse_source_file
+
+    a = _parse(tmp_path, "src/main/java/org/acme/x/A.java", "package org.acme.x;\nclass A {\n  B helper;\n}\n")
+    b = _parse(tmp_path, "src/main/java/org/acme/x/B.java", "package org.acme.x;\nclass B {}\n")
+    graph = build_dependency_graph([a, b])
+    edges = [(e.source_file, e.target_file, e.import_line) for e in graph.edges]
+    assert ("src/main/java/org/acme/x/A.java", "src/main/java/org/acme/x/B.java", 3) in edges

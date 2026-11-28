@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import PurePosixPath
 
 from engine.config import (
@@ -291,7 +292,7 @@ def compute_health_scores(
 
 MAX_CYCLE_CUTS = 5
 _MISPLACED_METHOD = re.compile(r"\.(\w+)\(\)")
-_ACCESSOR_NAME = re.compile(r"^(get|set|is|has)[A-Z0-9_]")
+_ACCESSOR_NAME = re.compile(r"^(get|set|is|has)([A-Z0-9_].*)?$")
 
 
 def module_cycle_cuts(
@@ -350,6 +351,42 @@ def module_cycle_cuts(
         total_imports = sum(len(imports[edge]) for edge in removed)
         results.append((scc, cuts, len(removed), total_imports))
     return results
+
+
+PER_CATEGORY_CAP = 3
+
+
+def select_top_findings(
+    findings: list[DeterministicFinding], top_k: int, per_category: int = PER_CATEGORY_CAP
+) -> list[DeterministicFinding]:
+    """Rank by raw score, keep at most `per_category` per category in the top K (diversity), fill any
+    remaining slots by raw score, then normalise scores to 0-100 (#17).
+
+    Normalised score = round(100 * ln(1 + raw) / ln(1 + max_raw)) over all candidates, so the top
+    candidate is 100 and the scale compresses the long tail; ordering is by raw score, ties by id.
+    """
+    if top_k <= 0:
+        return []
+    ordered = sorted(findings, key=lambda f: (-f.score, f.id))
+    picked: list[DeterministicFinding] = []
+    counts: dict[str, int] = defaultdict(int)
+    for f in ordered:
+        if len(picked) >= top_k:
+            break
+        if counts[f.category] < per_category:
+            picked.append(f)
+            counts[f.category] += 1
+    if len(picked) < top_k:
+        chosen = {f.id for f in picked}
+        picked += [f for f in ordered if f.id not in chosen][: top_k - len(picked)]
+    picked.sort(key=lambda f: (-f.score, f.id))
+    top_raw = max((f.score for f in ordered), default=0.0)
+    scale = math.log1p(top_raw) if top_raw > 0 else 1.0
+    out = []
+    for f in picked:
+        normalised = round(100.0 * math.log1p(max(0.0, f.score)) / scale, 1) if top_raw > 0 else 0.0
+        out.append(replace(f, score=normalised))
+    return out
 
 
 def apply_precision_gate(

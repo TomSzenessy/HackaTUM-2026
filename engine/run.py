@@ -26,13 +26,14 @@ from engine.graph import build_dependency_graph
 from engine.judge import run_llm_judge
 from engine.roles import classify_roles
 from engine.models import ArchitectureReport, ReportMeta
-from engine.parser import extract_archunit_rules, parse_source_file
+from engine.parser import extract_archunit_rules, extract_module_api_rules, parse_source_file
 from engine.scoring import (
     apply_precision_gate,
     build_architecture_graph,
     compute_determinism_hash,
     compute_health_scores,
     rank_top_findings,
+    select_top_findings,
 )
 
 
@@ -66,12 +67,15 @@ def run_pipeline(
     source_files = discover_source_files(repo_root)
     archunit_files = discover_archunit_files(repo_root)
     archunit_rules = extract_archunit_rules(archunit_files, repo_root)
+    module_api_rules = extract_module_api_rules(archunit_files, repo_root)
 
     # Stage 2: Deterministic AST parsing (tree-sitter-language-pack)
     parsed_files = [parse_source_file(sf) for sf in source_files]
 
     # Stage 3: Dependency graph, Fan-In/Out, Tarjan SCC cycles, layering & ArchUnit checks
-    graph = build_dependency_graph(parsed_files, archunit_rules=archunit_rules)
+    graph = build_dependency_graph(
+        parsed_files, archunit_rules=archunit_rules, module_api_rules=module_api_rules
+    )
 
     # Stage 4: Git forensics (churn + hidden co-change coupling)
     tracked_set = {pf.source.rel_path for pf in parsed_files}
@@ -186,8 +190,7 @@ def run_pipeline(
     # Stage 5: Deterministic scoring, ruthless Top K selection, health scores, determinism hash
     base_findings = rank_top_findings(parsed_files, graph, git_data, top_k=top_k * 2)
     merged = apply_precision_gate(base_findings + extra_findings, classify_roles(parsed_files))
-    merged.sort(key=lambda f: (-f.score, f.id))
-    det_findings = merged[:top_k]
+    det_findings = select_top_findings(merged, top_k)
 
     health_scores = compute_health_scores(parsed_files, graph, git_data)
     arch_graph = build_architecture_graph(parsed_files, graph, git_data)
@@ -216,7 +219,8 @@ def run_pipeline(
             llm_input_tokens=judge_result.input_tokens,
             llm_output_tokens=judge_result.output_tokens,
             llm_cost_eur=judge_result.cost_eur,
-            archunit_rules_detected=len(archunit_rules),
+            archunit_rules_detected=len(archunit_rules) + len(module_api_rules),
+            import_resolution=graph.import_resolution,
             generated_at=datetime.now(timezone.utc).isoformat(),
         ),
         health_scores=health_scores,

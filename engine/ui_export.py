@@ -250,7 +250,8 @@ def build_ui_bundle(
     node_ids = {m["id"] for m in ui_modules} | {f["id"] for f in ui_files}
 
     # --- findings ---
-    impact = _scale({f.id: f.score for f in report.findings})
+    # Engine scores are already normalised to 0-100 (#17); the UI scale tops out at 99.
+    impact = {f.id: max(0, min(99, round(f.score))) for f in report.findings}
     ui_findings = []
     for f in report.findings:
         nodes = []
@@ -349,6 +350,10 @@ def build_ui_bundle(
             "llm_cost_eur": meta.llm_cost_eur,
             "llm_tokens_used": meta.llm_input_tokens + meta.llm_output_tokens,
             "pipeline_runtime_sec": meta.pipeline_runtime_sec,
+            "import_resolution": {
+                lang: round(100 * c["resolved"] / c["internal"]) if c.get("internal") else 100
+                for lang, c in sorted(meta.import_resolution.items())
+            },
             "snapshot_label": meta.commit_sha[:4],
             "headline": head,
             "headline_emphasis": emphasis,
@@ -368,11 +373,6 @@ def build_ui_bundle(
         "graph": {"modules": ui_modules, "files": ui_files, "edges": ui_edges},
         "findings": ui_findings,
         "snapshot_diff": diff,
-        "file_inspections": {
-            fid: insp.model_dump()
-            for fid, insp in report.file_inspections.items()
-            if fid in chosen
-        },
     }
     cited = {r["file_path"] for f in ui_findings for r in f["evidence_refs"]}
     ui_snippets = {path: snippets[path] for path in sorted(cited)}

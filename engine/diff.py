@@ -21,7 +21,7 @@ from engine.filters import discover_archunit_files, discover_source_files
 from engine.git_forensics import analyze_git_history
 from engine.graph import build_dependency_graph
 from engine.models import ArchitectureReport, DriftClassification, HotspotShift, SnapshotDiff
-from engine.parser import extract_archunit_rules, parse_source_file
+from engine.parser import extract_archunit_rules, extract_module_api_rules, parse_source_file
 from engine.scoring import compute_health_scores
 
 
@@ -62,9 +62,11 @@ def resolve_commit_before_date(repo_root: Path, iso_date: str) -> str | None:
 def _analyze_snapshot_metrics(repo_path: Path, snapshot_ref: str, max_commits: int = 1000) -> dict:
     """Run deterministic Stages 1-5 on a worktree checkout and return comparable metrics."""
     source_files = discover_source_files(repo_path)
-    archunit_rules = extract_archunit_rules(discover_archunit_files(repo_path), repo_path)
+    archunit_files = discover_archunit_files(repo_path)
+    archunit_rules = extract_archunit_rules(archunit_files, repo_path)
+    module_api_rules = extract_module_api_rules(archunit_files, repo_path)
     parsed = [parse_source_file(sf) for sf in source_files]
-    graph = build_dependency_graph(parsed, archunit_rules=archunit_rules)
+    graph = build_dependency_graph(parsed, archunit_rules=archunit_rules, module_api_rules=module_api_rules)
     tracked = {pf.source.rel_path for pf in parsed}
     direct_pairs = {(e.source_file, e.target_file) for e in graph.edges}
     git_data = analyze_git_history(

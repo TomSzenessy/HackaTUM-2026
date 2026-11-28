@@ -47,6 +47,18 @@ class ParsedFile:
 
 
 @dataclass(frozen=True)
+class ModuleApiRule:
+    """A declared module boundary (#5): code outside `module_package` may only use the module's
+    `allowed_subpackages` (e.g. api, domain, dto) or explicitly ignored classes."""
+
+    module_package: str
+    allowed_subpackages: tuple[str, ...]
+    ignored_classes: frozenset[str]
+    file: str
+    line: int
+
+
+@dataclass(frozen=True)
 class ArchUnitRule:
     file: str
     line: int
@@ -57,7 +69,7 @@ class ArchUnitRule:
 
 
 _PARSERS: dict[str, object] = {}
-_ACCESSOR_NAME = re.compile(r"^(get|set|is|has)[A-Z0-9_]")
+_ACCESSOR_NAME = re.compile(r"^(get|set|is|has)([A-Z0-9_].*)?$")
 
 
 def _get_cached_parser(language: str):
@@ -348,4 +360,74 @@ def extract_archunit_rules(archunit_files: list[Path], repo_root: Path) -> list[
                     raw_snippet=match.group(0)[:240].replace("\n", " "),
                 )
             )
+    return rules
+
+
+_STRING_CONST = re.compile(r'static\s+final\s+String\s+([A-Z_][A-Z0-9_]*)\s*=\s*"([^"*]+)"\s*;')
+_EXTENDS = re.compile(r"class\s+\w+\s+extends\s+(\w+)")
+_MODULE_PACKAGE = re.compile(r"getModulePackage\s*\(\s*\)\s*\{\s*return\s+([^;]+);", re.S)
+_IGNORED = re.compile(r"getIgnoredClasses\s*\(\s*\)\s*\{\s*return\s+Set\.of\(([^)]*)\)", re.S)
+_SUBPACKAGE_GETTER = re.compile(r"getModule(Api|Domain|Dto|Web|Service|Repository)Subpackage\s*\(")
+
+
+def extract_module_api_rules(archunit_files: list[Path], repo_root: Path) -> list[ModuleApiRule]:
+    """Read module-access boundaries declared as ArchUnit test hierarchies (#5).
+
+    Generic over the Artemis pattern: an abstract base test whose check uses
+    `getModule<Api|Domain|Dto>Subpackage()` defines the allowed subpackages; each concrete
+    subclass names its module via `getModulePackage()` (string constants are resolved) and may
+    whitelist classes via `getIgnoredClasses()`.
+    """
+    texts: dict[Path, str] = {}
+    for path in archunit_files:
+        try:
+            raw = path.read_text(encoding="utf-8", errors="replace")
+            # Comments may sit between `{` and `return` (Artemis explains ignore lists inline).
+            texts[path] = re.sub(r"//[^\n]*|/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), raw, flags=re.S)
+        except OSError:
+            continue
+    constants: dict[str, str] = {}
+    for text in texts.values():
+        for name, value in _STRING_CONST.findall(text):
+            constants.setdefault(name, value)
+    bases: dict[str, tuple[str, ...]] = {}
+    for path, text in texts.items():
+        if "abstract class" not in text or "getModulePackage" not in text and "getModuleWithSubpackage" not in text:
+            continue
+        kinds = sorted({k.lower() for k in _SUBPACKAGE_GETTER.findall(text)})
+        if {"api"} <= set(kinds) and "resideOutsideOfPackage" in text:
+            bases[path.stem] = tuple(kinds)
+    rules: list[ModuleApiRule] = []
+    for path, text in sorted(texts.items()):
+        ext = _EXTENDS.search(text)
+        if not ext or ext.group(1) not in bases:
+            continue
+        expr = _MODULE_PACKAGE.search(text)
+        if not expr:
+            continue
+        pieces = []
+        for token in expr.group(1).split("+"):
+            token = token.strip()
+            if token.startswith('"') and token.endswith('"'):
+                pieces.append(token[1:-1])
+            elif token in constants:
+                pieces.append(constants[token])
+            else:
+                pieces = []
+                break
+        module_package = "".join(pieces).strip(".")
+        if not module_package:
+            continue
+        imports = dict(
+            (fqn.rsplit(".", 1)[-1], fqn)
+            for fqn in re.findall(r"^import\s+([\w.]+);", text, re.M)
+        )
+        ignored: set[str] = set()
+        found = _IGNORED.search(text)
+        if found:
+            for name in re.findall(r"(\w+)\.class", found.group(1)):
+                ignored.add(imports.get(name, name))
+        rel = path.resolve().relative_to(repo_root.resolve()).as_posix()
+        line = text[: expr.start()].count("\n") + 1
+        rules.append(ModuleApiRule(module_package, bases[ext.group(1)], frozenset(ignored), rel, line))
     return rules
