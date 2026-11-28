@@ -1,12 +1,11 @@
 """Turn the imports and name references of every file into dependency edges inside the repository.
 
-Java and TypeScript go through the engine's resolver (`engine.analysis.graph`), which also handles workspaces and
-path aliases. JavaScript is fed to it as TypeScript. Every other language has a small resolver here, one
-per family, because each one finds files in its own way.
+Java, TypeScript/JavaScript, Python, and C/C++ go through the engine's canonical language plugins
+(`engine.analysis.graph`), so both surfaces share one parser and import resolver (#60). Every other
+language family (Kotlin/Scala, Go, Rust, C#, PHP, Ruby, Swift, Dart) has a lightweight resolver here.
 """
 import posixpath
 import re
-import sys
 from collections import Counter, defaultdict
 from dataclasses import replace
 from pathlib import Path
@@ -126,88 +125,6 @@ def _jvm(sources, targets, root, out):
         for name, target in by_package.get(u.package, {}).items():
             if name in u.refs and name not in own and wanted(target):
                 out.add(u.path, target, _first_line(u, name), free=target in variants)
-
-
-def _python_roots(units, root):
-    """Directories from which `import a.b` starts: the first parent that is not itself a package."""
-    packages = {_dir(u.path) for u in units if u.path.endswith("__init__.py")}
-    roots = {""}
-    for u in units:
-        at = _dir(u.path)
-        while at in packages:
-            at = _dir(at)
-        roots.add(at)
-    return roots
-
-
-def _python(sources, targets, root, out):
-    roots = _python_roots(targets, root)
-    modules = defaultdict(list)
-    for u in targets:
-        stemmed = u.path[:-3]
-        if stemmed.endswith("/__init__") or stemmed == "__init__":
-            stemmed = _dir(stemmed)
-        for r in roots:
-            if not r or stemmed.startswith(r + "/"):
-                name = stemmed[len(r) + 1 if r else 0:].replace("/", ".")
-                if name:
-                    modules[name].append(u.path)
-    files = {u.path for u in targets}
-    packages = {_dir(p) for p in files if p.endswith("__init__.py")}
-    tops = {name.split(".")[0] for name in modules}
-    stdlib = getattr(sys, "stdlib_module_names", frozenset())
-
-    def at_path(base):
-        for candidate in (f"{base}.py", _join(base, "__init__.py")):
-            if candidate in files:
-                return candidate
-        return None
-
-    def absolute(u, name):
-        if name in modules:
-            return _nearest(u.path, modules[name])
-        folder = _dir(u.path)
-        if folder not in packages and name.split(".")[0] not in stdlib:  # a script importing its neighbour
-            return at_path(_join(folder, name.replace(".", "/")))
-        return None
-
-    for u in sources:
-        for imp in u.imports:
-            spec, line = imp.spec, imp.line
-            dots = len(spec) - len(spec.lstrip("."))
-            found = []
-            if dots:
-                base = _dir(u.path)
-                for _ in range(dots - 1):
-                    base = _dir(base)
-                base = _join(base, spec[dots:].replace(".", "/"))
-                for name in imp.names:
-                    hit = at_path(_join(base, name))
-                    if hit:
-                        found.append(hit)
-                if not found or len(found) < len(imp.names):
-                    own = at_path(base)
-                    if own:
-                        found.append(own)
-                internal = True
-            else:
-                for name in imp.names:
-                    hit = absolute(u, f"{spec}.{name}")
-                    if hit:
-                        found.append(hit)
-                if not found or len(found) < len(imp.names):
-                    probe = spec
-                    while probe:
-                        hit = absolute(u, probe)
-                        if hit:
-                            found.append(hit)
-                            break
-                        probe = probe.rsplit(".", 1)[0] if "." in probe else ""
-                internal = bool(found) or (spec.split(".")[0] in tops and spec.split(".")[0] not in stdlib)
-            for target in found:
-                out.add(u.path, target, line)
-            if internal:
-                out.count(u.language, found)
 
 
 def _go_modules(root):
@@ -471,28 +388,6 @@ def _ruby(sources, targets, root, out):
                 out.add(u.path, next(iter(constants[name])), lines[0])
 
 
-def _c(sources, targets, root, out):
-    files = {u.path for u in targets}
-    suffixes = defaultdict(list)
-    for path in sorted(files):
-        parts = path.split("/")
-        for at in range(len(parts)):
-            suffixes["/".join(parts[at:])].append(path)
-    for u in sources:
-        for imp in u.imports:
-            near = _join(_dir(u.path), imp.spec)
-            if near in files:
-                found = near
-            elif imp.spec in suffixes and (imp.kind == "include" or "/" in imp.spec):
-                found = _nearest(u.path, suffixes[imp.spec])
-            else:
-                found = None
-            if found:
-                out.add(u.path, found, imp.line)
-            if imp.kind == "include":
-                out.count(u.language, found)
-
-
 def _swift(sources, targets, root, out):
     names = _name_index(targets, ("type", "function"))
     for u in sources:
@@ -529,15 +424,15 @@ def _dart(sources, targets, root, out):
             out.count(u.language, found)
 
 
-RESOLVERS = {"jvm": _jvm, "python": _python, "go": _go, "rust": _rust, "csharp": _csharp, "php": _php, "ruby": _ruby,
-             "c": _c, "swift": _swift, "dart": _dart}
+RESOLVERS = {"jvm": _jvm, "go": _go, "rust": _rust, "csharp": _csharp, "php": _php, "ruby": _ruby,
+             "swift": _swift, "dart": _dart}
 
 
 def _for_engine(units):
-    """The engine's view of the Java and web files: JavaScript as TypeScript, asset imports dropped."""
+    """The engine's view of Java, JS/TS, Python, and C/C++ files: one canonical resolver per language (#60)."""
     web = [u for u in units if BY_ID[u.language].family == "js"]
     stems = {u.path for u in web}
-    out = [u.parsed for u in units if u.language == "java"]
+    out = [u.parsed for u in units if u.language in ("java", "python", "c", "cpp")]
     for u in web:
         pf = u.parsed
         imports, lines = [], {}

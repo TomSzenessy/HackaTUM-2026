@@ -23,8 +23,9 @@ import networkx as nx
 import numpy as np
 
 from engine.analysis.git_forensics import analyze_git_history
+from engine.evaluation.cost import estimate_tokens
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
-from studio import api, compare, discover, findings, measure, resolve, source
+from studio import api, compare, discover, engine_bridge, findings, measure, resolve, source
 from studio.languages import BY_ID
 
 HOME = Path(__file__).resolve().parent
@@ -350,7 +351,7 @@ def meaning(units, paths, module_of, fg, docs, src, cfg, usage, progress):
 def module_labels(modules):
     """Short names people recognise; the language is added only when two modules would look the same."""
     kinds = {"java": "Java", "web": "web", "py": "Python", "go": "Go", "rs": "Rust", "cs": "C#", "php": "PHP", "rb": "Ruby",
-             "c": "C", "swift": "Swift", "dart": "Dart"}
+             "c": "C", "cc": "C/C++", "swift": "Swift", "dart": "Dart"}
     names = Counter(m.split(":", 1)[1] for m in modules)
     return {m: m.split(":", 1)[1] + (f" ({kinds.get(m.split(':', 1)[0], '')})" if names[m.split(':', 1)[1]] > 1 else "") for m in modules}
 
@@ -380,30 +381,40 @@ def top_types(units):
     return merged
 
 
-def analyse(root, cfg, progress, usage):
+def analyse(root, cfg, progress, usage, on_metrics=None):
     started = time.time()
     run, par = cfg["run"], cfg["params"]
     notes = []
+    emit = on_metrics or (lambda **kw: None)
     progress("scan", 0, "walking the tree")
+    tracked_count = len(discover.tracked_files(root))
+    emit(trackedFiles=tracked_count)
     found = discover.discover(root, run["exclude"], cfg["embedding"]["maxDocs"])
     if len(found["sources"]) < MIN_FILES:
         other = ", ".join(f"{name} ({lines:,} lines)" for name, lines in sorted(found["other"].items(), key=lambda kv: -kv[1])[:4])
         raise RuntimeError(f"Only {len(found['sources'])} source files in a supported language were found. "
                            + (f"Found code we cannot analyse yet: {other}." if other else "The repository seems to contain no program code."))
+    source_tokens = estimate_tokens(found["sources"])
+    emit(trackedFiles=max(tracked_count, len(found["sources"]) + len(found["tests"])),
+         sourceFiles=len(found["sources"]), testFiles=len(found["tests"]), docFiles=len(found["docs"]),
+         sourceTokens=source_tokens)
     progress("scan", 1, f"{len(found['sources']):,} source files, {len(found['tests']):,} tests")
 
     total_files = len(found["sources"]) + len(found["tests"])
     source_units, failed = parse_units(found["sources"], progress, 0, total_files)
     test_units, failed_tests = parse_units(found["tests"], progress, len(found["sources"]), total_files)
     units = {u.path: u for u in sorted(source_units, key=lambda u: u.path)}
+    engine_bridge.link_parsed(units)
     if failed or failed_tests:
         notes.append(f"{len(failed) + len(failed_tests)} files could not be parsed and are left out.")
     paths = list(units)
     idx = {p: i for i, p in enumerate(paths)}
     n = len(paths)
     parsed = [units[p].parsed for p in paths]
+    total_loc_parsed = sum(p.loc for p in parsed)
     src = measure.Source(units.values())
     methods = [f for p in paths for f in units[p].fns]
+    emit(loc=total_loc_parsed, methods=len(methods))
     progress("parse", 1, f"{n:,} files, {len(methods):,} methods")
 
     progress("graph", .05, "resolving imports")
@@ -424,6 +435,7 @@ def analyse(root, cfg, progress, usage):
     modules = sorted(set(module_of.values()))
     midx = {m: i for i, m in enumerate(modules)}
     label = module_labels(modules)
+    provenance = engine_bridge.build_rule_provenance(root, found["rules"], intended, comparison, midx)
 
     progress("graph", .35, "modules and communities")
     ug = fg.to_undirected()
@@ -533,6 +545,7 @@ def analyse(root, cfg, progress, usage):
             found_loop = loop_through(lg, a, b) if b else None
             if found_loop and len(found_loop) <= 8:
                 examples.append(hops(found_loop, "file"))
+    emit(imports=fg.number_of_edges(), modules=len(modules), rules=len(provenance["rules"]), cycles=len(sccs))
     progress("graph", 1, f"{fg.number_of_edges():,} imports, {len(sccs)} circles")
 
     progress("history", .1, f"reading up to {run['maxCommits']:,} commits")
@@ -553,6 +566,12 @@ def analyse(root, cfg, progress, usage):
     for rows in together.values():
         rows.sort(key=lambda r: r[:2], reverse=True)
     monthly = sorted(Counter(months.values()).items())
+    ai_evidence = engine_bridge.extract_ai_evidence(root, run.get("aiSince", ""), paths, idx) if window["commits"] else None
+    evolution = None
+    if run.get("baselineDate") and window["commits"] >= 5:
+        progress("history", .65, f"comparing against {run['baselineDate']}")
+        evolution = engine_bridge.extract_snapshot_evolution(root, run["baselineDate"], parsed, graph, history, idx, run["maxCommits"])
+    emit(commits=window["commits"], aiCommits=ai_evidence["aiCommits"] if ai_evidence else 0)
     progress("history", 1, f"{window['commits']:,} commits over {window['span']}")
 
     progress("safety", .05, "following test imports")
@@ -587,9 +606,11 @@ def analyse(root, cfg, progress, usage):
     if run["meaning"]:
         sem = meaning(units, paths, module_of, fg, docs, src, cfg, usage, progress)
         if sem:
+            emit(vectors=sem["embedded"] + sem["embeddedMethods"] + len(sem["chunks"]))
             progress("meaning", 1, f"{sem['embedded']:,} files embedded")
         else:
             notes.append(f"Fewer than {MIN_EMBEDDED} files match the embedding filters, so there is no meaning map.")
+    commit_topics = engine_bridge.extract_commit_topics(root, history, parsed, graph, paths, idx, cfg, usage) if history.commits else None
     progress("meaning", 1, "done" if sem else "skipped")
 
     # ---- scores ----
@@ -687,12 +708,14 @@ def analyse(root, cfg, progress, usage):
         put("intended", round(100 * len(comparison.violations) / max(1, fg.number_of_edges()), 2),
             f"{len(comparison.violations):,} imports break one of {len(active)} rules ({sum(r.declared for r in active)} written down by the project, "
             f"{sum(not r.declared for r in active)} from folder conventions).",
-            stats={"rules": [{"name": r.name, "message": r.message, "declared": r.declared, "file": r.file,
-                              "violations": sum(1 for v in comparison.violations if v.rule.name == r.name)} for r in active[:80]]})
+            stats={"rules": provenance["rules"], "sources": provenance["sources"], "providers": provenance["providers"],
+                   "documented": provenance["documented"], "unreadable": provenance["unreadable"]})
     else:
         one_way = sorted(((x["w"], label[b], label[a]) for (a, b), x in medges.items() if (b, a) not in medges and x["w"] >= 3), reverse=True)[:5]
         put("intended", None, "The project states no architecture rules (no architecture tests, module declarations or documented rules)."
             + (" Write down the ones below so they stay true." if one_way else ""),
+            stats={"rules": [], "sources": provenance["sources"], "providers": provenance["providers"],
+                   "documented": provenance["documented"], "unreadable": provenance["unreadable"]},
             suggest=[f"“{low} must not import {high}” holds today ({count} imports go only the other way)." for count, high, low in one_way])
     put("duplication", pct(sum(dup_lines.values()), total_loc), f"{sum(dup_lines.values()):,} of {total_loc:,} lines are extra copies "
         f"({len(groups):,} group{'s' if len(groups) != 1 else ''} of copied methods).", stats={"groups": len(groups), "lines": sum(dup_lines.values())})
@@ -700,7 +723,8 @@ def analyse(root, cfg, progress, usage):
         stats={"histogram": bins([m["cog"] for m in methods], [0, 1, 4, 8, limit + 1, 2 * limit + 1, 4 * limit + 1]), "limit": limit})
     if sem and sem["checked"]:
         put("divergence", pct(len(sem["outliers"]), sem["checked"]),
-            f"{len(sem['outliers'])} of {sem['checked']:,} methods in the largest classes look unrelated to the rest of their class.",
+            f"{len(sem['outliers'])} of {sem['checked']:,} checked methods diverge semantically from their class "
+            f"(cosine distance > {par['outlierDistance']} and > {par['outlierSigma']} SD above class mean).",
             stats={"checked": sem["checked"]})
     else:
         put("divergence", None, "Needs a run with embeddings and classes with at least six methods.")
@@ -741,6 +765,7 @@ def analyse(root, cfg, progress, usage):
         misplaced=sem["misplaced"] if sem else [], embedded=sem["embedded"] if sem else 0, cycle_after=cycle_after,
         recompute=recompute, module_loop=lambda a, b: make_loop("module", a, b), file_loop=lambda a, b: make_loop("file", a, b))
     found_actions = findings.build(context)
+    emit(findings=len(found_actions), criteriaMeasured=sum(1 for c in criteria.values() if c["value"] is not None))
     progress("score", 1, f"{len(found_actions)} concrete actions")
 
     doc_gaps = []
@@ -787,10 +812,14 @@ def analyse(root, cfg, progress, usage):
         "edges": sorted([idx[a], idx[b], line_of[(a, b)]] for a, b in fg.edges),
         "loops": examples,
         "flows": rules_flows,
+        "intendedEdges": provenance["intendedEdges"],
         "findings": found_actions,
         "cochange": [[idx[c.file_a], idx[c.file_b], c.shared_commits, round(c.confidence, 2), int(linked(c))] for c in pairs[:600]],
         "monthly": monthly,
         "window": window,
+        "commitTopics": commit_topics,
+        "aiEvidence": ai_evidence,
+        "evolution": evolution,
     }
     detail = {"about": [about[p] for p in paths],
               "tests": [tested_by.get(p, [])[:6] for p in paths],
@@ -819,9 +848,13 @@ def analyse(root, cfg, progress, usage):
     meta = {"files": n, "loc": total_loc, "modules": len(modules), "methods": len(methods), "imports": fg.number_of_edges(),
             "tests": len(tests), "docs": len(docs), "commits": window["commits"], "resolution": graph.import_resolution,
             "coverage": coverage, "embedded": sem["embedded"] if sem else 0, "embeddedMethods": sem["embeddedMethods"] if sem else 0,
-            "docSections": len(sem["chunks"]) if sem else 0,
+            "docSections": len(sem["chunks"]) if sem else 0, "sourceTokens": source_tokens,
+            "trackedFiles": max(tracked_count, n + len(tests)), "rulesChecked": len(provenance["rules"]),
             "hash": hashlib.sha256(stable.encode()).hexdigest()[:12], "seconds": round(time.time() - started, 1), "notes": notes}
-    return meta, core, detail, code, (([paths[i] for i in sem["vectors"][0]], sem["vectors"][1]) if sem else None), (units, line_of)
+    return (meta, core, detail, code,
+            (([paths[i] for i in sem["vectors"][0]], sem["vectors"][1]) if sem else None),
+            (units, line_of),
+            (parsed, graph, history, intended, comparison))
 
 
 def snapshot_code(units, src, line_of, paths, core, budget):
@@ -909,6 +942,19 @@ def explain(core, code_of, cfg, usage, progress):
         answer = judged.get(item["id"])
         if isinstance(answer, dict) and all(isinstance(answer.get(k), str) and answer[k].strip() for k in ("diagnosis", "fix")):
             item["ai"] = {"diagnosis": answer["diagnosis"].strip()[:420], "fix": answer["fix"].strip()[:420]}
+    if core.get("evolution"):
+        progress("ai", .9, "judging architectural evolution")
+        evo = core["evolution"]
+        drift_facts = {k: evo[k] for k in ("baselineDate", "classification", "locDelta", "healthDelta", "newCycles",
+                                           "resolvedCycles", "newViolations", "resolvedViolations", "churnDeltaPct", "summary")}
+        drift_facts["hotspotShifts"] = evo.get("hotspotShifts", [])[:5]
+        if core.get("aiEvidence"):
+            drift_facts["aiEvidence"] = {k: core["aiEvidence"][k] for k in ("since", "aiCommits", "commitsTotal", "aiSharePct", "tools")}
+        verdict = api.ask("evolution", "Read the deterministic Pre-/Post-March 2025 architectural diff and AI-commit evidence. "
+                          "Write 'verdict' (at most 2 plain sentences: why this is Healthy Evolution, AI-Induced Decay, or Mixed, citing only the numbers given). "
+                          'Reply {"verdict": text}.', drift_facts, usage).get("verdict")
+        if isinstance(verdict, str) and verdict.strip():
+            evo["aiVerdict"] = verdict.strip()[:420]
 
 
 def score_of(c, value):
@@ -948,9 +994,10 @@ def write_index(cfg, row=None):
     (DATA / "index.json").write_text(json.dumps(index, separators=(",", ":"), ensure_ascii=False))
 
 
-def run(url=None, local=None, overrides=None, progress=None, on_usage=None, cancelled=lambda: False):
+def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_metrics=None, cancelled=lambda: False):
     """Analyse one repository and publish its data files. Returns the slug."""
     progress = progress or (lambda *a: None)
+    emit = on_metrics or (lambda **kw: None)
     cfg = options_for(overrides)
     usage = api.Usage(cfg["prices"]["usdPerMillion"])
     if on_usage:
@@ -978,7 +1025,7 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, canc
         slug = slugify(name)
         if slug in known or slug == "index":
             slug = slugify("-".join(link.split("/")[-2:]) if link else f"{name}-{len(known)}")
-    meta, core, detail, code, vectors, (units, _) = analyse(root, cfg, progress, usage)
+    meta, core, detail, code, vectors, (units, _), db_payload = analyse(root, cfg, progress, usage, on_metrics=emit)
     if cfg["run"]["ai"]:
         try:
             explain(core, lambda p: units[p].parsed.source.abs_path.read_text(encoding="utf-8", errors="replace").split("\n"), cfg, usage, progress)
@@ -986,14 +1033,24 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, canc
         except Exception as exc:  # the report stands on its numbers; say that the words are missing
             meta["notes"].append(f"AI explanations are missing: {type(exc).__name__}: {str(exc)[:160]}")
             progress("ai", 1, "skipped after an error")
-    progress("save", .2, "writing the report")
+    progress("save", .2, "writing DuckDB & report")
+    usage_report = usage.report()
+    llm_tokens = sum(r["input"] + r["reused"] + r["output"] + r["reusedOutput"]
+                     for r in usage_report["rows"] if "embed" not in r["model"])
+    score_val = overall(cfg, core["criteria"])
+    emit(llmTokens=llm_tokens, score=score_val)
     meta.update({"slug": slug, "name": name, "url": link, "sha": try_git(root, "rev-parse", "HEAD"),
                  "branch": try_git(root, "rev-parse", "--abbrev-ref", "HEAD"), "commitDate": try_git(root, "log", "-1", "--format=%cs"),
                  "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  "options": {**cfg["run"], **cfg["params"]}, "ai": cfg["run"]["ai"], "llm": api.llm_model() if cfg["run"]["ai"] else None,
-                 "usage": usage.report(), "score": overall(cfg, core["criteria"])})
+                 "usage": usage_report, "llmTokens": llm_tokens, "score": score_val})
     DATA.mkdir(exist_ok=True)
     api.CACHE.mkdir(exist_ok=True)
+    try:
+        parsed, graph, history, intended, comparison = db_payload
+        engine_bridge.persist_duckdb(DATA / f"{slug}.duckdb", "HEAD", parsed, graph, history, intended, comparison, vectors)
+    except Exception as exc:
+        meta["notes"].append(f"DuckDB export skipped: {type(exc).__name__}")
     if vectors:
         np.savez(api.CACHE / f"vec-{slug}.npz", paths=np.array(vectors[0]), vectors=vectors[1], model=np.array(cfg["run"]["embeddingModel"]))
     else:

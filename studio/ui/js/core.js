@@ -79,9 +79,71 @@ CG.score = (c, value) => {
 CG.criteria = (repo) => CG.state.index.criteria.filter((c) => repo.criteria[c.key]).map((c) => {
   const data = repo.criteria[c.key];
   const score = CG.score(c, data.value);
-  const rule = c.rule.replace(/\{(\w+)\}/g, (_, k) => repo.meta.options[k] ?? k);
-  return { ...c, ...data, rule, score, status: statusOf(score), limits: CG.thresholds(c) };
+  const fill = (text) => (text || "").replace(/\{(\w+)\}/g, (_, k) => repo.meta.options[k] ?? k);
+  return { ...c, ...data, unit: fill(c.unit), rule: fill(c.rule), score, status: statusOf(score), limits: CG.thresholds(c) };
 });
+/* Plain-English breakdown of how a criterion's measured value maps to its 0-100 score. */
+CG.scoreExplain = (c) => {
+  const { good, watch } = c.limits;
+  const u = c.shortUnit || "";
+  const fmtU = (v) => (u.startsWith("%") ? `${fmt(v)}%` : `${fmt(v)}${u ? " " + u : ""}`);
+  const score = c.score === null ? null : Math.round(c.score);
+  if (c.better === "high") {
+    const scale = `100${u.startsWith("%") ? "%" : ""} → 100 · Good ≥ ${fmtU(good)} → 80 · Watch ≥ ${fmtU(watch)} → 50 · 0 → 0`;
+    if (c.value === null) return { scale, math: "Not measured — excluded from the overall score." };
+    const v = c.value;
+    const math = v >= good
+      ? `${fmtU(v)} → 80 + 20 × (${fmt(v)} − ${fmt(good)}) / (${fmt(100 - good)}) = ${score} / 100`
+      : v >= watch
+        ? `${fmtU(v)} → 50 + 30 × (${fmt(v)} − ${fmt(watch)}) / (${fmt(good - watch)}) = ${score} / 100`
+        : `${fmtU(v)} → 50 × ${fmt(v)} / ${fmt(watch)} = ${score} / 100`;
+    return { scale, math };
+  }
+  const zeroAt = 4 * watch;
+  const scale = `0 → 100 · Good ≤ ${fmtU(good)} → 80 · Watch ≤ ${fmtU(watch)} → 50 · ≥ ${fmtU(zeroAt)} → 0`;
+  if (c.value === null) return { scale, math: "Not measured — excluded from the overall score." };
+  const v = c.value;
+  const math = v <= good
+    ? `${fmtU(v)} → 100 − 20 × ${fmt(v)} / ${fmt(good)} = ${score} / 100`
+    : v <= watch
+      ? `${fmtU(v)} → 80 − 30 × (${fmt(v)} − ${fmt(good)}) / (${fmt(watch - good)}) = ${score} / 100`
+      : v >= zeroAt
+        ? `${fmtU(v)} ≥ ${fmtU(zeroAt)} (4× watch) → 0 / 100`
+        : `${fmtU(v)} → 50 × (1 − (${fmt(v)} − ${fmt(watch)}) / ${fmt(3 * watch)}) = ${score} / 100`;
+  return { scale, math };
+};
+/* Commit-topic divergent change assessment (#50), matching engine/web semantics. */
+CG.assessCommitTopics = (data, windowSize) => {
+  const byFile = new Map();
+  let skipped = 0;
+  for (const commit of (data?.commits || []).slice(0, windowSize)) {
+    if (commit.topic === null || commit.topic === undefined || commit.skipped) { skipped += 1; continue; }
+    for (const fid of new Set(commit.files)) {
+      if (data.roles && data.roles[String(fid)] && data.roles[String(fid)] !== "logic") continue;
+      let byTopic = byFile.get(fid);
+      if (!byTopic) { byTopic = new Map(); byFile.set(fid, byTopic); }
+      let rows = byTopic.get(commit.topic);
+      if (!rows) { rows = []; byTopic.set(commit.topic, rows); }
+      rows.push(commit);
+    }
+  }
+  const files = [];
+  for (const [fid, byTopic] of byFile) {
+    const topics = [];
+    let supportedCommits = 0, totalCommits = 0;
+    for (const [id, commits] of byTopic) {
+      totalCommits += commits.length;
+      if (commits.length < 2) continue;
+      supportedCommits += commits.length;
+      topics.push({ id, commits });
+    }
+    if (topics.length < 2) continue;
+    topics.sort((a, b) => b.commits.length - a.commits.length || a.id - b.id);
+    files.push({ file: fid, totalCommits, supportedCommits, topics });
+  }
+  files.sort((a, b) => b.topics.length - a.topics.length || b.supportedCommits - a.supportedCommits || a.file - b.file);
+  return { files, skipped };
+};
 CG.weighted = (rows) => {
   const known = rows.filter((r) => r.score !== null);
   return known.length ? Math.round(sum(known.map((r) => r.weight * r.score)) / sum(known.map((r) => r.weight))) : null;

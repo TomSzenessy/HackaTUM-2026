@@ -14,7 +14,7 @@ from engine.analysis.parser import parse_source_file
 from engine.core.code import ClassInfo, MethodInfo, ParsedFile, compute_lcom
 from studio.languages import BY_ID, IDENTIFIERS, LITERALS, STRINGS
 
-ENGINE_LANGUAGES = ("java", "typescript", "tsx")
+ENGINE_LANGUAGES = ("java", "typescript", "tsx", "python", "c", "cpp")
 IF_LIKE = frozenset({"if_statement", "if_expression", "if", "unless"})
 ELIF = frozenset({"elif_clause", "else_if_clause", "elsif"})
 TERNARY = frozenset({"conditional_expression", "ternary_expression", "conditional"})
@@ -762,13 +762,15 @@ def parse(source):
     lang = BY_ID[source.language]
     raw = source.abs_path.read_bytes()
     text = raw.decode("utf-8", errors="replace")
+    engine = parse_source_file(source) if source.language in ENGINE_LANGUAGES else None
+    if engine is not None and engine.source.language in BY_ID:
+        lang = BY_ID[engine.source.language]
     grammar = lang.grammar
     if lang.id in ("vue", "svelte"):
         raw, grammar = script_only(raw)
-    elif lang.id == "c" and source.rel_path.endswith(".h") and re.search(rb"^\s*(class|namespace|template)\b", raw, re.M):
+    elif engine is None and lang.id == "c" and source.rel_path.endswith(".h") and re.search(rb"^\s*(class|namespace|template)\b", raw, re.M):
         lang, grammar = BY_ID["cpp"], "cpp"
     tree = get_parser(grammar).parse(raw)
-    engine = parse_source_file(source) if source.language in ENGINE_LANGUAGES else None
     unit = Unit(parsed=engine or ParsedFile(source, None, [], {}, [], [], 0, 0, 0.0))
     _walk_unit(unit, tree.root_node, lang)
     if engine is None:

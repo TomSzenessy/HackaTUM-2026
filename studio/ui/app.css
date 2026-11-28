@@ -281,6 +281,36 @@ svg .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke
 .sidebyside { align-items: start; }
 .connections { max-height: 260px; overflow: auto; }
 
+.score-math { background: var(--soft); border-radius: 12px; padding: 10px 12px; gap: 4px; }
+.topic-file { border-bottom: 1px solid var(--line); padding: 12px 0; }
+.topic-file:last-child { border-bottom: 0; padding-bottom: 0; }
+.topic-group { background: var(--soft); border-radius: 10px; padding: 9px 11px; gap: 4px; min-width: 0; }
+
+.pipeline-board { padding: 18px 14px; overflow-x: auto; background: radial-gradient(ellipse at 50% 50%, color-mix(in srgb, var(--accent) 6%, var(--panel)), var(--panel) 72%); }
+.pipeline-svg { width: 100%; min-width: 680px; height: auto; display: block; }
+.pipe-edge { fill: none; stroke: var(--line); stroke-width: 2; transition: stroke .35s ease; }
+.pipe-edge[data-status="active"] { stroke: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+.pipe-edge[data-status="done"] { stroke: color-mix(in srgb, var(--good) 75%, var(--line)); }
+.pipe-edge-flow { fill: none; stroke: transparent; stroke-width: 2.8; stroke-dasharray: 8 10; pointer-events: none; }
+.pipe-edge-flow[data-status="active"] { stroke: var(--accent); animation: pipeflow .75s linear infinite; filter: url(#pipe-glow); }
+@keyframes pipeflow { to { stroke-dashoffset: -18; } }
+.pipe-node { cursor: pointer; outline: none; }
+.pipe-bg { fill: var(--panel); stroke: transparent; stroke-width: 2; transition: fill .25s ease, transform .25s ease; }
+.pipe-track { fill: none; stroke: var(--soft); stroke-width: 5.5; }
+.pipe-arc { fill: none; stroke: var(--none); stroke-width: 5.5; stroke-linecap: round; transition: stroke-dashoffset .35s ease, stroke .3s ease; }
+.pipe-node[data-status="active"] .pipe-arc { stroke: var(--accent); filter: url(#pipe-glow); animation: pipepulse 1.5s ease-in-out infinite; }
+.pipe-node[data-status="done"] .pipe-arc { stroke: var(--good); }
+.pipe-node[data-status="skipped"] .pipe-arc { stroke: var(--none); opacity: .5; }
+.pipe-node.selected .pipe-bg { fill: var(--soft); stroke: var(--accent); }
+.pipe-node:focus-visible .pipe-bg { stroke: var(--accent); stroke-width: 3; }
+@keyframes pipepulse { 50% { opacity: .65; } }
+.pipe-num { font: 700 17px var(--sans); fill: var(--ink); font-variant-numeric: tabular-nums; }
+.pipe-unit { font: 500 10px var(--sans); fill: var(--muted); }
+.pipe-label { font: 600 12.5px var(--sans); fill: var(--ink); }
+.pipe-node[data-status="idle"] .pipe-num, .pipe-node[data-status="skipped"] .pipe-num { fill: var(--muted); }
+.contrast-row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 88px; gap: 10px; align-items: center; }
+.contrast-row > :last-child { text-align: right; }
+
 @media (max-width: 1280px) {
   .searchbox { min-width: 0; }
   .searchbox kbd { display: none; }

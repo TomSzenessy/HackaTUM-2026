@@ -129,7 +129,10 @@
     } else CG.add(similar, [h("h2", {}, "Similar in meaning"), CG.empty("This file was not embedded.")]);
 
     const together = repo.cochange.filter(([a, b]) => a === i || b === i).slice(0, 10);
+    const fileTopics = repo.commitTopics ? CG.assessCommitTopics(repo.commitTopics, repo.commitTopics.commits.length).files.find((x) => x.file === i) : null;
     const history = h("div", { class: "card stack" }, h("h2", {}, "History"), CG.facts([["Times changed", f.churn[i], repo.window.phrase], ["Lines rewritten", f.changed[i], repo.window.phrase]]),
+      fileTopics ? [h("h3", {}, `Divergent commit topics (${fileTopics.topics.length})`),
+        h("div", { class: "stack tight" }, fileTopics.topics.slice(0, 4).map((t) => h("div", { class: "small" }, h("b", {}, `Topic ${t.id + 1} (${t.commits.length}): `), h("span", { class: "muted" }, t.commits[0].subject))))] : null,
       together.length ? h("h3", {}, "Changes together with") : h("p", { class: "small muted" }, "No file regularly changes with this one."),
       h("div", { class: "list" }, together.map(([a, b, n, , linked]) => { const j = a === i ? b : a; return h("div", { class: "item together" }, CG.fileChip(j), h("span", { class: "chip " + (linked ? "" : "watch") }, `${n}× · ${linked ? "linked by import" : "no import"}`), h("a", { class: "btn ghost sm", href: CG.compareHref(i, j) }, "Compare")); })),
       d.commits?.[i]?.length ? h("details", {}, h("summary", {}, "Latest commits"), h("div", { class: "list" }, d.commits[i].map(([date, message]) => h("div", { class: "item commit" }, h("span", { class: "small muted num" }, date), h("span", {}, message))))) : null);

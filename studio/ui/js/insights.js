@@ -142,26 +142,128 @@
     return root;
   };
 
+  const evolutionCard = (repo) => {
+    const evo = repo.evolution;
+    if (!evo) return null;
+    const tone = evo.classification === "Healthy Evolution" ? "good" : evo.classification === "AI-Induced Decay" ? "improve" : "watch";
+    const signed = (v, suffix = "") => `${v > 0 ? "+" : ""}${fmt(v)}${suffix}`;
+    return h("section", { class: "card stack" },
+      h("div", { class: "row between" },
+        h("div", {}, h("h2", {}, `Evolution since ${evo.baselineDate}`),
+          h("p", { class: "small muted" }, `${evo.baselineSha.slice(0, 8)} → ${evo.currentSha.slice(0, 8)}`)),
+        h("span", { class: "chip " + tone }, evo.classification)),
+      CG.facts([
+        ["Lines of code", signed(evo.locDelta), `${fmt(evo.locBefore)} → ${fmt(evo.locAfter)}`],
+        ["Engine health", signed(evo.healthDelta), `${evo.healthBefore} → ${evo.healthAfter}`],
+        ["Module cycles", `+${evo.newCycles} / -${evo.resolvedCycles}`, "new / resolved"],
+        ["Rule violations", `+${evo.newViolations} / -${evo.resolvedViolations}`, "new / resolved"],
+        ["Churn change", signed(evo.churnDeltaPct, "%"), "avg commits per file"],
+      ]),
+      evo.aiVerdict ? h("div", { class: "aibox stack tight" }, h("span", { class: "tag" }, "AI drift verdict"), h("p", { class: "small" }, evo.aiVerdict)) : null,
+      evo.hotspotShifts?.length ? h("details", { open: true }, h("summary", {}, `Largest structural shifts (${evo.hotspotShifts.length})`),
+        h("div", { class: "list", style: "margin-top:8px" }, evo.hotspotShifts.map((sh) => {
+          const row = h(sh.file !== null && sh.file !== undefined ? "a" : "div", { class: "item", href: sh.file !== null && sh.file !== undefined ? CG.fileHref(sh.file) : null },
+            h("span", { class: "chip " + (sh.deltaPct > 0 ? "improve" : "good") }, `${sh.metric} ${signed(sh.deltaPct, "%")}`),
+            h("span", { class: "stack tight" }, h("span", { class: "strong ellipsis" }, base(sh.path)), h("span", { class: "small muted" }, sh.interpretation)),
+            h("span", { class: "small muted num" }, `${fmt(sh.before)} → ${fmt(sh.after)}`));
+          return sh.file !== null && sh.file !== undefined ? CG.hover(row, () => CG.fileCard(sh.file)) : row;
+        }))) : null);
+  };
+
+  const aiEvidenceCard = (repo) => {
+    const ev = repo.aiEvidence;
+    if (!ev || !ev.aiCommits) return null;
+    const tools = Object.entries(ev.tools || {});
+    return h("section", { class: "card stack" },
+      h("div", { class: "row between" },
+        h("h2", {}, `Git-declared AI commits since ${ev.since}`),
+        h("span", { class: "chip ai" }, `${fmt(ev.aiCommits)} of ${fmt(ev.commitsTotal)} (${fmt(ev.aiSharePct)}%)`)),
+      h("p", { class: "small muted" }, "Counted strictly from Co-authored-by trailers and AI agent bot accounts — never guessed."),
+      tools.length ? h("div", { class: "row" }, tools.map(([tool, n]) => h("span", { class: "chip" }, `${tool}: ${fmt(n)}`))) : null,
+      CG.facts([["Avg lines / AI commit", ev.avgLinesAi], ["Avg lines / other commit", ev.avgLinesOther]]),
+      ev.files?.length ? h("details", {}, h("summary", {}, `Most AI-touched files (${ev.files.length})`),
+        h("div", { class: "list", style: "margin-top:8px" }, ev.files.slice(0, 15).map(([fid, aiN, totN, ts]) => CG.hover(
+          h("a", { class: "item", href: CG.fileHref(fid) }, CG.moduleDot(fid),
+            h("span", { class: "ellipsis strong" }, base(repo.files.path[fid])),
+            h("span", { class: "small muted num" }, `${aiN}/${totN} commits · ${ts.join(", ")}`)),
+          () => CG.fileCard(fid))))) : null);
+  };
+
+  const commitTopicsCard = (repo) => {
+    const data = repo.commitTopics;
+    if (!data?.commits?.length) return null;
+    const available = data.commits.length;
+    let windowSize = Math.min(200, available), shown = 8;
+    const input = h("input", { type: "number", min: 1, max: available, step: 1, value: windowSize, style: "width:96px", "aria-label": "Recent commits window" });
+    const status = h("p", { class: "small muted" });
+    const body = h("div", { class: "stack" });
+    const commitLink = (sha) => (data.commitUrlPrefix && /^[a-f0-9]{40,64}$/.test(sha) ? data.commitUrlPrefix + sha : null);
+    const draw = () => {
+      const { files, skipped } = CG.assessCommitTopics(data, windowSize);
+      status.textContent = `${plural(files.length, "divergent file")} in ${plural(windowSize, "commit")} · ${fmt(skipped)} skipped (merges, renames, generic messages)`
+        + (data.backend ? ` · ${data.backend}${data.model ? " / " + data.model : ""}` : "")
+        + (data.shallow ? " · shallow clone" : "");
+      if (!files.length) {
+        body.replaceChildren(CG.empty(windowSize < available ? "No file has ≥ 2 supported commit topics in this window. Increase the commit count." : "No file meets the ≥ 2 topics (≥ 2 commits each) threshold."));
+        return;
+      }
+      const rows = files.slice(0, shown).map(({ file, totalCommits, topics }) => {
+        const p = repo.files.path[file];
+        return h("div", { class: "topic-file stack", style: "gap:8px" },
+          h("div", { class: "row between" },
+            CG.hover(h("a", { class: "row nowrap plainlink", href: CG.fileHref(file) }, CG.moduleDot(file), h("b", {}, base(p)), h("span", { class: "small muted ellipsis" }, CG.moduleName(file))), () => CG.fileCard(file)),
+            h("span", { class: "small muted num" }, `${plural(topics.length, "topic")} · ${plural(totalCommits, "commit")} · ${plural(repo.in[file].length, "importer")}`)),
+          h("div", { class: "grid2" }, topics.slice(0, 4).map((t) => {
+            const share = Math.round((100 * t.commits.length) / totalCommits);
+            return h("div", { class: "topic-group stack tight" },
+              h("span", { class: "small strong" }, `Topic ${t.id + 1} · ${plural(t.commits.length, "commit")} (${share}%)`),
+              t.commits.slice(0, 2).map((c) => {
+                const href = commitLink(c.sha);
+                return h("div", { class: "small muted row between nowrap" },
+                  h("span", { class: "ellipsis" }, c.subject),
+                  href ? h("a", { class: "mono", href, target: "_blank", rel: "noopener" }, c.sha.slice(0, 8)) : h("code", {}, c.sha.slice(0, 8)));
+              }));
+          })));
+      });
+      body.replaceChildren(...rows, files.length > shown ? h("button", { class: "btn ghost sm", onclick: () => { shown += 8; draw(); } }, `Show more (${files.length - shown} remaining)`) : null);
+    };
+    input.addEventListener("change", () => {
+      const v = clamp(Math.round(Number(input.value) || windowSize), 1, available);
+      windowSize = v; input.value = v; shown = 8; draw();
+    });
+    draw();
+    return h("section", { class: "card stack" },
+      h("div", { class: "row between" },
+        h("div", {}, h("h2", {}, "Commit topics (divergent change)"),
+          h("p", { class: "small muted" }, "Logic files modified repeatedly for ≥ 2 unrelated commit topics (≥ 2 commits per topic), signalling mixed responsibilities.")),
+        h("label", { class: "row small muted" }, "Recent commits", input, `of ${fmt(available)}`)),
+      status, body);
+  };
+
   CG.views.history = () => {
     const repo = CG.state.repo, f = repo.files, crit = CG.criteria(repo);
-    const intro = h("div", {}, h("h1", {}, "History"), h("p", { class: "muted" }, repo.meta.commits ? `${fmt(repo.meta.commits)} commits that touch the analysed files, ${repo.window.phrase}.` : "This analysis has no Git history."));
+    const intro = h("div", {}, h("h1", {}, "History"), h("p", { class: "muted" }, repo.meta.commits ? `${fmt(repo.meta.commits)} commits touching analysed files, ${repo.window.phrase}.` : "This analysis has no Git history."));
     if (!repo.meta.commits) return h("div", { class: "view" }, intro);
     const months = repo.monthly.slice(-24);
+    const aiByMonth = new Map((repo.aiEvidence?.monthly || []).map((x) => [x.month, x.ai_commits || 0]));
+    const hasAi = [...aiByMonth.values()].some((v) => v > 0);
     const timeline = CG.responsive((W) => {
       const bw = W / Math.max(1, months.length), max = Math.max(1, ...months.map((m) => m[1])), every = Math.ceil(52 / bw);
       return s("svg", { width: W, height: 150 }, months.map(([month, count], k) => {
         const height = Math.max(count ? 2 : 0, (108 * count) / max);
+        const aiN = Math.min(count, aiByMonth.get(month) || 0);
+        const aiH = aiN ? Math.max(2, (height * aiN) / Math.max(1, count)) : 0;
         return CG.hover(s("g", {}, s("rect", { x: k * bw, y: 0, width: bw, height: 128, style: "fill:transparent" }),
           s("rect", { x: k * bw + bw * 0.15, y: 126 - height, width: Math.max(2, bw * 0.7), height, rx: 4, style: "fill:var(--accent)" }),
+          aiH ? s("rect", { x: k * bw + bw * 0.15, y: 126 - aiH, width: Math.max(2, bw * 0.7), height: aiH, rx: 3, style: "fill:var(--ai)" }) : null,
           bw > 24 ? s("text", { x: k * bw + bw / 2, y: 120 - height, "text-anchor": "middle", "font-size": 10, "font-weight": 600 }, count) : null,
           (months.length - 1 - k) % every === 0 ? s("text", { class: "muted-t", x: clamp(k * bw + bw / 2, 22, W - 22), y: 144, "text-anchor": "middle", "font-size": 10 }, month) : null),
-          () => ({ title: month, text: [plural(count, "commit")] }));
+          () => ({ title: month, text: [plural(count, "commit"), aiN ? `${plural(aiN, "AI-declared commit")} (${Math.round((100 * aiN) / count)}%)` : null] }));
       }));
     });
     const changed = f.path.map((_, i) => i).filter((i) => f.churn[i]);
     const busy = [...changed].sort((a, b) => f.churn[b] - f.churn[a]).slice(0, 12);
     const hidden = crit.find((c) => c.key === "hidden");
-    /* the ring, the filter and the examples belong together */
     const all = repo.cochange, unlinked = all.filter((c) => !c[4]).length, linked = all.length - unlinked;
     const list = h("div", { class: "list" });
     const draw = (which) => {
@@ -173,12 +275,15 @@
     draw(start);
     const together = h("div", { class: "card stack" }, h("h2", {}, "Files that change together"),
       all.length ? [h("div", { class: "row", style: "gap:18px" }, CG.ring((100 * linked) / all.length, 84, 9),
-          h("p", { class: "grow" }, h("b", {}, `${fmt(linked)} of ${fmt(all.length)} pairs`), " are linked by an import. The others depend on each other without the code showing it.")),
+          h("p", { class: "grow" }, h("b", {}, `${fmt(linked)} of ${fmt(all.length)} pairs`), " are linked by an import. The others change together without an import.")),
         CG.segment([["hidden", `No import ${unlinked}`], ["linked", `Linked ${linked}`], ["all", "All"]], start, draw), list,
-        hidden && hidden.status !== "good" && hidden.status !== "none" ? h("a", { href: CG.href("c", "hidden") }, "What to do about them →") : null]
+        hidden && hidden.status !== "good" && hidden.status !== "none" ? h("a", { href: CG.href("c", "hidden") }, "See criterion & fixes →") : null]
         : CG.empty("No two files were changed together often enough."));
     return h("div", { class: "view" }, intro,
-      h("div", { class: "card stack" }, h("h2", {}, "Commits per month"), timeline),
+      evolutionCard(repo),
+      h("div", { class: "card stack" }, h("div", { class: "row between" }, h("h2", {}, "Commits per month"), hasAi ? CG.legend([["var(--accent)", "all commits"], ["var(--ai)", "AI-declared commits"]]) : null), timeline),
+      aiEvidenceCard(repo),
+      commitTopicsCard(repo),
       changed.length ? h("div", { class: "card stack" }, h("h2", {}, "Where change meets complexity"), CG.riskChart(changed)) : null,
       together,
       busy.length ? h("div", { class: "card stack" }, h("h2", {}, "Most changed files"), CG.bars(busy.map((i) => ({ label: base(f.path[i]), sub: CG.moduleName(i), share: (100 * f.churn[i]) / f.churn[busy[0]], value: `${plural(f.churn[i], "change")} · ${short(f.changed[i])} lines`, onclick: () => CG.openFile(i), card: () => CG.fileCard(i) })))) : null);

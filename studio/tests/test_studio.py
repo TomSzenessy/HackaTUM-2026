@@ -261,3 +261,111 @@ def test_a_lint_boundary_the_project_declares_is_enforced(workspace, tmp_path):
     assert data["criteria"]["intended"]["value"] > 0
     [finding] = [f for f in data["findings"] if f["c"] == "intended"]
     assert "lib" in finding["title"] and finding["code"]
+    assert data["criteria"]["intended"]["stats"]["sources"]
+    assert data["criteria"]["intended"]["stats"]["rules"]
+
+
+def test_python_string_imports_and_cmake_includes_use_engine_plugins(workspace, tmp_path):
+    """#60: Studio delegates Python and C/C++ parsing and resolution to the engine's plugins."""
+    py_repo = repository(tmp_path / "py", {
+        "app/__init__.py": "",
+        "app/loader.py": 'import importlib\n\ndef load():\n    return importlib.import_module("app.plugin")\n',
+        "app/plugin.py": "def run():\n    return 1\n",
+        "app/other.py": "def helper():\n    return 2\n",
+    })
+    py_data = report(pipeline.run(local=str(py_repo), overrides=OFFLINE))["main"]
+    py_paths = py_data["files"]["path"]
+    assert ("app/loader.py", "app/plugin.py") in {(py_paths[s], py_paths[t]) for s, t, _ in py_data["edges"]}
+
+    cpp_repo = repository(tmp_path / "cpp", {
+        "CMakeLists.txt": "cmake_minimum_required(VERSION 3.16)\nproject(demo)\ninclude_directories(custom_inc)\n",
+        "custom_inc/widget.h": "class Widget {\npublic:\n    int value();\n};\n",
+        "src/widget.cpp": '#include "widget.h"\nint Widget::value() { return 42; }\n',
+        "src/main.cpp": '#include "widget.h"\nint main() { Widget w; return w.value(); }\n',
+    })
+    cpp_data = report(pipeline.run(local=str(cpp_repo), overrides=OFFLINE))["main"]
+    cpp_paths = cpp_data["files"]["path"]
+    cpp_edges = {(cpp_paths[s], cpp_paths[t]) for s, t, _ in cpp_data["edges"]}
+    assert ("src/main.cpp", "custom_inc/widget.h") in cpp_edges
+    assert cpp_data["files"]["lang"][cpp_paths.index("custom_inc/widget.h")] == "cpp"
+
+
+def test_archunit_provenance_and_negative_case(workspace, tmp_path):
+    """#61: ArchUnit test shows source, rule location and violation; repo without rules is unmeasured."""
+    arch_test = '''package de.tum.in.www1.artemis;
+import com.tngtech.archunit.junit.AnalyzeClasses;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+@AnalyzeClasses
+class ArchitectureTest {
+    void rule() {
+        noClasses().that().resideInAPackage("..domain..").should().dependOnClassesThat().resideInAPackage("..web..");
+    }
+}
+'''
+    repo = repository(tmp_path / "with-rules", {
+        "src/test/java/de/tum/in/www1/artemis/ArchitectureTest.java": arch_test,
+        "src/main/java/de/tum/in/www1/artemis/domain/Order.java": "package de.tum.in.www1.artemis.domain;\nimport de.tum.in.www1.artemis.web.OrderController;\npublic class Order { OrderController c; }\n",
+        "src/main/java/de/tum/in/www1/artemis/web/OrderController.java": "package de.tum.in.www1.artemis.web;\npublic class OrderController {}\n",
+        "src/main/java/de/tum/in/www1/artemis/service/OrderService.java": "package de.tum.in.www1.artemis.service;\nimport de.tum.in.www1.artemis.domain.Order;\npublic class OrderService { Order o; }\n",
+    })
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    intended = data["criteria"]["intended"]
+    assert intended["value"] > 0
+    assert any(s["kind"] == "archunit" for s in intended["stats"]["sources"])
+    assert any(r["declared"] and r["file"] and r["violations"] > 0 for r in intended["stats"]["rules"])
+
+    plain = repository(tmp_path / "no-rules", {
+        "pkg/alpha.py": "def a():\n    return 1\n",
+        "pkg/beta.py": "from pkg.alpha import a\ndef b():\n    return a()\n",
+        "pkg/gamma.py": "from pkg.beta import b\ndef c():\n    return b()\n",
+    })
+    plain_data = report(pipeline.run(local=str(plain), overrides=OFFLINE))["main"]
+    assert plain_data["criteria"]["intended"]["value"] is None
+
+
+def test_commit_topics_ai_evidence_duckdb_and_source_tokens(workspace, shop):
+    """#50, #8, DuckDB & token contrast: Studio exports commit topics, AI trailers, DuckDB and sourceTokens."""
+    import duckdb
+
+    order = shop / "shop" / "orders" / "order.py"
+    git = ["git", "-C", str(shop), "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
+           "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"]
+    messages = [
+        "billing tax calculation update",
+        "billing tax rounding fix",
+        "oauth token refresh endpoint",
+        "oauth token expiry validation\n\nCo-authored-by: Claude <noreply@anthropic.com>",
+        "wip",
+    ]
+    for i, msg in enumerate(messages):
+        order.write_text(order.read_text() + f"\n# edit {i}\n")
+        subprocess.run([*git, "add", "-A"], check=True)
+        subprocess.run([*git, "commit", "-qm", msg], check=True)
+
+    slug = pipeline.run(local=str(shop), overrides={**OFFLINE, "aiSince": "2020-01-01"})
+    data = report(slug)["main"]
+    assert data["meta"]["sourceTokens"] > 0
+    assert data["commitTopics"] is not None
+    assert any(c["skipped"] == "generic_subject" for c in data["commitTopics"]["commits"])
+    assert data["aiEvidence"]["aiCommits"] == 1
+    assert data["aiEvidence"]["tools"]["Claude"] == 1
+
+    db_path = pipeline.DATA / f"{slug}.duckdb"
+    assert db_path.is_file()
+    conn = duckdb.connect(str(db_path), read_only=True)
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM files_and_methods").fetchone()[0] > 0
+        assert conn.execute("SELECT COUNT(*) FROM dependency_edges").fetchone()[0] > 0
+        assert conn.execute("SELECT COUNT(*) FROM commit_history").fetchone()[0] > 0
+    finally:
+        conn.close()
+
+
+def test_every_criterion_has_unit_and_concise_rule_without_fluff():
+    cfg = pipeline.config()
+    for c in cfg["criteria"]:
+        assert c.get("shortUnit"), c["key"]
+        assert c.get("rule") and len(c["rule"]) >= 40, c["key"]
+        for removed in ("meaning", "impact", "action"):
+            assert removed not in c, f"{c['key']} still has redundant {removed}"

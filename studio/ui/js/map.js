@@ -67,7 +67,7 @@
 
   CG.views.map = (arg) => {
     const repo = CG.state.repo, f = repo.files, n = f.path.length;
-    const state = { layout: "module", color: "module", size: "loc", links: true, selected: null, blast: false, isolate: null, query: "", finding: null, hover: null, hits: null };
+    const state = { layout: "module", color: "module", size: "loc", links: true, intended: false, selected: null, blast: false, isolate: null, query: "", finding: null, hover: null, hits: null };
     const [kind, ...restParts] = (arg || "").split(":");
     const rest = restParts.join(":");
     if (kind === "layout") state.layout = rest;
@@ -138,11 +138,22 @@
         const a = Math.atan2(to[1] - from[1], to[0] - from[0]), s_ = size / view.k;
         ctx.beginPath(); ctx.moveTo(to[0], to[1]); ctx.lineTo(to[0] - s_ * Math.cos(a - 0.45), to[1] - s_ * Math.sin(a - 0.45)); ctx.lineTo(to[0] - s_ * Math.cos(a + 0.45), to[1] - s_ * Math.sin(a + 0.45)); ctx.fillStyle = color; ctx.fill();
       };
-      if (grouped && state.links && state.layout === "module" && state.selected === null && !state.finding) {
+      if (grouped && state.layout === "module" && state.selected === null && !state.finding) {
         const by = new Map(layout.groups.map((g) => [g.g, g]));
-        const strong = [...repo.medges].sort((a, b) => b[2] - a[2]).slice(0, 140);
-        const max = strong[0]?.[2] || 1;
-        for (const [a, b, w, bad] of strong) { const A = by.get(a), B = by.get(b); if (A && B) line([A.x, A.y], [B.x, B.y], tone(bad ? "--bad" : "--muted"), 0.6 + 5 * Math.sqrt(w / max), bad ? 0.6 : 0.16); }
+        if (state.intended && repo.intendedEdges?.length) {
+          for (const [a, b, kind] of repo.intendedEdges) {
+            const A = by.get(a), B = by.get(b);
+            if (!A || !B) continue;
+            const forbidden = kind === "forbidden" || kind === "restricted";
+            const mid = line([A.x, A.y], [B.x, B.y], tone(forbidden ? "--bad" : "--good"), forbidden ? 2.6 : 2, forbidden ? 0.72 : 0.55, 0.16, forbidden);
+            arrow(mid, [B.x, B.y], tone(forbidden ? "--bad" : "--good"), 10);
+          }
+        }
+        if (state.links) {
+          const strong = [...repo.medges].sort((a, b) => b[2] - a[2]).slice(0, 140);
+          const max = strong[0]?.[2] || 1;
+          for (const [a, b, w, bad] of strong) { const A = by.get(a), B = by.get(b); if (A && B) line([A.x, A.y], [B.x, B.y], tone(bad ? "--bad" : "--muted"), 0.6 + 5 * Math.sqrt(w / max), bad ? 0.75 : (state.intended ? 0.08 : 0.16)); }
+        }
       }
       for (let i = 0; i < n; i++) {
         const x = current[i * 3], y = current[i * 3 + 1], r = current[i * 3 + 2];
@@ -300,12 +311,14 @@
     pickColor.addEventListener("change", () => { state.color = pickColor.value; state.isolate = null; drawLegend(); draw(); });
     const pickSize = h("select", { class: "pick", "aria-label": "Dot size" }, [["loc", "Size: lines"], ["dep", "Size: affected files"], ["churn", "Size: changes"]].map(([v, t]) => h("option", { value: v }, t)));
     pickSize.addEventListener("change", () => { state.size = pickSize.value; relayout(); });
-    const links = h("button", { class: "chip", "aria-pressed": "true", onclick: () => { state.links = !state.links; links.setAttribute("aria-pressed", String(state.links)); draw(); } }, "Module links");
+    const links = h("button", { class: "chip", "aria-pressed": "true", onclick: () => { state.links = !state.links; links.setAttribute("aria-pressed", String(state.links)); draw(); } }, "Actual links");
+    const intendedBtn = repo.intendedEdges?.length ? h("button", { class: "chip", "aria-pressed": "false", onclick: () => { state.intended = !state.intended; intendedBtn.setAttribute("aria-pressed", String(state.intended)); draw(); } }, "Intended rules") : null;
     const toolbar = h("div", { class: "row between" },
-      CG.segment(layouts(repo), state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; relayout(); }),
-      h("div", { class: "row" }, h("div", { class: "field" }, search), pickColor, pickSize, links,
+      CG.segment(layouts(repo), state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; if (intendedBtn) intendedBtn.hidden = id !== "module"; relayout(); }),
+      h("div", { class: "row" }, h("div", { class: "field" }, search), pickColor, pickSize, links, intendedBtn,
         h("button", { class: "chip", "aria-label": "Zoom in", onclick: () => zoom(1.4) }, "+"), h("button", { class: "chip", "aria-label": "Zoom out", onclick: () => zoom(0.7) }, "−"), h("button", { class: "chip", onclick: () => { fit(); draw(); } }, "Fit")));
     links.hidden = state.layout !== "module";
+    if (intendedBtn) intendedBtn.hidden = state.layout !== "module";
 
     const root = h("div", { class: "view", style: "gap:12px" }, toolbar, wrap);
     root.onMount = () => {

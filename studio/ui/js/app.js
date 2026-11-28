@@ -2,7 +2,7 @@
 (() => {
   const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Similarity"], ["history", "History"]];
   /* pages that belong to a tab without having their own */
-  const UNDER = { c: "overview", file: "files", code: "files", compare: "similar" };
+  const UNDER = { c: "overview", pipeline: "overview", file: "files", code: "files", compare: "similar" };
   const bar = document.getElementById("bar"), main = document.getElementById("main");
   let mounted = null, ticket = 0, current = "overview";
 
@@ -20,10 +20,13 @@
       h("div", { class: "row between" }, h("h2", {}, "What this analysis cost"), h("button", { class: "chip", onclick: () => box.close() }, "Close")),
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Model", "Tokens in", "Tokens out", "Full price", "Paid last run"].map((t) => h("th", {}, t)))),
         h("tbody", {}, m.usage.rows.map((r) => h("tr", {}, h("td", {}, r.model), h("td", { class: "num" }, fmt(r.input + r.reused)), h("td", { class: "num" }, fmt(r.output + r.reusedOutput)), h("td", { class: "num" }, money(r.fullUsd)), h("td", { class: "num" }, money(r.usd))))))),
-      CG.facts([["Total", money(m.usage.fullUsd)], ["Paid last run", money(m.usage.usd)], ["Files embedded", m.embedded], ["Run time", `${m.seconds} s`]]),
+      CG.facts([["Total", money(m.usage.fullUsd)], ["Paid last run", money(m.usage.usd)], ["Files embedded", m.embedded], ["Run time", `${m.seconds} s`],
+        ...(m.sourceTokens ? [["Whole repo into LLM", `~${short(m.sourceTokens)} tokens`]] : [])]),
       m.usage.unpriced.length ? h("p", { class: "chip watch" }, "No price configured for " + m.usage.unpriced.join(", ")) : null,
-      h("p", { class: "small muted" }, "Cached answers are free on a rerun. ", prices.note, " ", h("a", { href: prices.source, target: "_blank", rel: "noopener" }, "Source"), `, ${prices.date}.`),
-      h("p", { class: "small muted" }, "AI writes module descriptions, topic names and the review boxes. Every score, ranking and proof is computed without it.")));
+      h("div", { class: "row between" },
+        h("p", { class: "small muted" }, "Cached answers are free on reruns. ", prices.note, " ", h("a", { href: prices.source, target: "_blank", rel: "noopener" }, "Source"), `, ${prices.date}.`),
+        h("a", { class: "btn ghost sm", href: CG.href("pipeline"), onclick: () => box.close() }, "Pipeline view →")),
+      h("p", { class: "small muted" }, "AI writes module descriptions, topic names, drift verdicts, and finding reviews. Every score, ranking, and proof is computed deterministically without it.")));
     box.addEventListener("close", () => box.remove());
     document.body.append(box); box.showModal();
   };

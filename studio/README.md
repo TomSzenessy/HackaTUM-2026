@@ -1,32 +1,35 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py -->
 
-A second front end for checkGPT that runs on your computer: paste a GitHub link, watch the analysis, and
-get scores that each say what to change, in which file and on which lines. It reuses the engine's parser,
-import resolver, architecture rules and Git analysis, and adds more languages and embedding-based checks.
+A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
+animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
+It shares the engine's canonical language plugins (Java, TypeScript/JS, Python, C/C++), intended-architecture
+extractors, DuckDB 6-table persistence, commit-topic divergent-change analysis, Git-declared AI commit
+evidence, and Pre-/Post-March 2025 snapshot diff, plus adds broad multi-language and embedding-based checks.
 
 ## What the page shows
 
 | Page | Question it answers |
 |---|---|
 | Overview | How healthy is the repository, and what should be fixed first? |
-| Fix first | For each action: why it matters, the steps, and the exact lines |
-| Files, one file, its code | What does a file import, who imports it, and which lines have problems? |
-| Map | Which parts exist, how large are they and how do they connect? |
-| Similarity | Topics, look-alikes, documentation gaps, misplaced files, search, and two whole files compared |
-| History | Where do bugs become likely, and which files change together without an import? |
+| Fix first | For each action: why it matters, exact steps, AI diagnosis, and shaded code lines |
+| Files, one file, its code | What does a file import, who imports it, its commit topics, and which lines have problems? |
+| Map | Which modules exist, how they connect, and an **Intended rules** vs. **Actual links** overlay |
+| Similarity | Topics, hidden bridges, documentation gaps, misplaced files, search, and two whole files compared |
+| History | Pre-/Post-March 2025 evolution diff, AI-declared commits, commit topics (divergent change), risk hotspots, and hidden co-change links |
+| Pipeline (`+ Analyse` / replay) | Real-time animated branching flowchart with live node counters and `checkGPT` vs. whole-repo LLM token contrast |
 
-The page stays short: explanations sit in hover cards and closed sections, so a reader opens them only when
-wanted. Arrows on a file page run from what it imports, through the file, to what imports it. Counts from Git
+Every criterion page explains what is counted, labels `Good` / `Watch` thresholds with their exact unit,
+and shows the live 0–100 score formula and weight contribution directly in **How it is measured & scored**.
+Arrows on a file page run from what it imports, through the file, to what imports it. Counts from Git
 history name the time span they cover.
 
-> Status: in progress. A check that cannot be measured is shown as such and does not count towards the score.
-> Architecture rules are only scored when the repository states some or follows a known layering.
+> Status: active. A check that cannot be measured is shown as **Not measured** and its weight is excluded from the overall total.
+> **Architecture rules weight:** `intended` has weight `1.0` (out of `10.1` total when all 15 checks are measured, i.e. ~10% of the overall score). When a repository states no enforced rules and has no detected layer convention, `intended` is marked not measured and excluded from the weighted average rather than penalized.
 
 Intended architecture is read by `engine/intended`: ArchUnit tests; Biome, ESLint, dependency-cruiser and Nx
 import boundaries; workspace dependencies; import-linter, Tach, Python architecture tests and banned imports;
-Go `internal/`; CMake, Bazel and C/C++ `internal/`; and rules written in Markdown (shown, not enforced). A statement that is not fully understood is skipped, never
-guessed. Method, field and naming rules of architecture tests are not dependency rules and are not read.
+Go `internal/`; CMake, Bazel and C/C++ `internal/`; and rules written in Markdown (shown in provenance and on the map, not enforced). A statement that is not fully understood is listed under unreadable rules, never guessed. Method, field and naming rules of architecture tests are not dependency rules and are not read.
 
 ## What is deliberately not reported
 
@@ -92,7 +95,7 @@ repositories are cloned, read and measured; none of their code is executed.
 |---|---|
 | `discover.py`, `languages.py` | which files are sources, tests, documents; what was left out and why |
 | `source.py`, `resolve.py` | classes, methods, difficulty and imports for each language |
-| `pipeline.py` | the stages of a run and the report files in `studio/data/` |
+| `pipeline.py`, `engine_bridge.py` | stages of a run, engine integration (plugins, commit topics, AI evidence, snapshot diff, DuckDB), and `studio/data/` export |
 | `findings.py`, `measure.py`, `compare.py` | what to change, with code excerpts and file comparison |
 | `config.json` | the scores, their plain-language texts, thresholds and defaults |
 | `server.py`, `ui/` | the page and its local interface |

@@ -57,7 +57,7 @@ def start(url, options):
         if any(j["state"] == "running" for j in JOBS.values()):
             raise BusyError()
         job = {"id": uuid.uuid4().hex[:12], "url": url, "state": "running", "stage": "clone", "fraction": 0, "detail": "", "done": {},
-               "started": time.time(), "ended": None, "slug": None, "error": None, "usage": None, "cancel": False}
+               "metrics": {}, "started": time.time(), "ended": None, "slug": None, "error": None, "usage": None, "cancel": False}
         JOBS[job["id"]] = job
 
     def progress(stage, fraction, detail=""):
@@ -67,10 +67,14 @@ def start(url, options):
         if fraction >= 1:
             job["done"][stage] = {"detail": detail, "at": round(time.time() - job["started"], 1)}
 
+    def on_metrics(**kw):
+        job["metrics"].update(kw)
+
     def work():
         try:
             job["slug"] = pipeline.run(url=url, overrides=options, progress=progress,
-                                       on_usage=lambda u: job.__setitem__("usage", u), cancelled=lambda: job["cancel"])
+                                       on_usage=lambda u: job.__setitem__("usage", u), on_metrics=on_metrics,
+                                       cancelled=lambda: job["cancel"])
             job["state"] = "done"
         except pipeline.Cancelled:
             job["state"] = "cancelled"

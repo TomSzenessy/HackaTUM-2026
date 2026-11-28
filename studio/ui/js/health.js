@@ -36,7 +36,7 @@
     const effect = effectOf(f), draft = f.draft && f.ai?.draft;
     return h("article", { class: "card stack", style: "gap:16px" },
       h("div", { class: "row between" }, h("div", { class: "row" },
-          CG.hover(h("a", { class: "chip", href: CG.href("c", f.c) }, f.crit.title), () => ({ title: f.crit.title, text: [f.crit.meaning, f.crit.impact], hint: "Click to learn about this check" })),
+          CG.hover(h("a", { class: "chip", href: CG.href("c", f.c) }, f.crit.title), () => ({ title: f.crit.title, text: [f.crit.rule], hint: "Click for threshold & calculation" })),
           CG.statusChip(f.crit.status), CG.effortChip(f.effort)),
         h("div", { class: "row" }, f.pair ? h("a", { class: "btn ghost sm", href: CG.compareHref(f.pair[0], f.pair[1]) }, "Compare") : null,
           h("a", { class: "btn ghost sm", href: CG.href("map", "finding:" + f.id) }, "Show on map"), f.files.length ? h("a", { class: "btn sm", href: CG.fileHref(f.files[0]) }, "Inspect file") : null)),
@@ -95,7 +95,9 @@
           CG.ring(c.score, 62, 6),
           h("span", { class: "stack", style: "gap:3px" }, h("h3", {}, c.title),
             h("span", { class: "small muted" }, c.question), h("span", { class: "small num" }, h("b", { style: `color:${c.status === "good" ? "var(--good)" : c.status === "improve" ? "var(--bad)" : c.status === "watch" ? "var(--watch)" : "var(--muted)"}` }, STATUS[c.status]), valueText(c)))))))),
-      h("p", { class: "small muted" }, `Run ${m.hash} on ${m.commitDate}. Scores come from fixed formulas on the code and its history; the same commit gives the same numbers. Change any target on its criterion page.`));
+      h("div", { class: "row between small muted" },
+        h("span", {}, `Run ${m.hash} on ${m.commitDate}. Deterministic scoring on code & Git history; thresholds adjustable per check.`),
+        h("a", { href: CG.href("pipeline") }, "View pipeline replay →")));
   };
 
   /* ---------- the picture that belongs to each kind of criterion ---------- */
@@ -129,17 +131,39 @@
     },
     rules(c, repo) {
       const rules = c.stats?.rules || [], stated = rules.filter((r) => r.declared);
+      const sources = c.stats?.sources || [], documented = c.stats?.documented || [], unreadable = c.stats?.unreadable || [];
       const from = [...new Set(stated.map((r) => r.file).filter(Boolean))];
       const broken = rules.filter((r) => r.violations).length;
-      /* which rules were checked and where they came from: one line, the list on demand */
-      const where = h("div", { class: "card stack" }, h("div", { class: "row between" }, h("h2", {}, "Where the rules come from"),
-          h("div", { class: "row" }, h("span", { class: "chip" + (stated.length ? " blue" : " watch") }, stated.length ? `${stated.length} stated by the repository` : "none stated by the repository"),
-            rules.length > stated.length ? h("span", { class: "chip" }, `${rules.length - stated.length} common conventions`) : null,
+      const measured = CG.criteria(repo).filter((x) => x.score !== null);
+      const totalWeight = sum(measured.map((x) => x.weight));
+      const weightNote = c.score !== null && totalWeight
+        ? `Contributes ${c.weight} of ${fmt(totalWeight)} total weight (${Math.round((100 * c.weight) / totalWeight)}% of the overall score).`
+        : `Not measured — its weight (${c.weight}) is excluded from the overall score.`;
+      const ruleRow = (r, badge) => {
+        const loc = r.file ? `${r.file}${r.line ? ":" + r.line : ""}` : null;
+        const link = r.file && repo.byPath.has(r.file) ? CG.codeHref(r.file, r.line) : (r.file ? CG.github(r.file, r.line) : null);
+        return h("div", { class: "item" },
+          h("span", { class: "dot", style: `background:${badge === "doc" ? "var(--accent)" : badge === "skip" ? "var(--none)" : r.violations ? "var(--bad)" : "var(--good)"}` }),
+          h("span", { class: "stack tight" },
+            h("span", {}, r.message || r.name),
+            h("span", { class: "small muted" }, `${r.provider || (r.declared ? "stated" : "convention")}${loc ? " · " : ""}`,
+              loc && link ? h("a", { href: link, target: link.startsWith("http") ? "_blank" : null, rel: "noopener" }, loc) : loc)),
+          h("span", { class: "small num" }, badge === "doc" ? "documented" : badge === "skip" ? "not parsed" : r.violations ? plural(r.violations, "broken import") : "kept"));
+      };
+      const where = h("div", { class: "card stack" }, h("div", { class: "row between" }, h("h2", {}, "Rule sources & provenance"),
+          h("div", { class: "row" }, h("span", { class: "chip" + (stated.length ? " blue" : " watch") }, stated.length ? `${stated.length} stated by repo` : "0 stated by repo"),
+            rules.length > stated.length ? h("span", { class: "chip" }, `${rules.length - stated.length} layer conventions`) : null,
+            documented.length ? h("span", { class: "chip" }, `${documented.length} in Markdown docs`) : null,
+            unreadable.length ? h("span", { class: "chip watch" }, `${unreadable.length} unreadable`) : null,
             rules.length ? h("span", { class: "chip " + (broken ? "improve" : "good") }, broken ? `${broken} broken` : "all kept") : null)),
-        from.length ? h("p", { class: "small muted" }, from.slice(0, 4).join(" · ") + (from.length > 4 ? ` · +${from.length - 4} more` : "")) : null,
-        rules.length ? h("details", {}, h("summary", {}, `All ${rules.length} rules`), h("div", { class: "list" }, rules.map((r) => h("div", { class: "item" }, h("span", { class: "dot", style: `background:${r.violations ? "var(--bad)" : "var(--good)"}` }), h("span", { class: "stack tight" }, h("span", {}, r.message || r.name), h("span", { class: "small muted" }, `${r.declared ? "stated" : "convention"}${r.file ? " in " + r.file : ""}`)), h("span", { class: "small num" }, r.violations ? plural(r.violations, "broken import") : "kept")))))
-          : h("p", { class: "small muted" }, "Add an architecture test (ArchUnit, import lint rules) or a layered folder structure to get this score."),
-        c.suggest?.length ? h("details", {}, h("summary", {}, "Rules you could write down today"), h("ul", { class: "plain" }, c.suggest.map((t) => h("li", {}, t)))) : null);
+        h("p", { class: "small muted" }, weightNote),
+        sources.length ? h("div", { class: "row" }, sources.map((src) => h("span", { class: "chip mono", title: src.files.join("\n") }, `${src.kind}: ${plural(src.files.length, "file")}`)))
+          : from.length ? h("p", { class: "small muted" }, from.slice(0, 4).join(" · ") + (from.length > 4 ? ` · +${from.length - 4} more` : "")) : null,
+        rules.length ? h("details", { open: rules.length <= 12 ? true : null }, h("summary", {}, `Enforced rules (${rules.length})`), h("div", { class: "list" }, rules.map((r) => ruleRow(r, "enforced"))))
+          : h("p", { class: "small muted" }, "No enforced rules found. Add ArchUnit, ESLint/Biome/dependency-cruiser, import-linter/Tach, or CMake/Bazel boundaries to measure this check."),
+        documented.length ? h("details", {}, h("summary", {}, `Documented in Markdown (${documented.length} — shapes map, not enforced)`), h("div", { class: "list" }, documented.map((r) => ruleRow(r, "doc")))) : null,
+        unreadable.length ? h("details", {}, h("summary", {}, `Found but could not be parsed (${unreadable.length})`), h("div", { class: "list" }, unreadable.map((r) => ruleRow(r, "skip")))) : null,
+        c.suggest?.length ? h("details", {}, h("summary", {}, "Suggested rules you could write down"), h("ul", { class: "plain" }, c.suggest.map((t) => h("li", {}, t)))) : null);
       if (!repo.flows.length) return where;
       const proof = h("div", { class: "stack" });
       const show = (flow) => { proof.replaceChildren(); CG.add(proof, [h("h3", {}, `${flow.from} → ${flow.to}: ${flow.message}`),
@@ -170,11 +194,13 @@
 
   CG.views.c = (key) => {
     const repo = CG.state.repo;
-    const c = CG.criteria(repo).find((x) => x.key === key) || CG.criteria(repo)[0];
+    const others = CG.criteria(repo);
+    const c = others.find((x) => x.key === key) || others[0];
     const items = CG.findings(repo).all.filter((f) => f.checks.includes(c.key));
+    const unitTag = c.shortUnit || (c.unit.startsWith("%") ? "%" : "");
     const slider = (which, label) => {
       const value = c.limits[which];
-      const input = h("input", { type: "number", min: 0, step: "any", value, "aria-label": label });
+      const input = h("input", { type: "number", min: 0, step: "any", value, "aria-label": `${label} (${unitTag})` });
       input.addEventListener("change", () => {
         const v = Number(input.value);
         if (!Number.isFinite(v) || v < 0) return;
@@ -183,10 +209,14 @@
         store.set("limits", all);
         CG.render();
       });
-      return h("label", { class: "field", style: "width:110px" }, label, input);
+      return h("label", { class: "field", style: "min-width:136px" }, `${label}${unitTag ? ` (${unitTag})` : ""}`, input);
     };
-    const others = CG.criteria(repo);
     const at = others.findIndex((x) => x.key === c.key);
+    const explained = CG.scoreExplain(c);
+    const measuredWeight = sum(others.filter((x) => x.score !== null).map((x) => x.weight));
+    const weightInfo = c.score !== null && measuredWeight
+      ? `Weight ${c.weight} of ${fmt(measuredWeight)} (${Math.round((100 * c.weight) / measuredWeight)}% of overall score)`
+      : `Weight ${c.weight} (excluded while not measured)`;
     return h("div", { class: "view" },
       h("div", { class: "stack" }, h("a", { href: CG.href("overview") }, "← All criteria"),
         h("nav", { class: "critnav", "aria-label": "Criteria" }, others.map((x) => h("a", { class: "chip", href: CG.href("c", x.key), title: `${x.title}: ${STATUS[x.status]}`, "aria-current": x.key === c.key ? "page" : null },
@@ -194,12 +224,13 @@
       h("section", { class: "card hero" }, CG.ring(c.score, 120, 11),
         h("div", { class: "stack" }, h("div", { class: "row" }, h("span", { class: "chip" }, c.term), CG.statusChip(c.status)), h("h1", {}, c.question),
           c.value === null ? null : h("div", { class: "facts" }, h("div", { class: "fact" }, h("b", {}, fmt(c.value)), h("span", {}, c.unit))), h("p", {}, c.why)),
-        h("div", { class: "stack" }, h("h3", {}, "How it is judged"), h("p", { class: "small muted" }, c.rule),
+        h("div", { class: "stack" }, h("h3", {}, "How it is measured & scored"), h("p", { class: "small" }, c.rule),
           c.value === null ? null : h("div", { class: "row" }, slider("good", c.better === "high" ? "Good from" : "Good up to"), slider("watch", c.better === "high" ? "Watch from" : "Watch up to"),
             h("button", { class: "btn ghost sm", onclick: () => { const all = store.get("limits", {}); delete all[c.key]; store.set("limits", all); CG.render(); } }, "Reset")),
-          h("p", { class: "small muted" }, `Target ${c.better === "high" ? "≥" : "≤"} ${c.limits.good}. Score 80 meets “good”, 50 meets “watch”.`))),
-      c.meaning ? h("details", { class: "card" }, h("summary", {}, h("b", {}, "What does this mean and what can I do?")), h("div", { class: "grid3", style: "margin-top:12px" },
-        [["What it checks", c.meaning], ["Why it matters", c.impact], ["What you can do", c.action]].map(([title, text]) => h("div", { class: "stack tight" }, h("h3", {}, title), h("p", { class: "small muted" }, text))))) : null,
+          h("div", { class: "score-math stack tight" },
+            h("span", { class: "small muted" }, explained.scale),
+            h("span", { class: "small mono" }, explained.math),
+            h("span", { class: "small muted" }, weightInfo)))),
       visuals[c.view]?.(c, repo),
       c.value === null && !items.length ? null : h("section", { class: "card stack" }, h("h2", {}, items.length ? "What to change, most urgent first" : "Nothing concrete to change"),
         h("div", { class: "list" }, items.map((f, k) => findingRow(f, k, false)))),
