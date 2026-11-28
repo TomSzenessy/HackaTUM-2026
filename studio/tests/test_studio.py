@@ -10,7 +10,7 @@ import networkx as nx
 import pytest
 
 from engine.core.code import SourceFile
-from studio import compare, discover, finding_context, findings, handoff, measure, pipeline, resolve, server, source
+from studio import compare, discover, finding_context, findings, measure, pipeline, resolve, server, source
 
 OFFLINE = {"ai": False, "meaning": False}
 
@@ -699,22 +699,6 @@ def test_a_failed_model_listing_is_retried_soon(monkeypatch):
     assert server.MODELS["at"] - __import__("time").time() <= 61
 
 
-def test_handoff_prompt_keeps_the_order_files_and_steps_of_the_chosen_actions():
-    report = {"meta": {"name": "shop", "url": "https://github.com/o/shop", "sha": "abc1234def"}, "files": {"path": ["a.py", "b.py"]},
-              "findings": [{"id": "cycles:x", "c": "cycles", "title": "Cut a to b", "files": [0, 1], "why": "A circle.", "steps": ["Move Order to c.py."],
-                            "facts": [["Imports to change", 1, ""]], "code": [], "effort": "Small"},
-                           {"id": "docs:y", "c": "docs", "title": "Explain b", "files": [1], "why": "No comment.", "steps": ["Add a comment."],
-                            "facts": [], "code": [], "effort": "Small", "ai": {"diagnosis": "May be intentional.", "fix": "Ask first."}}]}
-    cfg = {"criteria": [{"key": "cycles", "title": "Circular dependencies"}], "prices": {"usdPerMillion": {}}}
-    out = handoff.generate(report, ["docs:y", "unknown", "cycles:x"], cfg, use_model=False)
-    assert out["source"] == "template" and out["count"] == 2
-    text = out["prompt"]
-    assert text.index("Explain b") < text.index("Cut a to b") and "`a.py`, `b.py`" in text and "Move Order to c.py." in text
-    assert "Confirm this before acting" in text and "abc1234def"[:12] in text
-    with pytest.raises(ValueError):
-        handoff.generate(report, ["unknown"], cfg, use_model=False)
-
-
 def _closed_fences(markdown):
     """True when every fenced block opened in the Markdown is closed again."""
     width = None
@@ -751,19 +735,6 @@ def test_every_export_format_is_valid_and_holds_every_finding():
     assert "code" not in json.loads(cases["edge/lean"]["json"])["findings"][0]
     assert "No findings in this scope." in cases["empty/default"]["txt"]
 
-
-def test_handoff_uses_the_prompt_the_model_writes(monkeypatch):
-    """The model's {"prompt": ...} answer reaches the page; an answer without it falls back to the template."""
-    report = {"meta": {"name": "shop"}, "files": {"path": ["a.py"]},
-              "findings": [{"id": "docs:a", "c": "docs", "title": "Explain a", "files": [0], "why": "No comment.", "steps": [], "facts": [], "code": []}]}
-    cfg = {"criteria": [], "prices": {"usdPerMillion": {}}}
-    monkeypatch.setattr(handoff.api, "llm_model", lambda: "gpt-test")
-    monkeypatch.setattr(handoff.api, "ask", lambda *a, **k: {"prompt": "# Goal\nDo it."})
-    out = handoff.generate(report, ["docs:a"], cfg)
-    assert out["source"] == "model" and out["prompt"] == "# Goal\nDo it." and out["model"] == "gpt-test"
-    monkeypatch.setattr(handoff.api, "ask", lambda *a, **k: {"text": "wrong key"})
-    out = handoff.generate(report, ["docs:a"], cfg)
-    assert out["source"] == "template" and "gave no prompt" in out["note"]
 
 def test_every_symbol_records_where_it_ends(analysed):
     """The code view highlights a symbol from its first to its last line (#37)."""
