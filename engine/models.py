@@ -159,12 +159,34 @@ class SnapshotDiff(BaseModel):
     hotspot_shifts: list[HotspotShift] = Field(default_factory=list)
 
 
+class AiTouchedFile(BaseModel):
+    file: str
+    ai_commits: int = Field(ge=0)
+    commits: int = Field(ge=0)
+    tools: list[str] = Field(default_factory=list)
+
+
+class AiAssistance(BaseModel):
+    """Git-declared AI assistance since a date (#8): Co-authored-by trailers and AI agent authors."""
+
+    since: str
+    commits_total: int = Field(default=0, ge=0)
+    ai_commits: int = Field(default=0, ge=0)
+    ai_share_pct: float = Field(default=0.0, ge=0.0, le=100.0)
+    tools: dict[str, int] = Field(default_factory=dict)
+    monthly: list[dict[str, int | str]] = Field(default_factory=list)
+    avg_lines_ai: float = Field(default=0.0, ge=0.0)
+    avg_lines_other: float = Field(default=0.0, ge=0.0)
+    files: list[AiTouchedFile] = Field(default_factory=list)
+
+
 class ArchitectureReport(BaseModel):
     meta: ReportMeta
     health_scores: HealthScores
     graph: ArchitectureGraph
     findings: list[Finding] = Field(default_factory=list)
     snapshot_diff: SnapshotDiff | None = None
+    ai_assistance: AiAssistance | None = None
 
 
 # Type alias for code_snippets.json: { "<repo_relative_path>": "<full file content>" }

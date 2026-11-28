@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from engine.config import DEFAULT_LLM_MODEL
+from engine.ai_evidence import analyze_ai_assistance
 from engine.db import AnalysisDB
 from engine.diff import compute_snapshot_diff, resolve_commit_before_date
 from engine.embeddings import (
@@ -56,6 +57,7 @@ def run_pipeline(
     embedding_truncate_dim: int | None = None,
     baseline_ref: str | None = None,
     baseline_date: str | None = None,
+    ai_since: str | None = "2025-03-01",
 ) -> ArchitectureReport:
     """Execute Stages 1-5 deterministically + Phase 3 embeddings/diff + LLM Judge + static export."""
     started = time.perf_counter()
@@ -230,6 +232,11 @@ def run_pipeline(
         graph=arch_graph,
         findings=judge_result.findings,
         snapshot_diff=None,
+        ai_assistance=(
+            analyze_ai_assistance(repo_root, ai_since, {pf.source.rel_path for pf in parsed_files})
+            if ai_since
+            else None
+        ),
     )
 
     # Phase 3 Bonus: Pre- vs. Post-March 2025 Snapshot Diff
@@ -279,6 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--embedding-dim", type=int, default=None, help="Optional Matryoshka truncation dimension (128, 256, 512, 768)")
     parser.add_argument("--baseline", default=None, help="Historical git SHA/tag for snapshot diff")
     parser.add_argument("--baseline-date", default=None, help="Historical ISO date (e.g. 2025-02-28) for snapshot diff")
+    parser.add_argument("--ai-since", default="2025-03-01", help="Count git-declared AI-assisted commits since this date ('' to skip)")
     parser.add_argument("--model", default=DEFAULT_LLM_MODEL, help="OpenAI-compatible model name")
     args = parser.parse_args(argv)
 
@@ -298,6 +306,7 @@ def main(argv: list[str] | None = None) -> int:
         embedding_truncate_dim=args.embedding_dim,
         baseline_ref=args.baseline,
         baseline_date=args.baseline_date,
+        ai_since=args.ai_since or None,
     )
     diff_msg = (
         f" | Diff={report.snapshot_diff.classification} (health {report.snapshot_diff.health_delta:+.1f})"

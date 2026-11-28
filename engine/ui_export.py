@@ -102,6 +102,31 @@ def _headline(overall: float, cycles: int, top_title: str | None) -> tuple[str, 
     return head, emphasis, lede
 
 
+def _apply_ai_evidence(diff: dict[str, Any], report: ArchitectureReport, module_of_file: dict[str, str]) -> None:
+    """Fold git-declared AI assistance (#8) into the evolution view: headline numbers in the verdict,
+    and AI-touched files that the engine also ranks as findings as 'emerging hotspots'."""
+    ai = report.ai_assistance
+    if ai is None or not ai.commits_total:
+        return
+    tools = ", ".join(f"{name} {count}" for name, count in list(ai.tools.items())[:4]) or "none declared"
+    diff["ai_assistance"] = ai.model_dump()
+    diff["verdict_note"] = (
+        f"{ai.ai_commits} of {ai.commits_total} commits since {ai.since} ({ai.ai_share_pct:g}%) declare AI assistance "
+        f"in git ({tools}); AI-assisted commits average {ai.avg_lines_ai:g} changed lines vs {ai.avg_lines_other:g}. "
+        + diff["verdict_note"]
+    )
+    cited = {r.file for f in report.findings for r in f.evidence_refs}
+    risky = [t for t in ai.files if t.file in cited]
+    for t in sorted(risky, key=lambda t: (-t.ai_commits, t.file))[:6]:
+        diff["emerging_hotspots"].append({
+            "file_path": t.file,
+            "module": module_of_file.get(t.file, "").split(":", 1)[-1],
+            "hotspot_score": min(99, round(100 * t.ai_commits / max(1, t.commits))),
+            "churn_growth": f"{t.ai_commits}/{t.commits} commits AI-assisted",
+            "note": f"Ranked finding in a file changed with {', '.join(t.tools)} since {ai.since}.",
+        })
+
+
 def build_ui_bundle(
     report: ArchitectureReport,
     snippets: CodeSnippets,
@@ -326,6 +351,8 @@ def build_ui_bundle(
             "new_layer_violations": [], "healthy_refactors": [],
         }
         baseline_sha, baseline_label, health_delta = "", "", 0.0
+
+    _apply_ai_evidence(diff, report, module_of_file)
 
     hs = report.health_scores
     cycles = sum(1 for f in report.findings if f.category == "cycle")
