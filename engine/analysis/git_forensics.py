@@ -92,9 +92,12 @@ def analyze_git_history(
     direct_import_pairs: set[tuple[str, str]],
     snapshot: str = "HEAD",
     max_commits: int = 2000,
+    *,
+    revision: str | None = None,
 ) -> GitForensics:
-    """Parse git log in a single pass to compute per-file churn and hidden co-change coupling."""
-    sha = get_head_sha(repo_root, snapshot)
+    """Compute churn and co-change from revision, storing rows under snapshot."""
+    ref = snapshot if revision is None else revision
+    sha = get_head_sha(repo_root, ref)
     try:
         repo_status = subprocess.run(
             ["git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree", "--is-shallow-repository"],
@@ -120,7 +123,7 @@ def analyze_git_history(
         "-M",
         "--format=__COMMIT__%H%x1f%aI%x1f%s",
         "--numstat",
-        snapshot,
+        ref,
     ]
     try:
         proc = subprocess.run(

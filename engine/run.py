@@ -105,6 +105,7 @@ def run_pipeline(
         direct_import_pairs=direct_pairs,
         snapshot=snapshot,
         max_commits=max_commits,
+        revision="HEAD",
     )
 
     # Persist into single embedded DuckDB (core + intended-architecture tables) + run Phase 3 Gatekeeper, Commit Clustering & File Inspector
@@ -122,6 +123,7 @@ def run_pipeline(
             churn = git_data.file_churn.get(rel, 0)
             layer = pf.source.layer
             file_complexity = sum(m.complexity for m in pf.methods) or 1
+            highest_lcom = max(pf.classes, key=lambda cls: cls.lcom, default=None)
             fm_rows.append(
                 (
                     f"{snapshot}:file:{rel}",
@@ -129,7 +131,7 @@ def run_pipeline(
                     rel,
                     pf.source.module,
                     pf.source.language,
-                    pf.classes[0].name if pf.classes else None,
+                    highest_lcom.name if highest_lcom is not None else None,
                     None,
                     1,
                     pf.total_lines,
@@ -190,7 +192,7 @@ def run_pipeline(
 
         if enable_embeddings:
             commit_topics = build_commit_topics(
-                repo_root, snapshot, git_data, roles, graph.file_fan_in,
+                repo_root, "HEAD", git_data, roles, graph.file_fan_in,
                 backend=embedding_backend, model=embedding_model,
                 base_url=embedding_url, truncate_dim=embedding_truncate_dim,
             )
@@ -326,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--repo", required=True, type=Path, help="Path to target git repository")
     parser.add_argument("--out", required=True, type=Path, help="Output directory (e.g. web/public/data/artemis)")
     parser.add_argument("--db", type=Path, default=None, help="Optional path to analysis.duckdb")
-    parser.add_argument("--snapshot", default="HEAD", help="Git ref/snapshot label (default: HEAD)")
+    parser.add_argument("--snapshot", default="HEAD", help="Report and database snapshot label (default: HEAD)")
     parser.add_argument("--max-commits", type=_positive_int, default=2000, help="Max git commits to scan")
     parser.add_argument("--top-k", type=_positive_int, default=10, help="Number of top findings to keep (>= 1)")
     parser.add_argument("--no-llm", action="store_true", help="Skip LLM Judge call (deterministic fallback)")
