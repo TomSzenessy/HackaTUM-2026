@@ -11,8 +11,8 @@ owner; live work and acceptance live in GitHub Issues, not a Markdown backlog.
 - [`../.agents/`](../.agents/): every capability, one file each.
 - [`handoffs/`](./handoffs/README.md): continuation records, linked from there.
 - Dated research notes beside the baseline:
-  [MCP boundaries](./research/mcp-production-boundaries-2026-09-25.md),
-  [hardening](./research/primary-source-hardening-2026-09-25.md).
+  [MCP boundaries](https://github.com/TomSzenessy/AI_TEMPLATE/blob/main/docs/research/mcp-production-boundaries-2026-09-25.md),
+  [hardening](https://github.com/TomSzenessy/AI_TEMPLATE/blob/main/docs/research/primary-source-hardening-2026-09-25.md).
 
 ## Documents
 
@@ -56,10 +56,14 @@ itself and this table cannot drift. Edit the line in the document, not here.
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Human contribution and review flow | A person or agent prepares a branch or pull request. |
 | [`../SECURITY.md`](../SECURITY.md) | Vulnerability disclosure and security contact | A vulnerability or security-sensitive change is involved. |
 | [`../.security/threat-model.md`](../.security/threat-model.md) | STRIDE threat model and accepted trust boundaries | A security-sensitive tool, CI path, or agent permission is reviewed. |
+| [`design.md`](./design.md) | Visual direction, design tokens, and UX principles for ArchJudge | Designing, modifying, or reviewing any UI surface. |
 | [`engineering.md`](./engineering.md) | Modular design, single source of truth, dependency, cleanup rules | Code changed, refactored, or reviewed; deep modules. |
 | [`model-integration.md`](./model-integration.md) | Confining a language model inside a product: code decides, the model reads and writes, votes, grounding, shadow mode, measured confidence | code calls a model at runtime or model output reaches a decision |
 | [`security.md`](./security.md) | Secure implementation baseline | Auth, secrets, CI, dependencies, deployment, or untrusted input changes. |
 | [`architecture/README.md`](./architecture/README.md) | Current structure, seams, kit module map, and design rules | Adding a surface, changing dependencies, or locating ownership. |
+| [`architecture/engine.md`](./architecture/engine.md) | Deterministic Python analysis engine, DuckDB schema, scoring, embeddings, diff, and LLM judge | Changing AST parsing, graph rules, DuckDB tables, scoring, embeddings, or snapshot diff. |
+| [`architecture/web.md`](./architecture/web.md) | React + Cytoscape.js interactive architecture visualizer, static data contract, and code viewer drawer | Changing the UI layout, Cytoscape graph, overlays, findings panel, code viewer, or static artifact loader. |
+| [`product/research.md`](./product/research.md) | Comparable architecture analysis tools, design references, and ArchJudge positioning | Scoping features or evaluating architectural visualization trade-offs. |
 
 ### Product, privacy, and launch
 
@@ -84,8 +88,8 @@ itself and this table cannot drift. Edit the line in the document, not here.
 | [`skills.md`](./skills.md) | Skill discovery, provenance, and overlap rules | A task needs a capability the repository does not provide. |
 | [`adr/0001-issue-backed-write-ahead.md`](./adr/0001-issue-backed-write-ahead.md) | Accepted write-ahead and documentation-boundary decision | You need the rationale for issue-backed continuity. |
 | [`adr/0002-one-capability-model.md`](./adr/0002-one-capability-model.md) | The capability model: kinds, declaration fields, discovery, packs, and what is out of scope | You add, find, or switch off a skill, role, doc, rule, check, command, MCP route, or pack. |
+| [`adr/0003-deterministic-core-and-static-artifacts.md`](./adr/0003-deterministic-core-and-static-artifacts.md) | ADR for deterministic Stages 1-5, Top-10-only LLM judge, and zero-backend static JSON artifacts | Changing the boundary between the offline engine, the LLM judge, and the web UI. |
 | [`adr/README.md`](./adr/README.md) | Architecture decision record rules | A hard-to-reverse, surprising trade-off is made. |
-| [`research/agentic-repository-baselines.md`](./research/agentic-repository-baselines.md) | Primary-source research behind the template; dated notes on MCP boundaries and hardening sit beside it | Guidance, legal boundaries, or external references need provenance. |
 <!-- /repoctl:index -->
 
 ## Durable knowledge versus live work

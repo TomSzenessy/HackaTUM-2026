@@ -1,0 +1,587 @@
+"""Deterministic scoring (Score = Severity * Reach * Churn), Top 10 selection, and health scores."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections import defaultdict
+from dataclasses import dataclass, field
+from pathlib import PurePosixPath
+
+from engine.config import (
+    HOTSPOT_MIN_FAN_IN,
+    HOTSPOT_MIN_LCOM,
+    HOTSPOT_MIN_LOC,
+    SEVERITY_WEIGHTS,
+)
+from engine.git_forensics import GitForensics
+from engine.graph import GraphAnalysis
+from engine.models import (
+    ArchitectureGraph,
+    EvidenceRef,
+    FileNode,
+    FindingCategory,
+    GraphEdge,
+    HealthScores,
+    ModuleNode,
+    ScoreBreakdown,
+    SeverityLevel,
+)
+from engine.parser import ParsedFile
+
+
+@dataclass
+class DeterministicFinding:
+    id: str
+    category: FindingCategory
+    severity: SeverityLevel
+    title: str
+    score: float
+    score_breakdown: ScoreBreakdown
+    deterministic_facts: list[str]
+    affected_nodes: list[str]
+    affected_edges: list[str]
+    evidence_refs: list[EvidenceRef]
+    default_diagnosis: str
+    default_fix: str
+
+
+def _severity_label(score: float, category: FindingCategory) -> SeverityLevel:
+    if category in ("cycle", "layer_violation") and score >= 120:
+        return "critical"
+    if score >= 80:
+        return "high"
+    if score >= 30:
+        return "medium"
+    return "low"
+
+
+def build_architecture_graph(
+    parsed_files: list[ParsedFile],
+    graph: GraphAnalysis,
+    git_data: GitForensics,
+) -> ArchitectureGraph:
+    """Convert internal graph analysis + git forensics into the report.json ArchitectureGraph."""
+    by_module: dict[str, list[ParsedFile]] = defaultdict(list)
+    for pf in parsed_files:
+        by_module[pf.source.module].append(pf)
+
+    # Count violations per file and per module
+    file_violations: dict[str, int] = defaultdict(int)
+    module_violations: dict[str, int] = defaultdict(int)
+    for e in graph.edges:
+        if e.is_layer_violation or e.is_archunit_violation:
+            file_violations[e.source_file] += 1
+            module_violations[e.source_module] += 1
+
+    file_nodes: list[FileNode] = []
+    for pf in parsed_files:
+        rel = pf.source.rel_path
+        file_nodes.append(
+            FileNode(
+                id=rel,
+                label=PurePosixPath(rel).name,
+                module=pf.source.module,
+                layer=pf.source.layer,
+                language=pf.source.language,
+                loc=pf.loc,
+                class_count=len(pf.classes),
+                method_count=len(pf.methods),
+                lcom=round(pf.lcom, 4),
+                fan_in=graph.file_fan_in.get(rel, 0),
+                fan_out=graph.file_fan_out.get(rel, 0),
+                churn=git_data.file_churn.get(rel, 0),
+                in_cycle=rel in graph.files_in_cycle,
+                violation_count=file_violations.get(rel, 0),
+            )
+        )
+
+    module_nodes: list[ModuleNode] = []
+    for mod_id in sorted(by_module.keys()):
+        mod_files = by_module[mod_id]
+        # Dominant layer & language in module
+        layer_counts: dict[str, int] = defaultdict(int)
+        lang_counts: dict[str, int] = defaultdict(int)
+        for pf in mod_files:
+            layer_counts[pf.source.layer] += 1
+            lang_counts[pf.source.language] += 1
+        dominant_layer = max(layer_counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+        dominant_lang = max(lang_counts.items(), key=lambda kv: (kv[1], kv[0]))[0]
+
+        total_loc = sum(pf.loc for pf in mod_files)
+        avg_lcom = round(sum(pf.lcom for pf in mod_files) / max(1, len(mod_files)), 4)
+        total_churn = sum(git_data.file_churn.get(pf.source.rel_path, 0) for pf in mod_files)
+        in_cycle = mod_id in graph.modules_in_cycle
+        v_count = module_violations.get(mod_id, 0)
+
+        # Simple deterministic module health [0..100]
+        penalty = (
+            (18.0 if in_cycle else 0.0)
+            + min(25.0, v_count * 6.0)
+            + min(20.0, avg_lcom * 25.0)
+            + min(15.0, graph.module_fan_out.get(mod_id, 0) * 1.5)
+        )
+        m_health = round(max(10.0, 100.0 - penalty), 1)
+
+        module_nodes.append(
+            ModuleNode(
+                id=mod_id,
+                label=mod_id.split(":", 1)[-1],
+                layer=dominant_layer,
+                language=dominant_lang,
+                file_count=len(mod_files),
+                loc=total_loc,
+                fan_in=graph.module_fan_in.get(mod_id, 0),
+                fan_out=graph.module_fan_out.get(mod_id, 0),
+                avg_lcom=avg_lcom,
+                churn=total_churn,
+                in_cycle=in_cycle,
+                violation_count=v_count,
+                health_score=m_health,
+            )
+        )
+
+    # Aggregate module-level edges
+    mod_edge_agg: dict[tuple[str, str], dict] = {}
+    for e in graph.edges:
+        if e.source_module == e.target_module:
+            continue
+        key = (e.source_module, e.target_module)
+        if key not in mod_edge_agg:
+            mod_edge_agg[key] = {
+                "weight": 0,
+                "is_cycle": False,
+                "is_violation": False,
+                "is_archunit": False,
+                "rule": None,
+            }
+        agg = mod_edge_agg[key]
+        agg["weight"] += 1
+        agg["is_cycle"] = agg["is_cycle"] or e.is_cycle
+        agg["is_violation"] = agg["is_violation"] or e.is_layer_violation or e.is_archunit_violation
+        agg["is_archunit"] = agg["is_archunit"] or e.is_archunit_violation
+        if e.rule_violated and not agg["rule"]:
+            agg["rule"] = e.rule_violated
+
+    graph_edges: list[GraphEdge] = []
+    for (src_m, tgt_m) in sorted(mod_edge_agg.keys()):
+        agg = mod_edge_agg[(src_m, tgt_m)]
+        etype = (
+            "archunit_violation"
+            if agg["is_archunit"]
+            else ("layer_violation" if agg["is_violation"] else "import")
+        )
+        graph_edges.append(
+            GraphEdge(
+                id=f"mod:{src_m}->{tgt_m}",
+                source=src_m,
+                target=tgt_m,
+                level="module",
+                edge_type=etype,
+                weight=agg["weight"],
+                is_cycle=agg["is_cycle"],
+                is_violation=agg["is_violation"],
+                is_archunit_violation=agg["is_archunit"],
+                is_cochange=False,
+                rule_violated=agg["rule"],
+            )
+        )
+
+    # File-level import edges
+    for e in sorted(graph.edges, key=lambda x: (x.source_file, x.target_file)):
+        graph_edges.append(
+            GraphEdge(
+                id=f"file:{e.source_file}->{e.target_file}",
+                source=e.source_file,
+                target=e.target_file,
+                level="file",
+                edge_type=e.edge_type,  # type: ignore[arg-type]
+                weight=1,
+                is_cycle=e.is_cycle,
+                is_violation=e.is_layer_violation or e.is_archunit_violation,
+                is_archunit_violation=e.is_archunit_violation,
+                is_cochange=False,
+                rule_violated=e.rule_violated,
+            )
+        )
+
+    # Top co-change edges (hidden coupling)
+    by_path = {pf.source.rel_path: pf for pf in parsed_files}
+    mod_cochange_seen: set[tuple[str, str]] = set()
+    for pair in git_data.cochange_pairs[:40]:
+        graph_edges.append(
+            GraphEdge(
+                id=f"cochange:{pair.file_a}<->{pair.file_b}",
+                source=pair.file_a,
+                target=pair.file_b,
+                level="file",
+                edge_type="cochange",
+                weight=pair.shared_commits,
+                is_cycle=False,
+                is_violation=False,
+                is_archunit_violation=False,
+                is_cochange=True,
+                rule_violated=None,
+            )
+        )
+        ma = by_path[pair.file_a].source.module
+        mb = by_path[pair.file_b].source.module
+        if ma != mb:
+            mkey = (min(ma, mb), max(ma, mb))
+            if mkey not in mod_cochange_seen:
+                mod_cochange_seen.add(mkey)
+                graph_edges.append(
+                    GraphEdge(
+                        id=f"mod-cochange:{mkey[0]}<->{mkey[1]}",
+                        source=mkey[0],
+                        target=mkey[1],
+                        level="module",
+                        edge_type="cochange",
+                        weight=pair.shared_commits,
+                        is_cycle=False,
+                        is_violation=False,
+                        is_archunit_violation=False,
+                        is_cochange=True,
+                        rule_violated=None,
+                    )
+                )
+
+    return ArchitectureGraph(modules=module_nodes, files=file_nodes, edges=graph_edges)
+
+
+def compute_health_scores(
+    parsed_files: list[ParsedFile],
+    graph: GraphAnalysis,
+    git_data: GitForensics,
+) -> HealthScores:
+    """Compute deterministic 0-100 architecture health scores."""
+    n_files = max(1, len(parsed_files))
+    n_mods = max(1, graph.module_graph.number_of_nodes())
+
+    avg_fan_out = sum(graph.file_fan_out.values()) / n_files
+    cycle_mod_ratio = len(graph.modules_in_cycle) / n_mods
+    violation_ratio = (len(graph.layer_violations) + len(graph.archunit_violations)) / max(1, len(graph.edges))
+    avg_lcom = sum(pf.lcom for pf in parsed_files) / n_files
+    cochange_ratio = len(git_data.cochange_pairs) / n_files
+
+    coupling = round(max(5.0, min(100.0, 100.0 - avg_fan_out * 6.5 - cycle_mod_ratio * 25.0)), 1)
+    cohesion = round(max(5.0, min(100.0, 100.0 - avg_lcom * 75.0)), 1)
+    modularity = round(
+        max(5.0, min(100.0, 100.0 - cycle_mod_ratio * 45.0 - violation_ratio * 60.0)), 1
+    )
+    evolutionary_stability = round(
+        max(5.0, min(100.0, 100.0 - cochange_ratio * 40.0 - cycle_mod_ratio * 15.0)), 1
+    )
+    overall = round(
+        0.28 * coupling + 0.22 * cohesion + 0.30 * modularity + 0.20 * evolutionary_stability,
+        1,
+    )
+    return HealthScores(
+        overall=overall,
+        coupling=coupling,
+        cohesion=cohesion,
+        modularity=modularity,
+        evolutionary_stability=evolutionary_stability,
+    )
+
+
+def rank_top_findings(
+    parsed_files: list[ParsedFile],
+    graph: GraphAnalysis,
+    git_data: GitForensics,
+    top_k: int = 10,
+) -> list[DeterministicFinding]:
+    """Detect broadly, then ruthlessly rank by Score = Severity * Reach * Churn."""
+    by_path = {pf.source.rel_path: pf for pf in parsed_files}
+    candidates: list[DeterministicFinding] = []
+
+    # 1. Module-level circular dependencies
+    for idx, scc in enumerate(graph.module_cycles, start=1):
+        scc_set = set(scc)
+        cycle_edges = [
+            e
+            for e in graph.edges
+            if e.source_module in scc_set
+            and e.target_module in scc_set
+            and e.source_module != e.target_module
+        ]
+        reach = max(1, sum(graph.module_fan_in.get(m, 0) for m in scc))
+        churn = max(
+            1,
+            sum(
+                git_data.file_churn.get(pf.source.rel_path, 0)
+                for pf in parsed_files
+                if pf.source.module in scc_set
+            ),
+        )
+        sev = SEVERITY_WEIGHTS["cycle"] + min(3.0, len(scc) * 0.5)
+        score = round(sev * reach * max(1.0, churn ** 0.5), 2)
+
+        evidence: list[EvidenceRef] = []
+        affected_edges: list[str] = []
+        for e in cycle_edges[:4]:
+            evidence.append(
+                EvidenceRef(
+                    file=e.source_file,
+                    start_line=e.import_line,
+                    end_line=e.import_line,
+                    note=f"{e.source_module} imports {e.target_module} ({PurePosixPath(e.target_file).name})",
+                )
+            )
+            affected_edges.append(f"mod:{e.source_module}->{e.target_module}")
+
+        labels = " <-> ".join(m.split(":", 1)[-1] for m in scc[:4])
+        if len(scc) > 4:
+            labels += f" (+{len(scc) - 4} more)"
+
+        candidates.append(
+            DeterministicFinding(
+                id=f"cycle-mod-{idx}",
+                category="cycle",
+                severity=_severity_label(score, "cycle"),
+                title=f"Circular module dependency: {labels}",
+                score=score,
+                score_breakdown=ScoreBreakdown(
+                    severity=round(sev, 2), reach=float(reach), churn=float(churn)
+                ),
+                deterministic_facts=[
+                    f"Tarjan SCC detected a {len(scc)}-module cycle involving: {', '.join(scc)}.",
+                    f"{len(cycle_edges)} cross-module import edges close this cycle.",
+                    f"Combined Fan-In reach = {reach}, combined Git churn = {churn} commits.",
+                ],
+                affected_nodes=list(scc),
+                affected_edges=sorted(set(affected_edges)),
+                evidence_refs=evidence,
+                default_diagnosis=(
+                    f"Modules {', '.join(scc)} form a strongly connected dependency cycle, "
+                    "preventing independent compilation, testing, and modular extraction."
+                ),
+                default_fix=(
+                    "Extract shared domain types/interfaces into a lower-level contract module "
+                    "and invert the weakest back-edge using dependency inversion or domain events."
+                ),
+            )
+        )
+
+    # 2. File-level circular dependencies (when inside a single module)
+    for idx, scc in enumerate(graph.file_cycles, start=1):
+        mods = {by_path[f].source.module for f in scc if f in by_path}
+        if len(mods) > 1:
+            continue  # Already surfaced at module level
+        scc_set = set(scc)
+        cycle_edges = [e for e in graph.edges if e.source_file in scc_set and e.target_file in scc_set]
+        reach = max(1, sum(graph.file_fan_in.get(f, 0) for f in scc))
+        churn = max(1, sum(git_data.file_churn.get(f, 0) for f in scc))
+        sev = SEVERITY_WEIGHTS["cycle"] - 1.0
+        score = round(sev * reach * max(1.0, churn ** 0.5), 2)
+
+        evidence = [
+            EvidenceRef(
+                file=e.source_file,
+                start_line=e.import_line,
+                end_line=e.import_line,
+                note=f"Imports {PurePosixPath(e.target_file).name}",
+            )
+            for e in cycle_edges[:4]
+        ]
+        names = " <-> ".join(PurePosixPath(f).name for f in scc[:3])
+        candidates.append(
+            DeterministicFinding(
+                id=f"cycle-file-{idx}",
+                category="cycle",
+                severity=_severity_label(score, "cycle"),
+                title=f"Intra-module file cycle: {names}",
+                score=score,
+                score_breakdown=ScoreBreakdown(
+                    severity=round(sev, 2), reach=float(reach), churn=float(churn)
+                ),
+                deterministic_facts=[
+                    f"Tarjan SCC detected a {len(scc)}-file cycle in module {next(iter(mods))}.",
+                    f"Files involved: {', '.join(PurePosixPath(f).name for f in scc)}.",
+                    f"Combined Fan-In = {reach}, combined churn = {churn} commits.",
+                ],
+                affected_nodes=list(scc) + list(mods),
+                affected_edges=[f"file:{e.source_file}->{e.target_file}" for e in cycle_edges],
+                evidence_refs=evidence,
+                default_diagnosis=(
+                    f"Files {names} mutually import each other, creating tight intra-module coupling."
+                ),
+                default_fix="Extract the shared collaborator or DTO into a leaf file imported by both.",
+            )
+        )
+
+    # 3. Layer & ArchUnit violations
+    violations = graph.archunit_violations + [
+        e for e in graph.layer_violations if not e.is_archunit_violation
+    ]
+    for idx, e in enumerate(violations, start=1):
+        reach = max(1, graph.file_fan_in.get(e.source_file, 0) + graph.file_fan_in.get(e.target_file, 0))
+        churn = max(
+            1,
+            git_data.file_churn.get(e.source_file, 0) + git_data.file_churn.get(e.target_file, 0),
+        )
+        sev = SEVERITY_WEIGHTS["layer_violation"] + (1.5 if e.is_archunit_violation else 0.0)
+        score = round(sev * reach * max(1.0, churn ** 0.5), 2)
+        src_name = PurePosixPath(e.source_file).name
+        tgt_name = PurePosixPath(e.target_file).name
+        kind = "ArchUnit rule violation" if e.is_archunit_violation else "Layering violation"
+
+        candidates.append(
+            DeterministicFinding(
+                id=f"violation-{idx}",
+                category="layer_violation",
+                severity=_severity_label(score, "layer_violation"),
+                title=f"{kind}: {src_name} -> {tgt_name}",
+                score=score,
+                score_breakdown=ScoreBreakdown(
+                    severity=round(sev, 2), reach=float(reach), churn=float(churn)
+                ),
+                deterministic_facts=[
+                    f"{e.source_file} ({by_path[e.source_file].source.layer}) imports {e.target_file} ({by_path[e.target_file].source.layer}) at line {e.import_line}.",
+                    f"Rule violated: {e.rule_violated or 'intended layer boundary'}.",
+                    f"Combined Fan-In reach = {reach}, combined churn = {churn} commits.",
+                ],
+                affected_nodes=[e.source_file, e.target_file, e.source_module, e.target_module],
+                affected_edges=[
+                    f"file:{e.source_file}->{e.target_file}",
+                    f"mod:{e.source_module}->{e.target_module}",
+                ],
+                evidence_refs=[
+                    EvidenceRef(
+                        file=e.source_file,
+                        start_line=e.import_line,
+                        end_line=e.import_line,
+                        note=e.rule_violated,
+                    )
+                ],
+                default_diagnosis=(
+                    f"{src_name} crosses the intended architectural boundary by depending directly on {tgt_name}."
+                ),
+                default_fix=(
+                    "Move the shared logic or DTO to the domain/service boundary and remove the upward import."
+                ),
+            )
+        )
+
+    # 4. Architectural hotspots (high LOC + Fan-In + LCOM + Churn)
+    for pf in parsed_files:
+        rel = pf.source.rel_path
+        fan_in = graph.file_fan_in.get(rel, 0)
+        churn = git_data.file_churn.get(rel, 0)
+        if pf.loc < HOTSPOT_MIN_LOC and not (fan_in >= HOTSPOT_MIN_FAN_IN and pf.lcom >= HOTSPOT_MIN_LCOM):
+            continue
+        if fan_in < 1 and pf.lcom < HOTSPOT_MIN_LCOM:
+            continue
+
+        reach = max(1, fan_in)
+        eff_churn = max(1, churn)
+        sev = SEVERITY_WEIGHTS["hotspot"] * (1.0 + pf.lcom) * min(2.0, pf.loc / 300.0)
+        score = round(sev * reach * max(1.0, eff_churn ** 0.5), 2)
+
+        top_cls = max(pf.classes, key=lambda c: c.loc) if pf.classes else None
+        start_l = top_cls.start_line if top_cls else 1
+        end_l = min(pf.total_lines, (top_cls.start_line + 40) if top_cls else min(40, pf.total_lines))
+        symbol = top_cls.name if top_cls else PurePosixPath(rel).stem
+
+        candidates.append(
+            DeterministicFinding(
+                id=f"hotspot-{hashlib.sha1(rel.encode()).hexdigest()[:8]}",
+                category="hotspot",
+                severity=_severity_label(score, "hotspot"),
+                title=f"Low-cohesion god-file hotspot: {PurePosixPath(rel).name}",
+                score=score,
+                score_breakdown=ScoreBreakdown(
+                    severity=round(sev, 2), reach=float(reach), churn=float(eff_churn)
+                ),
+                deterministic_facts=[
+                    f"{rel} has {pf.loc} LOC, {len(pf.methods)} methods, and LCOM = {pf.lcom:.2f}.",
+                    f"Fan-In = {fan_in} dependents, Fan-Out = {graph.file_fan_out.get(rel, 0)} imports.",
+                    f"Git churn = {churn} commits ({git_data.file_lines_changed.get(rel, 0)} lines modified).",
+                ],
+                affected_nodes=[rel, pf.source.module],
+                affected_edges=[],
+                evidence_refs=[
+                    EvidenceRef(
+                        file=rel,
+                        start_line=start_l,
+                        end_line=end_l,
+                        symbol=symbol,
+                        note=f"LOC={pf.loc}, LCOM={pf.lcom:.2f}, Fan-In={fan_in}",
+                    )
+                ],
+                default_diagnosis=(
+                    f"{symbol} concentrates high complexity (LOC={pf.loc}, LCOM={pf.lcom:.2f}) "
+                    f"while acting as a high-reach dependency (Fan-In={fan_in})."
+                ),
+                default_fix=(
+                    f"Split {symbol} along cohesive field/method clusters into smaller single-responsibility services."
+                ),
+            )
+        )
+
+    # 5. Hidden co-change coupling (divergent change)
+    for idx, pair in enumerate(git_data.cochange_pairs[:15], start=1):
+        reach = max(
+            1,
+            graph.file_fan_in.get(pair.file_a, 0) + graph.file_fan_in.get(pair.file_b, 0),
+        )
+        sev = SEVERITY_WEIGHTS["divergent_change"] * (1.0 + pair.confidence)
+        score = round(sev * reach * max(1.0, pair.shared_commits ** 0.5), 2)
+        name_a = PurePosixPath(pair.file_a).name
+        name_b = PurePosixPath(pair.file_b).name
+        mod_a = by_path[pair.file_a].source.module
+        mod_b = by_path[pair.file_b].source.module
+
+        candidates.append(
+            DeterministicFinding(
+                id=f"cochange-{idx}",
+                category="divergent_change",
+                severity=_severity_label(score, "divergent_change"),
+                title=f"Hidden change coupling: {name_a} <-> {name_b}",
+                score=score,
+                score_breakdown=ScoreBreakdown(
+                    severity=round(sev, 2),
+                    reach=float(reach),
+                    churn=float(pair.shared_commits),
+                ),
+                deterministic_facts=[
+                    f"{pair.file_a} and {pair.file_b} were modified together in {pair.shared_commits} commits (confidence {pair.confidence:.0%}).",
+                    "Zero direct import edge exists between these files in the static dependency graph.",
+                    f"Modules: {mod_a} and {mod_b}.",
+                ],
+                affected_nodes=sorted({pair.file_a, pair.file_b, mod_a, mod_b}),
+                affected_edges=[f"cochange:{pair.file_a}<->{pair.file_b}"],
+                evidence_refs=[
+                    EvidenceRef(file=pair.file_a, start_line=1, end_line=min(30, by_path[pair.file_a].total_lines)),
+                    EvidenceRef(file=pair.file_b, start_line=1, end_line=min(30, by_path[pair.file_b].total_lines)),
+                ],
+                default_diagnosis=(
+                    f"{name_a} and {name_b} evolve in lockstep without an explicit code contract, "
+                    "indicating duplicated assumptions, implicit protocol coupling, or shotgun surgery."
+                ),
+                default_fix=(
+                    "Introduce an explicit shared contract/schema or co-locate the coupled responsibilities in one module."
+                ),
+            )
+        )
+
+    candidates.sort(key=lambda f: (-f.score, f.id))
+    return candidates[:top_k]
+
+
+def compute_determinism_hash(
+    parsed_files: list[ParsedFile],
+    graph: GraphAnalysis,
+    findings: list[DeterministicFinding],
+) -> str:
+    """Compute a reproducible SHA-256 hash of all deterministic analysis outputs."""
+    payload = {
+        "files": [
+            (pf.source.rel_path, pf.loc, round(pf.lcom, 4), graph.file_fan_in.get(pf.source.rel_path, 0))
+            for pf in parsed_files
+        ],
+        "edges": sorted((e.source_file, e.target_file, e.is_cycle, e.is_layer_violation) for e in graph.edges),
+        "findings": [(f.id, f.category, f.score, f.deterministic_facts) for f in findings],
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return f"sha256:{hashlib.sha256(raw).hexdigest()[:16]}"

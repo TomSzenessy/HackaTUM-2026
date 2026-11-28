@@ -1,0 +1,54 @@
+# Analysis Engine (`engine/`)
+
+<!-- index: design | Deterministic Python analysis engine, DuckDB schema, scoring, embeddings, diff, and LLM judge | Changing AST parsing, graph rules, DuckDB tables, scoring, embeddings, or snapshot diff. -->
+<!-- covers: engine/*.py engine/pyproject.toml engine/requirements.txt engine/tests/*.py -->
+
+`engine/` is the offline Python 3.11+ analysis pipeline that converts a local
+Git repository into static JSON artifacts (`report.json` + `code_snippets.json`)
+and a single embedded DuckDB database (`analysis.duckdb`).
+
+## Public CLI interface
+
+```bash
+# Deterministic offline analysis (with Gatekeeper embeddings & commit clustering):
+.venv/bin/python -m engine.run --repo /path/to/Artemis --out web/public/data/artemis --no-llm
+
+# With Pre/Post-March 2025 snapshot diff and OpenAI-compatible LLM Judge (temperature=0):
+OPENAI_API_KEY=... .venv/bin/python -m engine.run \
+  --repo /path/to/Artemis \
+  --out web/public/data/artemis \
+  --baseline-date 2025-02-28
+
+# Regenerate the 3 flagship mock datasets + repos.json manifest:
+.venv/bin/python -m engine.mock_data --out-root web/public/data
+```
+
+## Module map
+
+| Module | Responsibility |
+|---|---|
+| `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (1:1 mirror of `web/src/types/report.ts`). |
+| `config.py` | Aggressive exclusion lists, concrete layering rules, scoring weights, and LLM € pricing constants. |
+| `filters.py` | Deterministic sorted walker excluding generated code, `node_modules`, `i18n`, `liquibase`, tests; infers intended module & layer; discovers `*Architecture*.java` ArchUnit files. |
+| `parser.py` | `tree-sitter-language-pack` AST parser for Java & TypeScript/TSX extracting packages, imports with line numbers, classes, methods, exact line ranges, LOC, deterministic LCOM, and ArchUnit rules. |
+| `graph.py` | `networkx.DiGraph` at file & module levels; resolves Java FQNs/wildcards and TS relative/aliased imports; computes Fan-In/Out, Tarjan SCC cycles, layering & ArchUnit violations. |
+| `git_forensics.py` | Single-pass `subprocess` `git log --numstat` parser for per-file churn and hidden co-change coupling (zero direct import edge). |
+| `db.py` | Single embedded DuckDB (`analysis.duckdb`) owning the 4 tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`), idempotent vector upsert, `vector_stats`, and native SQL `list_cosine_similarity` nearest-neighbor search (`query_nearest_neighbors`). |
+| `embeddings.py` | Phase 3 Gatekeeper (`loc > 300 AND fan_in > 5 AND lcom > 0.7`) for misplaced-method detection and commit-message clustering for divergent change. Supports local `sentence-transformers` (`google/embeddinggemma-2` in 270M text-only selective loading with safe `bfloat16`/`float32` precision and Matryoshka truncation), Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, and a deterministic local TF-IDF fallback. |
+| `embeddings_cli.py` | CLI for inspecting (`stats`), querying (`search` via DuckDB SQL `list_cosine_similarity`), and live-testing (`test-live`) the DuckDB embeddings database. |
+| `scoring.py` | Computes `Score = Severity × Reach × Churn`, 0–100 `HealthScores`, Top-K selection, and reproducible SHA-256 `determinism_hash`. |
+| `judge.py` | OpenAI-compatible LLM Judge (`temperature=0`, `json_object`) receiving ONLY the Top 10 deterministic findings + exact `start_line–end_line` code slices; tracks token € cost; falls back deterministically when offline. |
+| `diff.py` | Runs the deterministic pipeline on a historical commit via a temporary detached `git worktree`, computes deltas, and classifies drift into `Healthy Evolution`, `AI-Induced Decay`, or `Mixed`. |
+| `exporter.py` | Writes `report.json` and `code_snippets.json` (only files referenced in `findings[].evidence_refs`). |
+| `run.py` | Orchestrator and CLI entry point (`python -m engine.run`). |
+
+## Invariants
+
+- Stages 1–5 and local fallback embeddings must be 100% deterministic: repeated
+  runs on the same commit produce identical `determinism_hash`.
+- Never pass whole files or whole repositories to an LLM; `judge.py` slices only
+  `evidence_refs` line windows.
+- `diff.py` always cleans up its temporary `git worktree` and never mutates the
+  target repository's working tree.
+- Any schema change in `models.py` must be mirrored in `web/src/types/report.ts`
+  in the same commit.

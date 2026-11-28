@@ -1,0 +1,168 @@
+"""Strict Pydantic v2 contract for report.json and code_snippets.json.
+
+Shared 1:1 with web/src/types/report.ts.
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+from pydantic import BaseModel, Field
+
+FindingCategory = Literal[
+    "cycle",
+    "hotspot",
+    "layer_violation",
+    "divergent_change",
+    "misplaced_method",
+]
+
+SeverityLevel = Literal["critical", "high", "medium", "low"]
+EdgeType = Literal["import", "cochange", "layer_violation", "archunit_violation"]
+GraphLevel = Literal["module", "file"]
+DriftClassification = Literal["Healthy Evolution", "AI-Induced Decay", "Mixed"]
+
+
+class ReportMeta(BaseModel):
+    repo_name: str
+    commit_sha: str
+    snapshot: str = "HEAD"
+    analyzed_loc: int = Field(ge=0)
+    analyzed_files: int = Field(ge=0)
+    analyzed_modules: int = Field(ge=0)
+    languages: list[str] = Field(default_factory=list)
+    determinism_hash: str
+    llm_model: str | None = None
+    llm_input_tokens: int = Field(default=0, ge=0)
+    llm_output_tokens: int = Field(default=0, ge=0)
+    llm_cost_eur: float = Field(default=0.0, ge=0.0)
+    archunit_rules_detected: int = Field(default=0, ge=0)
+    generated_at: str
+
+
+class HealthScores(BaseModel):
+    overall: float = Field(ge=0.0, le=100.0)
+    coupling: float = Field(ge=0.0, le=100.0)
+    cohesion: float = Field(ge=0.0, le=100.0)
+    modularity: float = Field(ge=0.0, le=100.0)
+    evolutionary_stability: float = Field(ge=0.0, le=100.0)
+
+
+class ModuleNode(BaseModel):
+    id: str
+    label: str
+    layer: str  # e.g. "web", "service", "repository", "domain", "client", "shared", "unknown"
+    language: str
+    file_count: int = Field(ge=0)
+    loc: int = Field(ge=0)
+    fan_in: int = Field(ge=0)
+    fan_out: int = Field(ge=0)
+    avg_lcom: float = Field(ge=0.0, le=1.0)
+    churn: int = Field(ge=0)
+    in_cycle: bool = False
+    violation_count: int = Field(default=0, ge=0)
+    health_score: float = Field(default=100.0, ge=0.0, le=100.0)
+
+
+class FileNode(BaseModel):
+    id: str  # repo-relative POSIX path
+    label: str  # basename
+    module: str  # parent ModuleNode.id
+    layer: str
+    language: str
+    loc: int = Field(ge=0)
+    class_count: int = Field(default=0, ge=0)
+    method_count: int = Field(default=0, ge=0)
+    lcom: float = Field(ge=0.0, le=1.0)
+    fan_in: int = Field(ge=0)
+    fan_out: int = Field(ge=0)
+    churn: int = Field(ge=0)
+    in_cycle: bool = False
+    violation_count: int = Field(default=0, ge=0)
+
+
+class GraphEdge(BaseModel):
+    id: str
+    source: str
+    target: str
+    level: GraphLevel
+    edge_type: EdgeType = "import"
+    weight: int = Field(default=1, ge=1)
+    is_cycle: bool = False
+    is_violation: bool = False
+    is_archunit_violation: bool = False
+    is_cochange: bool = False
+    rule_violated: str | None = None
+
+
+class ArchitectureGraph(BaseModel):
+    modules: list[ModuleNode] = Field(default_factory=list)
+    files: list[FileNode] = Field(default_factory=list)
+    edges: list[GraphEdge] = Field(default_factory=list)
+
+
+class EvidenceRef(BaseModel):
+    file: str
+    start_line: int = Field(ge=1)
+    end_line: int = Field(ge=1)
+    symbol: str | None = None
+    note: str | None = None
+
+
+class ScoreBreakdown(BaseModel):
+    severity: float = Field(ge=0.0)
+    reach: float = Field(ge=0.0)
+    churn: float = Field(ge=0.0)
+
+
+class Finding(BaseModel):
+    id: str
+    rank: int = Field(ge=1)
+    category: FindingCategory
+    severity: SeverityLevel
+    title: str
+    score: float = Field(ge=0.0)
+    score_breakdown: ScoreBreakdown
+    deterministic_facts: list[str] = Field(min_length=1)
+    llm_diagnosis: str
+    actionable_fix: str
+    affected_nodes: list[str] = Field(default_factory=list)
+    affected_edges: list[str] = Field(default_factory=list)
+    evidence_refs: list[EvidenceRef] = Field(default_factory=list)
+
+
+class HotspotShift(BaseModel):
+    target: str
+    metric: str
+    before: float
+    after: float
+    delta_pct: float
+    interpretation: str
+
+
+class SnapshotDiff(BaseModel):
+    baseline_label: str  # e.g. "Pre-March 2025 (2025-02-28)"
+    current_label: str  # e.g. "HEAD (2026-11)"
+    baseline_sha: str
+    current_sha: str
+    new_cycles: int = Field(ge=0)
+    resolved_cycles: int = Field(ge=0)
+    new_violations: int = Field(ge=0)
+    resolved_violations: int = Field(ge=0)
+    churn_delta_pct: float
+    loc_delta: int
+    health_delta: float
+    classification: DriftClassification
+    summary: str
+    hotspot_shifts: list[HotspotShift] = Field(default_factory=list)
+
+
+class ArchitectureReport(BaseModel):
+    meta: ReportMeta
+    health_scores: HealthScores
+    graph: ArchitectureGraph
+    findings: list[Finding] = Field(default_factory=list)
+    snapshot_diff: SnapshotDiff | None = None
+
+
+# Type alias for code_snippets.json: { "<repo_relative_path>": "<full file content>" }
+CodeSnippets = dict[str, str]

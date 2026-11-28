@@ -66,6 +66,48 @@ _Avoid_: copying skill or role text into a host directory.
 tier, and a fixed report format, used by the orchestrator for bounded work.
 _Avoid_: persona or ad-hoc prompt.
 
+## ArchJudge domain terms
+
+**Intended Architecture**: the module boundaries and dependency constraints
+implied by folder hierarchy, layer conventions (`web`, `service`, `repository`,
+`domain`, `client`, `shared`), and existing `ArchUnit` rules.
+
+**Actual Architecture**: the real directed dependency graph resolved from AST
+imports combined with Git co-change coupling and selective semantic embeddings.
+
+**Deterministic Spine**: Stages 1–5 of `engine/` (filtering, AST parsing,
+dependency graph, Tarjan cycles, layering/ArchUnit rules, Git forensics,
+DuckDB storage, and `Score = Severity × Reach × Churn` ranking) that execute
+with zero LLM calls and emit a reproducible SHA-256 `determinism_hash`.
+
+**Reach (Fan-In)**: the number of files or modules that depend on a node;
+amplifies blast radius in `Score = Severity × Reach × Churn`.
+
+**LCOM (Lack of Cohesion of Methods)**: deterministic Henderson-Sellers
+cohesion metric normalized to `[0.0, 1.0]` computed from AST field accesses per
+method inside a class.
+
+**Tarjan SCC (Circular Dependency)**: a strongly connected component of size
+`>= 2` in the file or module dependency graph detected via Tarjan's algorithm.
+
+**Change Coupling (Co-Change)**: two files frequently modified in the same Git
+commits (`shared_commits >= 3`, focused commits) despite having zero direct
+import edge between them.
+
+**Gatekeeper**: the DuckDB filter (`loc > 300 AND fan_in > 5 AND lcom > 0.7`)
+that restricts Phase 3 method embeddings to high-risk, low-cohesion classes
+instead of embedding an entire repository.
+
+**Snapshot Diff**: a deterministic comparison between a historical Git baseline
+(such as `2025-02-28`, run in a detached temporary `git worktree`) and `HEAD`,
+classifying architectural drift into **Healthy Evolution**, **AI-Induced Decay**,
+or **Mixed**.
+
+**Static Output Contract**: the pair of static files (`report.json` +
+`code_snippets.json`) exported under `web/public/data/<repo>/` and shared 1:1
+between `engine/models.py` (Pydantic v2) and `web/src/types/report.ts`
+(TypeScript) so the UI needs zero live backend at demo time.
+
 ## Resolution rule
 
 When a term is ambiguous, choose one canonical word here and link the old term

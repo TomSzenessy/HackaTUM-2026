@@ -1,0 +1,291 @@
+{
+  "meta": {
+    "repo_name": "calcom/cal.com",
+    "commit_sha": "d90a44f12b7c",
+    "snapshot": "HEAD",
+    "analyzed_loc": 318000,
+    "analyzed_files": 1897,
+    "analyzed_modules": 5,
+    "languages": [
+      "typescript",
+      "tsx"
+    ],
+    "determinism_hash": "sha256:91d4c3e80ab5127f",
+    "llm_model": "gpt-4o-mini",
+    "llm_input_tokens": 1620,
+    "llm_output_tokens": 390,
+    "llm_cost_eur": 0.0004,
+    "archunit_rules_detected": 0,
+    "generated_at": "2026-11-28T02:00:00+00:00"
+  },
+  "health_scores": {
+    "overall": 85.8,
+    "coupling": 84.0,
+    "cohesion": 82.5,
+    "modularity": 89.6,
+    "evolutionary_stability": 86.4
+  },
+  "graph": {
+    "modules": [
+      {
+        "id": "web:core",
+        "label": "core",
+        "layer": "domain",
+        "language": "typescript",
+        "file_count": 290,
+        "loc": 49500,
+        "fan_in": 5,
+        "fan_out": 1,
+        "avg_lcom": 0.31,
+        "churn": 310,
+        "in_cycle": false,
+        "violation_count": 0,
+        "health_score": 89.4
+      },
+      {
+        "id": "web:features",
+        "label": "features",
+        "layer": "service",
+        "language": "typescript",
+        "file_count": 740,
+        "loc": 128400,
+        "fan_in": 3,
+        "fan_out": 3,
+        "avg_lcom": 0.48,
+        "churn": 610,
+        "in_cycle": false,
+        "violation_count": 1,
+        "health_score": 76.8
+      },
+      {
+        "id": "web:trpc",
+        "label": "trpc",
+        "layer": "web",
+        "language": "typescript",
+        "file_count": 310,
+        "loc": 52100,
+        "fan_in": 2,
+        "fan_out": 2,
+        "avg_lcom": 0.36,
+        "churn": 390,
+        "in_cycle": false,
+        "violation_count": 0,
+        "health_score": 84.2
+      },
+      {
+        "id": "web:prisma",
+        "label": "prisma",
+        "layer": "repository",
+        "language": "typescript",
+        "file_count": 145,
+        "loc": 24800,
+        "fan_in": 4,
+        "fan_out": 1,
+        "avg_lcom": 0.28,
+        "churn": 220,
+        "in_cycle": false,
+        "violation_count": 0,
+        "health_score": 91.0
+      },
+      {
+        "id": "web:ui",
+        "label": "ui",
+        "layer": "client",
+        "language": "tsx",
+        "file_count": 412,
+        "loc": 63200,
+        "fan_in": 2,
+        "fan_out": 1,
+        "avg_lcom": 0.34,
+        "churn": 405,
+        "in_cycle": false,
+        "violation_count": 0,
+        "health_score": 87.6
+      }
+    ],
+    "files": [
+      {
+        "id": "packages/features/bookings/lib/handleNewBooking.ts",
+        "label": "handleNewBooking.ts",
+        "module": "web:features",
+        "layer": "service",
+        "language": "typescript",
+        "loc": 790,
+        "class_count": 0,
+        "method_count": 18,
+        "lcom": 0.68,
+        "fan_in": 14,
+        "fan_out": 28,
+        "churn": 72,
+        "in_cycle": false,
+        "violation_count": 0
+      },
+      {
+        "id": "packages/core/getUserAvailability.ts",
+        "label": "getUserAvailability.ts",
+        "module": "web:core",
+        "layer": "domain",
+        "language": "typescript",
+        "loc": 420,
+        "class_count": 0,
+        "method_count": 11,
+        "lcom": 0.32,
+        "fan_in": 22,
+        "fan_out": 9,
+        "churn": 41,
+        "in_cycle": false,
+        "violation_count": 0
+      }
+    ],
+    "edges": [
+      {
+        "id": "mod:web:trpc->web:features",
+        "source": "web:trpc",
+        "target": "web:features",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 88,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:web:features->web:core",
+        "source": "web:features",
+        "target": "web:core",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 74,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:web:features->web:prisma",
+        "source": "web:features",
+        "target": "web:prisma",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 65,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:web:ui->web:core",
+        "source": "web:ui",
+        "target": "web:core",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 49,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:web:trpc->web:core",
+        "source": "web:trpc",
+        "target": "web:core",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 37,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "file:packages/features/bookings/lib/handleNewBooking.ts->packages/core/getUserAvailability.ts",
+        "source": "packages/features/bookings/lib/handleNewBooking.ts",
+        "target": "packages/core/getUserAvailability.ts",
+        "level": "file",
+        "edge_type": "import",
+        "weight": 1,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "cal-hotspot-1",
+      "rank": 1,
+      "category": "hotspot",
+      "severity": "medium",
+      "title": "High-churn orchestration file: handleNewBooking.ts",
+      "score": 148.5,
+      "score_breakdown": {
+        "severity": 7.4,
+        "reach": 14.0,
+        "churn": 72.0
+      },
+      "deterministic_facts": [
+        "790 LOC, 18 functions, Fan-In = 14, Fan-Out = 28.",
+        "Touched in 72 commits; remaining top bottleneck after monorepo package split."
+      ],
+      "llm_diagnosis": "handleNewBooking.ts coordinates seat checks, payment intents, and calendar webhooks sequentially inside one orchestrator.",
+      "actionable_fix": "Extract seat validation and calendar dispatch into typed pipeline stages already established in packages/features/bookings/lib/service.",
+      "affected_nodes": [
+        "web:features",
+        "packages/features/bookings/lib/handleNewBooking.ts"
+      ],
+      "affected_edges": [
+        "file:packages/features/bookings/lib/handleNewBooking.ts->packages/core/getUserAvailability.ts"
+      ],
+      "evidence_refs": [
+        {
+          "file": "packages/features/bookings/lib/handleNewBooking.ts",
+          "start_line": 1,
+          "end_line": 16,
+          "symbol": "handleNewBooking",
+          "note": null
+        }
+      ]
+    }
+  ],
+  "snapshot_diff": {
+    "baseline_label": "Pre-March 2025 (2025-02-28)",
+    "current_label": "HEAD (2026-11)",
+    "baseline_sha": "81c2b9f01e44",
+    "current_sha": "d90a44f12b7c",
+    "new_cycles": 0,
+    "resolved_cycles": 3,
+    "new_violations": 0,
+    "resolved_violations": 5,
+    "churn_delta_pct": -14.8,
+    "loc_delta": 31200,
+    "health_delta": 11.6,
+    "classification": "Healthy Evolution",
+    "summary": "Despite +31.2k LOC added since Feb 28, 2025, enforcing package boundaries eliminated all 3 module cycles and 5 layering violations while lowering average churn per file by 14.8%.",
+    "hotspot_shifts": [
+      {
+        "target": "web:features <-> web:core",
+        "metric": "Cycles",
+        "before": 3.0,
+        "after": 0.0,
+        "delta_pct": -100.0,
+        "interpretation": "All 3 circular imports eliminated via clean domain interfaces."
+      },
+      {
+        "target": "handleNewBooking.ts",
+        "metric": "LOC",
+        "before": 1120.0,
+        "after": 790.0,
+        "delta_pct": -29.5,
+        "interpretation": "Steady modular decomposition into single-purpose handlers."
+      }
+    ]
+  }
+}

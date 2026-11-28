@@ -1,0 +1,4 @@
+{
+  "packages/core/getUserAvailability.ts": "export async function getUserAvailability(userId: number) {\n  return { userId, isAvailable: true, slots: [\"09:00\", \"10:00\"] };\n}\n",
+  "packages/features/bookings/lib/handleNewBooking.ts": "import { getUserAvailability } from \"@calcom/core/getUserAvailability\";\n\nexport async function handleNewBooking(input: { userId: number; eventTypeId: number }) {\n  const availability = await getUserAvailability(input.userId);\n  if (!availability.isAvailable) {\n    throw new Error(\"NO_SLOTS_AVAILABLE\");\n  }\n  // Orchestrates seats, payment hold, and calendar webhook dispatch\n  return { status: \"ACCEPTED\", eventTypeId: input.eventTypeId };\n}\n"
+}

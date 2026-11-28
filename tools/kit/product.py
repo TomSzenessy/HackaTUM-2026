@@ -215,8 +215,18 @@ def next_step(root: Path) -> dict[str, str]:
     for pending, phase, action, guide, verify in steps:
         if pending:
             return {"phase": phase, "action": action, "guide": guide, "verify": verify}
-    if project.get("kind") in setting(root, "preview_kinds"):
-        missing = [str(s.get("id")) for s in product_surfaces(project) if not isinstance(s.get("preview"), dict)]
+    preview_kinds = setting(root, "preview_kinds")
+    if project.get("kind") in preview_kinds:
+        surfaces = product_surfaces(project)
+        has_preview = any(isinstance(s.get("preview"), dict) for s in surfaces)
+        if has_preview:
+            missing = [
+                str(s.get("id"))
+                for s in surfaces
+                if s.get("kind") in preview_kinds and not isinstance(s.get("preview"), dict)
+            ]
+        else:
+            missing = [str(s.get("id")) for s in surfaces if not isinstance(s.get("preview"), dict)]
         if missing:
             return {"phase": "preview", "action": f"Declare a [surfaces.preview] table (command, url, routes) for: {', '.join(missing)}.",
                     "guide": "docs/building.md#ui-review", "verify": "make ui-review"}

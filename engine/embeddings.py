@@ -1,0 +1,669 @@
+"""Phase 3 Selective Embeddings (Gatekeeper), DuckDB Vector Search & Commit Clustering.
+
+Supported embedding backends (selected explicitly or via environment):
+  1. `local-st`: Local `sentence-transformers` running `google/embeddinggemma-2` with
+     selective text-only loading (`vision_config=None, audio_config=None` -> 270M params),
+     safe `bfloat16`/`float32` precision (never `float16`), and Matryoshka truncation (256d/768d).
+  2. `ollama`: Local Ollama native `/api/embed` (e.g. `embeddinggemma-2`).
+  3. `openai`: Any OpenAI-compatible `/v1/embeddings` endpoint.
+  4. `local-tfidf`: 100% deterministic pure-Python identifier-semantic TF-IDF fallback for offline CI.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import os
+import re
+import time
+import urllib.request
+from collections import Counter
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any
+
+from engine.config import SEVERITY_WEIGHTS
+from engine.db import AnalysisDB
+from engine.git_forensics import GitForensics
+from engine.graph import GraphAnalysis
+from engine.models import EvidenceRef, ScoreBreakdown
+from engine.parser import ClassInfo, MethodInfo, ParsedFile
+from engine.scoring import DeterministicFinding
+
+DEFAULT_HF_EMBEDDING_MODEL = "google/embeddinggemma-2"
+DEFAULT_OLLAMA_MODEL = "embeddinggemma-2"
+DEFAULT_OLLAMA_URL = "http://localhost:11434"
+DEFAULT_TRUNCATE_DIM = 256  # MRL 3x storage savings with near-lossless MTEB Code (76.18 vs 78.68)
+EMBED_BATCH_SIZE = 32
+MAX_TEXT_CHARS = 1800
+
+# Cached local SentenceTransformer models keyed by (model_name, truncate_dim)
+_ST_MODEL_CACHE: dict[tuple[str, int | None], Any] = {}
+
+_CAMEL_RE = re.compile(r"[A-Z]+(?=[A-Z][a-z]|\b)|[A-Z]?[a-z]+|\d+")
+_STOPWORDS = frozenset(
+    {
+        "get",
+        "set",
+        "is",
+        "has",
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "this",
+        "that",
+        "void",
+        "return",
+        "public",
+        "private",
+        "fix",
+        "feat",
+        "chore",
+        "refactor",
+        "update",
+        "add",
+        "remove",
+        "merge",
+        "impl",
+        "service",
+        "class",
+        "method",
+        "to",
+        "in",
+        "of",
+        "on",
+        "a",
+        "an",
+    }
+)
+
+
+@dataclass(frozen=True)
+class EmbeddingBatchResult:
+    vectors: list[list[float]]
+    backend: str  # "local-st" | "ollama" | "openai" | "local-tfidf"
+    model: str
+    dimensions: int
+    elapsed_ms: float
+
+
+def _tokenize_semantic(text: str) -> list[str]:
+    """Split camelCase, snake_case, and prose into normalized semantic stems."""
+    raw_tokens = _CAMEL_RE.findall(text)
+    tokens: list[str] = []
+    for tok in raw_tokens:
+        low = tok.lower()
+        if len(low) >= 3 and low not in _STOPWORDS:
+            tokens.append(low)
+    return tokens
+
+
+def _normalize(vec: list[float]) -> list[float]:
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm <= 1e-12:
+        return vec
+    return [v / norm for v in vec]
+
+
+def cosine_similarity(a: list[float], b: list[float]) -> float:
+    if not a or not b or len(a) != len(b):
+        return 0.0
+    dot = sum(x * y for x, y in zip(a, b))
+    return max(-1.0, min(1.0, dot))
+
+
+def cosine_distance(a: list[float], b: list[float]) -> float:
+    return round(1.0 - cosine_similarity(a, b), 4)
+
+
+def _mean_vector(vecs: list[list[float]]) -> list[float]:
+    if not vecs:
+        return []
+    dim = len(vecs[0])
+    acc = [0.0] * dim
+    for v in vecs:
+        for i in range(dim):
+            acc[i] += v[i]
+    return _normalize([x / len(vecs) for x in acc])
+
+
+def _local_tfidf_embeddings(texts: list[str], dim: int = 128) -> list[list[float]]:
+    """Deterministic feature-hashed TF-IDF embeddings for offline semantic clustering."""
+    tokenized = [_tokenize_semantic(t) for t in texts]
+    n_docs = max(1, len(tokenized))
+    df: Counter[str] = Counter()
+    for toks in tokenized:
+        for t in set(toks):
+            df[t] += 1
+
+    vectors: list[list[float]] = []
+    for toks in tokenized:
+        vec = [0.0] * dim
+        tf = Counter(toks)
+        for tok, count in tf.items():
+            idf = math.log((n_docs + 1) / (df[tok] + 1)) + 1.0
+            weight = (1.0 + math.log(count)) * idf
+            digest = hashlib.blake2b(tok.encode("utf-8"), digest_size=8).digest()
+            idx = int.from_bytes(digest[:4], "big") % dim
+            sign = 1.0 if (digest[4] & 1) == 0 else -1.0
+            vec[idx] += sign * weight
+        vectors.append(_normalize(vec))
+    return vectors
+
+
+def _get_sentence_transformer(model_name: str, truncate_dim: int | None = None) -> Any:
+    """Load `google/embeddinggemma-2` selectively in 270M text-only mode with safe precision."""
+    key = (model_name, truncate_dim)
+    if key in _ST_MODEL_CACHE:
+        return _ST_MODEL_CACHE[key]
+
+    import torch
+    from sentence_transformers import SentenceTransformer
+
+    # EmbeddingGemma 2 invariant: NEVER use float16 (causes NaN/degradation).
+    # Use bfloat16 on CUDA/MPS when supported, else float32.
+    if torch.cuda.is_available() and torch.cuda.is_bf16_supported():
+        dtype = torch.bfloat16
+        device = "cuda"
+    elif hasattr(torch.backends, "mps") and torch.backends.mps.is_available():
+        dtype = torch.float32
+        device = "mps"
+    else:
+        dtype = torch.float32
+        device = "cpu"
+
+    kwargs: dict[str, Any] = {
+        "device": device,
+        "model_kwargs": {"torch_dtype": dtype},
+    }
+    if truncate_dim is not None:
+        kwargs["truncate_dim"] = truncate_dim
+
+    # Selective text-only encoder loading for EmbeddingGemma 2 (270M instead of 740M)
+    if "embeddinggemma-2" in model_name.lower():
+        kwargs["config_kwargs"] = {"vision_config": None, "audio_config": None}
+
+    st_model = SentenceTransformer(model_name, **kwargs)
+    _ST_MODEL_CACHE[key] = st_model
+    return st_model
+
+
+def _embed_via_sentence_transformers(
+    texts: list[str],
+    model_name: str,
+    truncate_dim: int | None = None,
+) -> list[list[float]]:
+    st_model = _get_sentence_transformer(model_name, truncate_dim=truncate_dim)
+    clipped = [t[:MAX_TEXT_CHARS] for t in texts]
+    raw = st_model.encode(
+        clipped,
+        batch_size=EMBED_BATCH_SIZE,
+        normalize_embeddings=True,
+        show_progress_bar=False,
+    )
+    return [[float(x) for x in row] for row in raw]
+
+
+def _embed_via_ollama(
+    texts: list[str],
+    model: str,
+    base_url: str,
+    timeout: float = 60.0,
+) -> list[list[float]]:
+    """Call Ollama native `/api/embed` in batches and return L2-normalized vectors."""
+    endpoint = base_url.rstrip("/")
+    if endpoint.endswith("/v1"):
+        endpoint = endpoint[:-3]
+    url = f"{endpoint}/api/embed"
+
+    all_vectors: list[list[float]] = []
+    for i in range(0, len(texts), EMBED_BATCH_SIZE):
+        batch = [t[:MAX_TEXT_CHARS] for t in texts[i : i + EMBED_BATCH_SIZE]]
+        body = json.dumps({"model": model, "input": batch, "truncate": True}).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        embs = payload.get("embeddings")
+        if not isinstance(embs, list) or len(embs) != len(batch):
+            raise RuntimeError(f"Unexpected Ollama /api/embed response shape for model {model}")
+        all_vectors.extend(_normalize([float(x) for x in vec]) for vec in embs)
+    return all_vectors
+
+
+def _embed_via_openai(
+    texts: list[str],
+    model: str,
+    base_url: str | None,
+    api_key: str,
+) -> list[list[float]]:
+    from openai import OpenAI
+
+    client = OpenAI(api_key=api_key, base_url=base_url) if base_url else OpenAI(api_key=api_key)
+    all_vectors: list[list[float]] = []
+    for i in range(0, len(texts), EMBED_BATCH_SIZE):
+        batch = [t[:MAX_TEXT_CHARS] for t in texts[i : i + EMBED_BATCH_SIZE]]
+        resp = client.embeddings.create(model=model, input=batch)
+        all_vectors.extend(_normalize([float(x) for x in item.embedding]) for item in resp.data)
+    return all_vectors
+
+
+def embed_texts_detailed(
+    texts: list[str],
+    model: str | None = None,
+    base_url: str | None = None,
+    backend: str | None = None,
+    truncate_dim: int | None = None,
+    strict: bool = False,
+) -> EmbeddingBatchResult:
+    """Embed texts using local SentenceTransformers (`google/embeddinggemma-2`), Ollama, OpenAI, or TF-IDF."""
+    t0 = time.perf_counter()
+    if not texts:
+        return EmbeddingBatchResult([], "local-tfidf", "none", 0, 0.0)
+
+    resolved_backend = backend or os.environ.get("EMBEDDING_BACKEND")
+    resolved_url = base_url or os.environ.get("EMBEDDING_BASE_URL")
+    resolved_model = model or os.environ.get("EMBEDDING_MODEL")
+    api_key = os.environ.get("EMBEDDING_API_KEY") or os.environ.get("OPENAI_API_KEY")
+
+    # Auto-detect local SentenceTransformers if a HuggingFace repo ID (e.g. google/embeddinggemma-2) is passed
+    if resolved_backend == "local-st" or (
+        resolved_backend is None and resolved_model and "/" in resolved_model and not resolved_url
+    ):
+        hf_model = resolved_model or DEFAULT_HF_EMBEDDING_MODEL
+        try:
+            vecs = _embed_via_sentence_transformers(texts, hf_model, truncate_dim=truncate_dim)
+            ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return EmbeddingBatchResult(vecs, "local-st", hf_model, len(vecs[0]), ms)
+        except Exception:
+            if strict:
+                raise
+
+    # Ollama native `/api/embed`
+    if resolved_backend == "ollama" or (
+        resolved_url and ("11434" in resolved_url or not resolved_url.rstrip("/").endswith("/v1"))
+    ):
+        o_model = resolved_model or DEFAULT_OLLAMA_MODEL
+        o_url = resolved_url or DEFAULT_OLLAMA_URL
+        try:
+            vecs = _embed_via_ollama(texts, model=o_model, base_url=o_url)
+            if truncate_dim and len(vecs[0]) > truncate_dim:
+                vecs = [_normalize(v[:truncate_dim]) for v in vecs]
+            ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return EmbeddingBatchResult(vecs, "ollama", o_model, len(vecs[0]), ms)
+        except Exception:
+            if strict:
+                raise
+
+    # OpenAI-compatible `/v1/embeddings`
+    if resolved_backend == "openai" or resolved_url or (
+        api_key and os.environ.get("USE_REMOTE_EMBEDDINGS") == "1"
+    ):
+        try:
+            vecs = _embed_via_openai(
+                texts,
+                model=resolved_model or DEFAULT_OLLAMA_MODEL,
+                base_url=resolved_url or os.environ.get("OPENAI_BASE_URL"),
+                api_key=api_key or "local",
+            )
+            if truncate_dim and len(vecs[0]) > truncate_dim:
+                vecs = [_normalize(v[:truncate_dim]) for v in vecs]
+            ms = round((time.perf_counter() - t0) * 1000.0, 2)
+            return EmbeddingBatchResult(vecs, "openai", resolved_model or DEFAULT_OLLAMA_MODEL, len(vecs[0]), ms)
+        except Exception:
+            if strict:
+                raise
+
+    # Deterministic offline TF-IDF fallback
+    vecs = _local_tfidf_embeddings(texts)
+    ms = round((time.perf_counter() - t0) * 1000.0, 2)
+    return EmbeddingBatchResult(vecs, "local-tfidf", "tfidf-128", len(vecs[0]), ms)
+
+
+def embed_texts(
+    texts: list[str],
+    model: str | None = None,
+    base_url: str | None = None,
+    backend: str | None = None,
+    truncate_dim: int | None = None,
+) -> list[list[float]]:
+    """Convenience wrapper returning normalized embedding vectors."""
+    return embed_texts_detailed(
+        texts, model=model, base_url=base_url, backend=backend, truncate_dim=truncate_dim
+    ).vectors
+
+
+def _read_code_window(pf: ParsedFile, start_line: int, end_line: int, max_chars: int = 900) -> str:
+    try:
+        lines = pf.source.abs_path.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    snippet = "\n".join(lines[max(0, start_line - 1) : min(len(lines), end_line)])
+    return snippet[:max_chars]
+
+
+def _class_doc(pf: ParsedFile, cls: ClassInfo) -> str:
+    """Format a class document using EmbeddingGemma 2 retrieval-friendly title/text structure."""
+    method_names = ", ".join(m.method_name for m in cls.methods[:25])
+    field_names = ", ".join(sorted(cls.fields)[:25])
+    return (
+        f"title: {cls.name} ({pf.source.module}) | "
+        f"text: Class {cls.name} in module {pf.source.module} (layer {pf.source.layer}). "
+        f"Fields: {field_names}. Methods: {method_names}."
+    )
+
+
+def _method_doc(pf: ParsedFile, cls: ClassInfo, method: MethodInfo) -> str:
+    """Format a method document combining signature, identifiers, and actual source body."""
+    body = _read_code_window(pf, method.start_line, method.end_line, max_chars=900)
+    refs = " ".join(sorted(method.referenced_fields)[:30])
+    return (
+        f"title: {method.method_name} | "
+        f"text: Method {method.method_name} identifiers: {refs}.\n{body}"
+    )
+
+
+def _commit_doc(message: str) -> str:
+    return f"task: clustering | query: {message}"
+
+
+def detect_misplaced_methods(
+    db: AnalysisDB,
+    parsed_files: list[ParsedFile],
+    graph: GraphAnalysis,
+    git_data: GitForensics,
+    snapshot: str = "HEAD",
+    min_loc: int = 300,
+    min_fan_in: int = 5,
+    min_lcom: float = 0.7,
+    max_findings: int = 4,
+    embedding_model: str | None = None,
+    embedding_url: str | None = None,
+    embedding_backend: str | None = None,
+    truncate_dim: int | None = None,
+) -> list[DeterministicFinding]:
+    """Phase 3 Gatekeeper: selectively embed suspicious classes and find misplaced outlier methods."""
+    suspicious = db.query_suspicious_classes(
+        snapshot=snapshot,
+        min_loc=min_loc,
+        min_fan_in=min_fan_in,
+        min_lcom=min_lcom,
+    )
+    if not suspicious:
+        return []
+
+    by_path = {pf.source.rel_path: pf for pf in parsed_files}
+
+    all_classes: list[tuple[ParsedFile, ClassInfo]] = []
+    for pf in parsed_files:
+        for cls in pf.classes:
+            if len(cls.methods) >= 2:
+                all_classes.append((pf, cls))
+
+    if len(all_classes) < 2:
+        return []
+
+    class_keys = [f"{pf.source.rel_path}::{cls.name}" for pf, cls in all_classes]
+    class_docs = [_class_doc(pf, cls) for pf, cls in all_classes]
+
+    suspicious_pairs: list[tuple[ParsedFile, ClassInfo]] = []
+    for path, cname, *_ in suspicious[:12]:
+        pf = by_path.get(path)
+        if not pf:
+            continue
+        cls = next((c for c in pf.classes if c.name == cname), None)
+        if cls and len(cls.methods) >= 3:
+            suspicious_pairs.append((pf, cls))
+
+    if not suspicious_pairs:
+        return []
+
+    method_records: list[tuple[ParsedFile, ClassInfo, int]] = []
+    method_docs: list[str] = []
+    for pf, cls in suspicious_pairs:
+        for m_idx, m in enumerate(cls.methods):
+            if m.method_name == "<init>":
+                continue
+            method_records.append((pf, cls, m_idx))
+            method_docs.append(_method_doc(pf, cls, m))
+
+    if not method_records:
+        return []
+
+    batch = embed_texts_detailed(
+        class_docs + method_docs,
+        model=embedding_model,
+        base_url=embedding_url,
+        backend=embedding_backend,
+        truncate_dim=truncate_dim,
+    )
+    class_vecs = dict(zip(class_keys, batch.vectors[: len(class_keys)]))
+    method_vecs = batch.vectors[len(class_keys) :]
+
+    vector_rows: list[tuple[str, str, str, list[float]]] = []
+    for key, vec in class_vecs.items():
+        vector_rows.append((snapshot, "class", key, vec))
+
+    methods_by_class: dict[str, list[tuple[int, list[float]]]] = {}
+    for rec_idx, (pf, cls, m_idx) in enumerate(method_records):
+        ckey = f"{pf.source.rel_path}::{cls.name}"
+        m = cls.methods[m_idx]
+        mkey = f"{ckey}.{m.method_name}:{m.start_line}"
+        mvec = method_vecs[rec_idx]
+        vector_rows.append((snapshot, "method", mkey, mvec))
+        methods_by_class.setdefault(ckey, []).append((rec_idx, mvec))
+
+    db.insert_vectors(vector_rows)
+
+    is_neural = batch.backend in ("local-st", "ollama", "openai")
+    min_loo_dist = 0.18 if is_neural else 0.45
+    min_class_margin = 0.04 if is_neural else 0.12
+    max_target_dist = 0.65
+
+    findings: list[DeterministicFinding] = []
+    for ckey, m_entries in methods_by_class.items():
+        if len(m_entries) < 3:
+            continue
+        own_class_vec = class_vecs.get(ckey)
+
+        for entry_idx, (rec_idx, mvec) in enumerate(m_entries):
+            pf, cls, m_idx = method_records[rec_idx]
+            m = cls.methods[m_idx]
+            local_field_hits = len(m.referenced_fields & cls.fields)
+
+            # Leave-one-out method centroid (avoids pulling the centroid toward the outlier itself)
+            peer_vecs = [v for j, (_, v) in enumerate(m_entries) if j != entry_idx]
+            loo_centroid = _mean_vector(peer_vecs)
+            dist_loo = cosine_distance(mvec, loo_centroid)
+
+            # Apples-to-apples distance against own class document vs. nearest foreign class document
+            dist_own_class = cosine_distance(mvec, own_class_vec) if own_class_vec else dist_loo
+
+            # Native DuckDB SQL cosine similarity search
+            neighbors = db.query_nearest_neighbors(
+                snapshot=snapshot,
+                entity_type="class",
+                query_embedding=mvec,
+                top_k=1,
+                exclude_id=ckey,
+            )
+            if not neighbors:
+                continue
+            best_target_key, best_target_sim = neighbors[0]
+            best_target_dist = round(1.0 - float(best_target_sim), 4)
+
+            margin = round(dist_own_class - best_target_dist, 4)
+            if (
+                dist_loo >= min_loo_dist
+                and margin >= min_class_margin
+                and best_target_dist <= max_target_dist
+            ):
+                tgt_path, tgt_cls_name = best_target_key.split("::", 1)
+                tgt_pf = by_path[tgt_path]
+                fan_in = max(1, graph.file_fan_in.get(pf.source.rel_path, 0))
+                churn = max(1, git_data.file_churn.get(pf.source.rel_path, 0))
+                sev = SEVERITY_WEIGHTS["misplaced_method"] * (1.0 + margin * 2.5)
+                score = round(sev * fan_in * max(1.0, churn ** 0.5), 2)
+
+                findings.append(
+                    DeterministicFinding(
+                        id=f"misplaced-{hashlib.sha1(f'{ckey}.{m.method_name}'.encode()).hexdigest()[:8]}",
+                        category="misplaced_method",
+                        severity="high" if score >= 80 else "medium",
+                        title=f"Misplaced method: Move {cls.name}.{m.method_name}() to {tgt_cls_name}",
+                        score=score,
+                        score_breakdown=ScoreBreakdown(
+                            severity=round(sev, 2), reach=float(fan_in), churn=float(churn)
+                        ),
+                        deterministic_facts=[
+                            f"Gatekeeper selected {cls.name} (LOC={cls.loc}, Fan-In={fan_in}, LCOM={cls.lcom:.2f}).",
+                            f"Method {m.method_name}() (lines {m.start_line}-{m.end_line}) accesses {local_field_hits} local fields of {cls.name}.",
+                            f"DuckDB vector search ({batch.backend}:{batch.model}, {batch.dimensions}d): LOO peer-centroid distance = {dist_loo:.2f}; distance to own class {cls.name} = {dist_own_class:.2f} vs. nearest target {tgt_cls_name} = {best_target_dist:.2f} (margin +{margin:.2f}).",
+                        ],
+                        affected_nodes=sorted(
+                            {pf.source.rel_path, tgt_path, pf.source.module, tgt_pf.source.module}
+                        ),
+                        affected_edges=[],
+                        evidence_refs=[
+                            EvidenceRef(
+                                file=pf.source.rel_path,
+                                start_line=m.start_line,
+                                end_line=m.end_line,
+                                symbol=f"{cls.name}.{m.method_name}",
+                                note=f"Suggested target: {tgt_cls_name} ({PurePosixPath(tgt_path).name})",
+                            )
+                        ],
+                        default_diagnosis=(
+                            f"{cls.name}.{m.method_name}() is a semantic outlier inside a low-cohesion class "
+                            f"(LCOM={cls.lcom:.2f}) and aligns much closer with {tgt_cls_name}'s domain vocabulary."
+                        ),
+                        default_fix=(
+                            f"Move {m.method_name}() from {cls.name} into {tgt_cls_name} ({tgt_path}) "
+                            "and delegate or update direct callers."
+                        ),
+                    )
+                )
+
+    findings.sort(key=lambda f: (-f.score, f.id))
+    return findings[:max_findings]
+
+
+def _cluster_commit_messages(
+    messages: list[str],
+    vecs: list[list[float]],
+    similarity_threshold: float,
+) -> list[list[str]]:
+    """Deterministic single-pass greedy medoid clustering over normalized commit embeddings."""
+    clusters: list[tuple[list[float], list[str]]] = []
+    for msg, vec in zip(messages, vecs):
+        best_idx = -1
+        best_sim = -1.0
+        for idx, (centroid, _) in enumerate(clusters):
+            sim = cosine_similarity(vec, centroid)
+            if sim > best_sim:
+                best_sim = sim
+                best_idx = idx
+        if best_idx >= 0 and best_sim >= similarity_threshold:
+            clusters[best_idx][1].append(msg)
+        else:
+            clusters.append((vec, [msg]))
+    clusters.sort(key=lambda c: (-len(c[1]), c[1][0]))
+    return [msgs for _, msgs in clusters]
+
+
+def detect_divergent_change_clusters(
+    db: AnalysisDB,
+    parsed_files: list[ParsedFile],
+    graph: GraphAnalysis,
+    snapshot: str = "HEAD",
+    min_commits: int = 6,
+    min_clusters: int = 3,
+    max_findings: int = 3,
+    embedding_model: str | None = None,
+    embedding_url: str | None = None,
+    embedding_backend: str | None = None,
+    truncate_dim: int | None = None,
+) -> list[DeterministicFinding]:
+    """Phase 3 Commit-Message Clustering: flag high-churn files changed for too many unrelated reasons."""
+    file_commits = db.query_high_churn_commits(snapshot=snapshot, min_commits=min_commits)
+    if not file_commits:
+        return []
+
+    by_path = {pf.source.rel_path: pf for pf in parsed_files}
+    findings: list[DeterministicFinding] = []
+    vector_rows: list[tuple[str, str, str, list[float]]] = []
+
+    for rel_path, raw_msgs in sorted(file_commits.items()):
+        pf = by_path.get(rel_path)
+        if not pf:
+            continue
+        distinct_msgs = list(dict.fromkeys(m.strip() for m in raw_msgs if m.strip()))
+        if len(distinct_msgs) < min_commits:
+            continue
+
+        batch = embed_texts_detailed(
+            [_commit_doc(m) for m in distinct_msgs],
+            model=embedding_model,
+            base_url=embedding_url,
+            backend=embedding_backend,
+            truncate_dim=truncate_dim,
+        )
+        sim_threshold = 0.82 if batch.backend in ("local-st", "ollama", "openai") else 0.25
+        clusters = _cluster_commit_messages(distinct_msgs, batch.vectors, sim_threshold)
+        if len(clusters) < min_clusters:
+            continue
+
+        vector_rows.append((snapshot, "commit_cluster", rel_path, _mean_vector(batch.vectors)))
+
+        reach = max(1, graph.file_fan_in.get(rel_path, 0))
+        churn = len(raw_msgs)
+        sev = SEVERITY_WEIGHTS["divergent_change"] * min(2.0, 0.7 + len(clusters) * 0.25)
+        score = round(sev * reach * max(1.0, churn ** 0.5), 2)
+
+        sample_themes = "; ".join(f'"{c[0][:48]}" ({len(c)}x)' for c in clusters[:4])
+        findings.append(
+            DeterministicFinding(
+                id=f"divergent-{hashlib.sha1(rel_path.encode()).hexdigest()[:8]}",
+                category="divergent_change",
+                severity="high" if score >= 80 else "medium",
+                title=f"Divergent change ({len(clusters)} unrelated commit clusters): {PurePosixPath(rel_path).name}",
+                score=score,
+                score_breakdown=ScoreBreakdown(
+                    severity=round(sev, 2), reach=float(reach), churn=float(churn)
+                ),
+                deterministic_facts=[
+                    f"{rel_path} was modified in {churn} commits spanning {len(clusters)} semantically disjoint commit-message clusters ({batch.backend}:{batch.model}, {batch.dimensions}d).",
+                    f"Representative unrelated change reasons: {sample_themes}.",
+                    f"File metrics: LOC={pf.loc}, LCOM={pf.lcom:.2f}, Fan-In={graph.file_fan_in.get(rel_path, 0)}.",
+                ],
+                affected_nodes=[rel_path, pf.source.module],
+                affected_edges=[],
+                evidence_refs=[
+                    EvidenceRef(
+                        file=rel_path,
+                        start_line=1,
+                        end_line=min(35, pf.total_lines),
+                        note=f"{len(clusters)} disjoint commit themes across {churn} commits",
+                    )
+                ],
+                default_diagnosis=(
+                    f"{PurePosixPath(rel_path).name} suffers from Divergent Change: unrelated business concerns "
+                    f"({len(clusters)} distinct commit clusters) repeatedly force edits to the same file."
+                ),
+                default_fix=(
+                    f"Decompose {PurePosixPath(rel_path).name} by change axis (one cohesive class/module per "
+                    "independent feature concern) so future changes remain localized."
+                ),
+            )
+        )
+
+    db.insert_vectors(vector_rows)
+    findings.sort(key=lambda f: (-f.score, f.id))
+    return findings[:max_findings]

@@ -1,0 +1,23 @@
+[
+  {
+    "id": "artemis",
+    "label": "ls1intum/Artemis",
+    "subtitle": "Java + Angular \u00b7 380k LOC",
+    "health": 63.4,
+    "drift": "AI-Induced Decay"
+  },
+  {
+    "id": "keycloak",
+    "label": "keycloak/keycloak",
+    "subtitle": "Java + React \u00b7 462k LOC",
+    "health": 71.2,
+    "drift": "Mixed"
+  },
+  {
+    "id": "calcom",
+    "label": "calcom/cal.com",
+    "subtitle": "TypeScript Monorepo \u00b7 318k LOC",
+    "health": 85.8,
+    "drift": "Healthy Evolution"
+  }
+]

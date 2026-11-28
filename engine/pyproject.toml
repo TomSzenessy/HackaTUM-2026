@@ -1,0 +1,32 @@
+[project]
+name = "archjudge-engine"
+version = "0.1.0"
+description = "Deterministic codebase architecture analyzer and LLM judge for CHECK24 HackaTUM"
+requires-python = ">=3.11"
+dependencies = [
+    "duckdb>=1.1.0",
+    "networkx>=3.3",
+    "openai>=1.50.0",
+    "pydantic>=2.9.0",
+    "tree-sitter>=0.23.0",
+    "tree-sitter-language-pack>=0.6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0",
+]
+embeddings = [
+    "pillow>=10.0.0",
+    "sentence-transformers>=5.0.0",
+    "torchvision>=0.20.0",
+    "transformers>=4.50.0",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+pythonpath = [".."]
+

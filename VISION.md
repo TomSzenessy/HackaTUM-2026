@@ -3,45 +3,59 @@
 <!-- index: operate | Accepted product direction, constraints, and success evidence | Starting a project or making a high-impact scope decision. -->
 
 Status: accepted
-Project: AI_TEMPLATE
+Project: ArchJudge
 Owner: TomSzenessy
-Date: 2026-08-25
+Date: 2026-11-28
 
 ## Outcome
 
-A portable GitHub repository that helps mostly AI-driven projects discover the
-right structure, choose a fitting stack, execute a bounded build/review loop,
-and stay lean as the product changes.
+ArchJudge is a codebase architecture visualizer and judge built for the CHECK24
+HackaTUM challenge ("Visualise and judge a codebase", targeting `ls1intum/Artemis`
+and two other 300k+ LOC repositories). A newcomer can grasp a 300k+ LOC system's
+intended vs. actual architecture in under 60 seconds, inspect the Top 5–10
+highest-impact architectural flaws ranked deterministically by
+`Score = Severity × Reach (Fan-In) × Churn`, and jump straight from any finding
+to the highlighted dependency subgraph and exact `file:start_line-end_line`
+source code.
 
 ## Users and context
 
-Coding agents and a small human maintainer working across websites, games,
-backends, native apps, media/3D, data, documents, and future project types.
+- **Hackathon judges and principal architects** evaluating large Java/TypeScript
+  monorepos (`ls1intum/Artemis`, `keycloak/keycloak`, `calcom/cal.com`) who need
+  high-signal, verifiable findings instead of 500-warning linter dumps.
+- **Engineers onboarding to large codebases** who need a layered module map with
+  on-demand file drill-down and Pre- vs. Post-March 2025 drift visibility
+  (**Healthy Evolution** vs. **AI-Induced Decay**).
 
-## Constraints and non-goals
+## Platforms and constraints
 
-- Keep a small always-on core; activate project-specific policy and tooling only
-  when the vision requires it.
-- Do not choose a framework, provider, or deployment model without recording the
-  decision and asking the human when the choice is high-impact.
-- Do not claim legal, security, privacy, accessibility, or performance
-  compliance from repository structure alone.
+- **Deterministic core first, LLM on top:** Stages 1–5 (file filtering, AST
+  parsing, dependency graph, Tarjan cycles, layering/ArchUnit rules, git
+  forensics, scoring) are 100% deterministic with a reproducible SHA-256 hash.
+  The LLM Judge (`temperature=0`, strict JSON) receives ONLY the Top 10 ranked
+  findings plus exact code slices—never whole files or full repositories.
+- **Zero live backend at demo time:** The offline Python engine exports static
+  `report.json` and `code_snippets.json` bundles under `web/public/data/<repo>/`,
+  which the React web app loads directly.
+- **Selective embeddings (Gatekeeper):** EmbeddingGemma 2 / OpenAI-compatible
+  embeddings (with deterministic local TF-IDF fallback offline) run only on
+  DuckDB-filtered suspicious classes (`loc > 300 AND fan_in > 5 AND lcom > 0.7`)
+  and high-churn commit histories.
+
+## Non-goals
+
+- Running a hosted multi-tenant SaaS backend or continuous live git polling at
+  demo time.
+- Piping entire repositories into LLMs or emitting unranked static-analysis dumps.
+- Supporting languages beyond Java and TypeScript/TSX in the initial release.
 
 ## Success evidence
 
-A new project can answer the intake questions, name its first surface, run its
-declared check, produce a real artifact, receive an independent critique, and
-reconcile the result without a large permanent status matrix.
-
-## Open questions
-
-None for the template itself. A copied project must answer its outcome/users,
-constraints/assumptions, and first-surface/stack questions before its status can
-remain `accepted`.
-
-## Intake rule
-
-Before scaffolding, an agent asks the high-impact questions, records the
-answers here and in the issue-backed write-ahead record, and marks this file
-`accepted` only when the human/owner has made the product direction explicit.
-Routine implementation details do not require another interruption.
+- `make verify` passes cleanly across both registered surfaces (`engine` pytest
+  suite and `web` strict TypeScript + Vite production build).
+- Repeated runs of `python -m engine.run --repo <path> --out <dir> --no-llm`
+  produce byte-identical `determinism_hash` values and populate all 4 DuckDB
+  tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`).
+- Clicking any finding in the UI highlights its `affected_nodes` and
+  `affected_edges` in Cytoscape.js and opens the syntax-highlighted code viewer
+  scrolled to `start_line–end_line`.

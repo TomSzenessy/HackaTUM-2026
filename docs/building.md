@@ -29,7 +29,7 @@ Phases, in order:
 | design (UI) | `docs/design.md` records the chosen mockup direction |
 | stack | `docs/STACK-DECISION.md` says `Status: accepted` |
 | skeleton | a product surface is declared (`stack-foundation`) |
-| preview (web UI) | the surface has a `[surfaces.preview]` table (native apps use simulator screenshots) |
+| preview (web UI) | at least one surface (and every surface whose own `kind` is in `preview_kinds`) has a `[surfaces.preview]` table (backend `code` surfaces alongside a previewed `web` surface are exempt; native apps use simulator screenshots) |
 | build | every must feature is `yes` with evidence |
 | review (UI) | the latest entry in `docs/product/ui-reviews.md` matches the code and the verdict is `pass` |
 | polish | every should feature is done or skipped |

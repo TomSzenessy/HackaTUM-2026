@@ -1,0 +1,35 @@
+# ADR 0003: Deterministic analysis core with static JSON handoff to the UI
+
+<!-- index: extend | ADR for deterministic Stages 1-5, Top-10-only LLM judge, and zero-backend static JSON artifacts | Changing the boundary between the offline engine, the LLM judge, and the web UI. -->
+
+Status: accepted
+Date: 2026-11-28
+
+## Context
+
+Analyzing 300k+ LOC repositories (`ls1intum/Artemis`, `keycloak/keycloak`,
+`calcom/cal.com`) live during a hackathon demo introduces unacceptable latency,
+network/API fragility, and nondeterministic LLM noise if whole repositories are
+streamed into a language model.
+
+## Decision
+
+1. **Deterministic Spine first:** Stages 1–5 (`engine/filters.py`, `parser.py`,
+   `graph.py`, `git_forensics.py`, `db.py`, `scoring.py`) execute 100%
+   deterministically and compute a SHA-256 `determinism_hash`.
+2. **Bounded LLM Judge (`temperature=0`):** `engine/judge.py` receives ONLY the
+   Top 10 deterministically ranked findings plus exact `start_line–end_line`
+   code slices and returns strict JSON with tracked € cost. Offline `--no-llm`
+   runs fall back cleanly to deterministic diagnoses.
+3. **Zero live backend at demo time:** `engine/exporter.py` writes two static
+   artifacts (`report.json` and `code_snippets.json`) per repository under
+   `web/public/data/<repo>/`, strictly typed on both sides (`engine/models.py`
+   and `web/src/types/report.ts`).
+
+## Consequences
+
+- **Positive:** Instant sub-100ms repo switching at demo time, auditable
+  deterministic facts before LLM prose, minimal LLM token cost (fractions of a
+  cent per 300k+ LOC repo), and reproducible CI tests.
+- **Trade-off:** Updating a repo's visualization requires re-running the offline
+  CLI (`python -m engine.run --repo <path> --out web/public/data/<name>`).

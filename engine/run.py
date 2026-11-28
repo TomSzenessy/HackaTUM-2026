@@ -1,0 +1,299 @@
+"""CLI entry point for the deterministic codebase architecture analyzer & LLM judge.
+
+Usage:
+    python -m engine.run --repo <path> --out web/public/data/<name>
+    python -m engine.run --repo <path> --out web/public/data/<name> --baseline-date 2025-02-28
+"""
+
+from __future__ import annotations
+
+import argparse
+from datetime import datetime, timezone
+from pathlib import Path
+
+from engine.config import DEFAULT_LLM_MODEL
+from engine.db import AnalysisDB
+from engine.diff import compute_snapshot_diff, resolve_commit_before_date
+from engine.embeddings import (
+    detect_divergent_change_clusters,
+    detect_misplaced_methods,
+)
+from engine.exporter import collect_code_snippets, export_static_artifacts
+from engine.filters import discover_archunit_files, discover_source_files
+from engine.git_forensics import analyze_git_history
+from engine.graph import build_dependency_graph
+from engine.judge import run_llm_judge
+from engine.models import ArchitectureReport, ReportMeta
+from engine.parser import extract_archunit_rules, parse_source_file
+from engine.scoring import (
+    build_architecture_graph,
+    compute_determinism_hash,
+    compute_health_scores,
+    rank_top_findings,
+)
+
+
+def run_pipeline(
+    repo_root: Path,
+    out_dir: Path,
+    db_path: Path | None = None,
+    snapshot: str = "HEAD",
+    max_commits: int = 2000,
+    top_k: int = 10,
+    use_llm: bool = True,
+    llm_model: str = DEFAULT_LLM_MODEL,
+    enable_embeddings: bool = True,
+    gatekeeper_min_loc: int = 300,
+    gatekeeper_min_fan_in: int = 5,
+    gatekeeper_min_lcom: float = 0.7,
+    embedding_model: str | None = None,
+    embedding_url: str | None = None,
+    embedding_backend: str | None = None,
+    embedding_truncate_dim: int | None = None,
+    baseline_ref: str | None = None,
+    baseline_date: str | None = None,
+) -> ArchitectureReport:
+    """Execute Stages 1-5 deterministically + Phase 3 embeddings/diff + LLM Judge + static export."""
+    repo_root = repo_root.resolve()
+    out_dir = out_dir.resolve()
+    db_file = db_path.resolve() if db_path else (out_dir / "analysis.duckdb")
+
+    # Stage 1: Aggressive file filtering + ArchUnit rule discovery
+    source_files = discover_source_files(repo_root)
+    archunit_files = discover_archunit_files(repo_root)
+    archunit_rules = extract_archunit_rules(archunit_files, repo_root)
+
+    # Stage 2: Deterministic AST parsing (tree-sitter-language-pack)
+    parsed_files = [parse_source_file(sf) for sf in source_files]
+
+    # Stage 3: Dependency graph, Fan-In/Out, Tarjan SCC cycles, layering & ArchUnit checks
+    graph = build_dependency_graph(parsed_files, archunit_rules=archunit_rules)
+
+    # Stage 4: Git forensics (churn + hidden co-change coupling)
+    tracked_set = {pf.source.rel_path for pf in parsed_files}
+    direct_pairs = {(e.source_file, e.target_file) for e in graph.edges}
+    git_data = analyze_git_history(
+        repo_root=repo_root,
+        tracked_files=tracked_set,
+        direct_import_pairs=direct_pairs,
+        snapshot=snapshot,
+        max_commits=max_commits,
+    )
+
+    # Persist into single embedded DuckDB (4 tables) + run Phase 3 Gatekeeper & Commit Clustering
+    extra_findings = []
+    db = AnalysisDB(db_file)
+    try:
+        db.clear_snapshot(snapshot)
+        fm_rows = []
+        for pf in parsed_files:
+            rel = pf.source.rel_path
+            fan_in = graph.file_fan_in.get(rel, 0)
+            fan_out = graph.file_fan_out.get(rel, 0)
+            churn = git_data.file_churn.get(rel, 0)
+            fm_rows.append(
+                (
+                    f"{snapshot}:file:{rel}",
+                    snapshot,
+                    rel,
+                    pf.source.module,
+                    pf.source.language,
+                    pf.classes[0].name if pf.classes else None,
+                    None,
+                    1,
+                    pf.total_lines,
+                    pf.loc,
+                    pf.lcom,
+                    fan_in,
+                    fan_out,
+                    churn,
+                )
+            )
+            for idx, m in enumerate(pf.methods):
+                fm_rows.append(
+                    (
+                        f"{snapshot}:method:{rel}:{m.class_name or ''}:{m.method_name}:{m.start_line}:{idx}",
+                        snapshot,
+                        rel,
+                        pf.source.module,
+                        pf.source.language,
+                        m.class_name,
+                        m.method_name,
+                        m.start_line,
+                        m.end_line,
+                        m.loc,
+                        pf.lcom,
+                        fan_in,
+                        fan_out,
+                        churn,
+                    )
+                )
+        db.insert_files_and_methods(fm_rows)
+
+        edge_rows = [
+            (
+                snapshot,
+                e.source_file,
+                e.target_file,
+                e.source_module,
+                e.target_module,
+                e.edge_type,
+                e.is_cycle,
+                e.is_layer_violation,
+                e.is_archunit_violation,
+            )
+            for e in graph.edges
+        ]
+        db.insert_dependency_edges(edge_rows)
+        db.insert_commit_history(git_data.commit_rows)
+
+        if enable_embeddings:
+            extra_findings.extend(
+                detect_misplaced_methods(
+                    db=db,
+                    parsed_files=parsed_files,
+                    graph=graph,
+                    git_data=git_data,
+                    snapshot=snapshot,
+                    min_loc=gatekeeper_min_loc,
+                    min_fan_in=gatekeeper_min_fan_in,
+                    min_lcom=gatekeeper_min_lcom,
+                    embedding_model=embedding_model,
+                    embedding_url=embedding_url,
+                    embedding_backend=embedding_backend,
+                    truncate_dim=embedding_truncate_dim,
+                )
+            )
+            extra_findings.extend(
+                detect_divergent_change_clusters(
+                    db=db,
+                    parsed_files=parsed_files,
+                    graph=graph,
+                    snapshot=snapshot,
+                    embedding_model=embedding_model,
+                    embedding_url=embedding_url,
+                    embedding_backend=embedding_backend,
+                    truncate_dim=embedding_truncate_dim,
+                )
+            )
+    finally:
+        db.close()
+
+    # Stage 5: Deterministic scoring, ruthless Top K selection, health scores, determinism hash
+    base_findings = rank_top_findings(parsed_files, graph, git_data, top_k=top_k * 2)
+    merged = base_findings + extra_findings
+    merged.sort(key=lambda f: (-f.score, f.id))
+    det_findings = merged[:top_k]
+
+    health_scores = compute_health_scores(parsed_files, graph, git_data)
+    arch_graph = build_architecture_graph(parsed_files, graph, git_data)
+    det_hash = compute_determinism_hash(parsed_files, graph, det_findings)
+
+    # Stage 6: LLM Judge (ONLY Top K findings + exact code slices)
+    judge_result = run_llm_judge(
+        repo_root=repo_root,
+        det_findings=det_findings,
+        use_llm=use_llm,
+        model=llm_model,
+    )
+
+    languages = sorted({pf.source.language for pf in parsed_files})
+    report = ArchitectureReport(
+        meta=ReportMeta(
+            repo_name=repo_root.name,
+            commit_sha=git_data.commit_sha,
+            snapshot=snapshot,
+            analyzed_loc=sum(pf.loc for pf in parsed_files),
+            analyzed_files=len(parsed_files),
+            analyzed_modules=len(arch_graph.modules),
+            languages=languages,
+            determinism_hash=det_hash,
+            llm_model=judge_result.llm_model,
+            llm_input_tokens=judge_result.input_tokens,
+            llm_output_tokens=judge_result.output_tokens,
+            llm_cost_eur=judge_result.cost_eur,
+            archunit_rules_detected=len(archunit_rules),
+            generated_at=datetime.now(timezone.utc).isoformat(),
+        ),
+        health_scores=health_scores,
+        graph=arch_graph,
+        findings=judge_result.findings,
+        snapshot_diff=None,
+    )
+
+    # Phase 3 Bonus: Pre- vs. Post-March 2025 Snapshot Diff
+    resolved_baseline = baseline_ref
+    resolved_label = baseline_ref
+    if not resolved_baseline and baseline_date:
+        resolved_baseline = resolve_commit_before_date(repo_root, baseline_date)
+        resolved_label = f"Baseline ({baseline_date})"
+
+    if resolved_baseline:
+        report.snapshot_diff = compute_snapshot_diff(
+            repo_root=repo_root,
+            current_report=report,
+            baseline_ref=resolved_baseline,
+            baseline_label=resolved_label,
+            max_commits=max_commits,
+        )
+
+    snippets = collect_code_snippets(repo_root, report)
+    export_static_artifacts(out_dir, report, snippets)
+    return report
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Analyze a codebase deterministically and export static report.json + code_snippets.json"
+    )
+    parser.add_argument("--repo", required=True, type=Path, help="Path to target git repository")
+    parser.add_argument("--out", required=True, type=Path, help="Output directory (e.g. web/public/data/artemis)")
+    parser.add_argument("--db", type=Path, default=None, help="Optional path to analysis.duckdb")
+    parser.add_argument("--snapshot", default="HEAD", help="Git ref/snapshot label (default: HEAD)")
+    parser.add_argument("--max-commits", type=int, default=2000, help="Max git commits to scan")
+    parser.add_argument("--top-k", type=int, default=10, help="Number of top findings to keep")
+    parser.add_argument("--no-llm", action="store_true", help="Skip LLM Judge call (deterministic fallback)")
+    parser.add_argument("--no-embeddings", action="store_true", help="Disable Phase 3 selective embeddings & commit clustering")
+    parser.add_argument("--embedding-model", default=None, help="Embedding model name (e.g. google/embeddinggemma-2)")
+    parser.add_argument("--embedding-url", default=None, help="Embedding server URL (e.g. http://localhost:11434)")
+    parser.add_argument("--embedding-backend", default=None, choices=["local-st", "ollama", "openai", "local-tfidf"], help="Embedding backend")
+    parser.add_argument("--embedding-dim", type=int, default=None, help="Optional Matryoshka truncation dimension (128, 256, 512, 768)")
+    parser.add_argument("--baseline", default=None, help="Historical git SHA/tag for snapshot diff")
+    parser.add_argument("--baseline-date", default=None, help="Historical ISO date (e.g. 2025-02-28) for snapshot diff")
+    parser.add_argument("--model", default=DEFAULT_LLM_MODEL, help="OpenAI-compatible model name")
+    args = parser.parse_args(argv)
+
+    report = run_pipeline(
+        repo_root=args.repo,
+        out_dir=args.out,
+        db_path=args.db,
+        snapshot=args.snapshot,
+        max_commits=args.max_commits,
+        top_k=args.top_k,
+        use_llm=not args.no_llm,
+        llm_model=args.model,
+        enable_embeddings=not args.no_embeddings,
+        embedding_model=args.embedding_model,
+        embedding_url=args.embedding_url,
+        embedding_backend=args.embedding_backend,
+        embedding_truncate_dim=args.embedding_dim,
+        baseline_ref=args.baseline,
+        baseline_date=args.baseline_date,
+    )
+    diff_msg = (
+        f" | Diff={report.snapshot_diff.classification} (health {report.snapshot_diff.health_delta:+.1f})"
+        if report.snapshot_diff
+        else ""
+    )
+    print(
+        f"[archjudge] Analyzed {report.meta.repo_name} ({report.meta.commit_sha}): "
+        f"{report.meta.analyzed_files} files, {report.meta.analyzed_loc:,} LOC, "
+        f"{report.meta.analyzed_modules} modules, {len(report.findings)} top findings | "
+        f"Health={report.health_scores.overall}/100 | Hash={report.meta.determinism_hash} | "
+        f"LLM cost=€{report.meta.llm_cost_eur:.4f}{diff_msg}"
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

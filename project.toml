@@ -2,8 +2,8 @@
 # verification commands, launch state, and reviewed skill provenance.
 # Keep product meaning in code/specs; keep live work in GitHub Issues.
 schema = 1
-name = "AI_TEMPLATE"
-kind = "template"
+name = "ArchJudge"
+kind = "web"
 phase = "development"
 # The root LICENSE file is authoritative; this SPDX label is metadata, not proof
 # that the text matches it. Replace both deliberately.
@@ -13,21 +13,21 @@ owners = ["TomSzenessy"]
 [repository]
 default_branch = "main"
 # Set github = "owner/name" when the checkout has no trusted GitHub remote.
-github = "TomSzenessy/AI_TEMPLATE"
+github = "TomSzenessy/HackaTUM-2026"
 # Add project-specific generated/infrastructure paths here when the defaults
 # are not enough. Product surfaces still belong in [[surfaces]].
 infrastructure_paths = []
 # Single source for the README description block and the GitHub repository
 # metadata (`make sync` renders the README; `make github-sync` applies GitHub).
-description = "Self-healing starting point for AI-agent-built projects of any size: docs bound to code, generated host adapters, delegation roles, and deterministic gates for any agent or model."
-topics = ["ai-agents", "agents-md", "claude-code", "codex", "mcp", "template", "self-healing", "developer-tools"]
-is_template = true
+description = "ArchJudge — Deterministic codebase architecture visualizer and LLM judge for CHECK24 HackaTUM: tree-sitter AST parsing, NetworkX Tarjan cycles, DuckDB forensics, selective embeddings, and a zero-backend React + Cytoscape.js interactive UI."
+topics = ["hackatum", "check24", "architecture-analysis", "tree-sitter", "duckdb", "networkx", "cytoscape", "react", "typescript", "python"]
+is_template = false
 
 [template]
 # Template-only material that `make init` removes from new projects; relative
 # links to removed files are rewritten to `source` so nothing breaks.
 source = "https://github.com/TomSzenessy/AI_TEMPLATE"
-prune = ["docs/research/**", ".agents/trials/**"]
+prune = []
 # Digests of the template's own intake records: `make init` in a clone already used as a project keeps a record
 # that differs from these (the project wrote it) and resets one that matches (#75). A template test keeps them current.
 records = { "VISION.md" = "sha256:54cd11f15fea92efb8536336450fa30a5073563d72b73c8ead995b61e03a755b", "docs/STACK-DECISION.md" = "sha256:477676bd70f6eb7c05c5449ec13e2889142e127eafc8020daba519f19dfc0722" }
@@ -66,14 +66,15 @@ hosts = ["claude"]
 # skill_review_days = 365
 # ui_kinds = ["web", "app", "site", "pwa", "mobile", "ios", "android", "desktop", "game"]
 # preview_kinds = ["web", "app", "site", "pwa"]
+project_mode = "new"
 # project_mode = "new"   # "adopt" when the product already existed; `make adopt` writes it
 # playwright_version = "1.63.0"
 # eval_model = "haiku"   # model for `make eval` on Claude (cheap by default)
 
 [packs]
-# Capability packs (.agents/packs/): omitted packs keep their default. The
-# template measures its own changes with fresh agents (make eval, make trial).
-measure = true
+# Capability packs (.agents/packs/, make capabilities): omitted packs keep their default.
+# Example: switch off the product pack for a repository that is not a product.
+# product = false
 
 [capabilities]
 # First-party skills written in this repository (`make new KIND=skill` adds
@@ -90,7 +91,7 @@ local_skills = ["product-kickoff", "stack-foundation", "ux-quality", "experiment
 [budgets]
 # Byte limits (~4 bytes/token) for files agents load often; make check enforces.
 "AGENTS.md" = 7500
-"docs/README.md" = 9800
+"docs/README.md" = 11500
 "tools/kit/*.py" = 32000  # keep kit modules agent-sized; add budgets for product code too
 ".agents/agents/*.md" = 3000
 ".agents/skills/*/SKILL.md" = 8000
@@ -210,17 +211,30 @@ legal_document_paths = []
 # exists, then give it an owner, a quality oracle, and evidence-producing checks.
 
 [[surfaces]]
-id = "template"
-path = "."
-kind = "template"
+id = "engine"
+path = "engine"
+kind = "code"
 owner = "TomSzenessy"
 status = "active"
-quality_oracle = "Fresh-agent navigation, contract checks, and bounded review packet inspection"
-verification = [["tools/repoctl", "check"]]
+quality_oracle = "Deterministic pytest suite covering AST parsing, Tarjan SCC cycles, layering and ArchUnit rules, DuckDB 4-table persistence, Gatekeeper embeddings, commit clustering, and worktree Snapshot Diff"
+setup = [["python3", "-m", "pip", "install", "-r", "requirements.txt"]]
+verification = [["python3", "-m", "pytest", "-q", "tests"]]
 
-# Reviewed capability pack adapted from Jakeschincariol/replica-skill (MIT).
-# `purpose` names the upstream skill each local skill adapts, because adapted
-# skills may be renamed; THIRD_PARTY_NOTICES.md holds the full mapping.
+[[surfaces]]
+id = "web"
+path = "web"
+kind = "web"
+owner = "TomSzenessy"
+status = "active"
+quality_oracle = "Strict TypeScript compile + Vite production bundle plus live interactive verification of graph overlays, Top 10 findings, code viewer drawer, and Pre/Post-March 2025 diff"
+setup = [["npm", "ci"]]
+verification = [["npm", "run", "build"]]
+
+[surfaces.preview]
+command = ["npm", "run", "dev", "--", "--port", "{port}", "--strictPort"]
+url = "http://localhost:{port}"
+routes = ["/"]
+
 [[skills]]
 package = "Jakeschincariol/replica-skill@product-recon"
 pack = "product"

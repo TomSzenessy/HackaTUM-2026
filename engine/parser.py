@@ -1,0 +1,343 @@
+"""Deterministic AST parser using tree-sitter-language-pack (Java & TypeScript/TSX)."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from tree_sitter import Node
+from tree_sitter_language_pack import get_parser
+
+from engine.filters import SourceFile
+
+
+@dataclass
+class MethodInfo:
+    class_name: str | None
+    method_name: str
+    start_line: int  # 1-indexed
+    end_line: int  # 1-indexed
+    loc: int
+    referenced_fields: set[str] = field(default_factory=set)
+
+
+@dataclass
+class ClassInfo:
+    name: str
+    start_line: int  # 1-indexed
+    end_line: int  # 1-indexed
+    loc: int
+    fields: set[str] = field(default_factory=set)
+    methods: list[MethodInfo] = field(default_factory=list)
+    lcom: float = 0.0
+
+
+@dataclass
+class ParsedFile:
+    source: SourceFile
+    package_name: str | None
+    imports: list[str]
+    import_lines: dict[str, int]  # raw import string -> 1-indexed line number
+    classes: list[ClassInfo]
+    methods: list[MethodInfo]  # all methods (class + top-level functions)
+    loc: int  # non-blank lines of code
+    total_lines: int
+    lcom: float  # file-level LCOM (max across classes, or 0.0)
+
+
+@dataclass(frozen=True)
+class ArchUnitRule:
+    file: str
+    line: int
+    rule_name: str
+    forbidden_source_pkg: str | None
+    forbidden_target_pkg: str | None
+    raw_snippet: str
+
+
+_PARSERS: dict[str, object] = {}
+
+
+def _get_cached_parser(language: str):
+    if language not in _PARSERS:
+        _PARSERS[language] = get_parser(language)
+    return _PARSERS[language]
+
+
+def _node_text(node: Node, src: bytes) -> str:
+    return src[node.start_byte : node.end_byte].decode("utf-8", errors="replace")
+
+
+def _count_non_blank_loc(text: str) -> int:
+    return sum(1 for line in text.splitlines() if line.strip())
+
+
+def compute_lcom(fields: set[str], methods: list[MethodInfo]) -> float:
+    """Compute normalized Lack of Cohesion of Methods (LCOM-HS / pairwise fallback) in [0.0, 1.0].
+
+    Uses Henderson-Sellers LCOM:
+      LCOM = (m - sum(mA)/a) / (m - 1)
+    where m = number of methods, a = number of fields, mA = methods accessing field A.
+    Clamped to [0.0, 1.0]. Returns 0.0 when m <= 1 or a == 0.
+    """
+    m = len(methods)
+    a = len(fields)
+    if m <= 1 or a == 0:
+        return 0.0
+    total_accesses = sum(len(method.referenced_fields & fields) for method in methods)
+    mean_access_per_field = total_accesses / a
+    raw = (m - mean_access_per_field) / (m - 1)
+    return round(max(0.0, min(1.0, raw)), 4)
+
+
+def _collect_identifiers(node: Node, src: bytes, out: set[str]) -> None:
+    """Iteratively collect identifier names within a method body."""
+    stack = [node]
+    while stack:
+        curr = stack.pop()
+        t = curr.type
+        if t in ("identifier", "property_identifier", "field_identifier"):
+            out.add(_node_text(curr, src))
+        elif curr.children:
+            stack.extend(curr.children)
+
+
+def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
+    parser = _get_cached_parser("java")
+    tree = parser.parse(raw_bytes)
+    root = tree.root_node
+
+    package_name: str | None = None
+    imports: list[str] = []
+    import_lines: dict[str, int] = {}
+    classes: list[ClassInfo] = []
+    all_methods: list[MethodInfo] = []
+
+    def walk(node: Node, current_class: ClassInfo | None = None) -> None:
+        nonlocal package_name
+        ntype = node.type
+
+        if ntype == "package_declaration":
+            # Extract scoped_identifier or identifier
+            for child in node.children:
+                if child.type in ("scoped_identifier", "identifier"):
+                    package_name = _node_text(child, raw_bytes).strip()
+                    break
+            return
+
+        if ntype == "import_declaration":
+            raw_imp = _node_text(node, raw_bytes).strip()
+            # Normalize "import static foo.Bar.baz;" -> "foo.Bar.baz"
+            cleaned = re.sub(r"^import\s+(?:static\s+)?", "", raw_imp).rstrip(";").strip()
+            if cleaned:
+                imports.append(cleaned)
+                import_lines[cleaned] = node.start_point[0] + 1
+            return
+
+        if ntype in ("class_declaration", "interface_declaration", "enum_declaration", "record_declaration"):
+            name_node = node.child_by_field_name("name")
+            cname = _node_text(name_node, raw_bytes) if name_node else "AnonymousClass"
+            start_l = node.start_point[0] + 1
+            end_l = node.end_point[0] + 1
+            cls_text = _node_text(node, raw_bytes)
+            cls = ClassInfo(
+                name=cname,
+                start_line=start_l,
+                end_line=end_l,
+                loc=_count_non_blank_loc(cls_text),
+            )
+            body = node.child_by_field_name("body")
+            if body is not None:
+                for child in body.children:
+                    walk(child, cls)
+            cls.lcom = compute_lcom(cls.fields, cls.methods)
+            classes.append(cls)
+            return
+
+        if ntype == "field_declaration" and current_class is not None:
+            for child in node.children:
+                if child.type == "variable_declarator":
+                    vname = child.child_by_field_name("name")
+                    if vname is not None:
+                        current_class.fields.add(_node_text(vname, raw_bytes))
+            return
+
+        if ntype in ("method_declaration", "constructor_declaration"):
+            name_node = node.child_by_field_name("name")
+            mname = _node_text(name_node, raw_bytes) if name_node else "<init>"
+            start_l = node.start_point[0] + 1
+            end_l = node.end_point[0] + 1
+            mloc = _count_non_blank_loc(_node_text(node, raw_bytes))
+            refs: set[str] = set()
+            body = node.child_by_field_name("body")
+            if body is not None:
+                _collect_identifiers(body, raw_bytes, refs)
+            minfo = MethodInfo(
+                class_name=current_class.name if current_class else None,
+                method_name=mname,
+                start_line=start_l,
+                end_line=end_l,
+                loc=mloc,
+                referenced_fields=refs,
+            )
+            all_methods.append(minfo)
+            if current_class is not None:
+                current_class.methods.append(minfo)
+            return
+
+        for child in node.children:
+            walk(child, current_class)
+
+    walk(root)
+
+    file_lcom = max((c.lcom for c in classes), default=0.0)
+    return ParsedFile(
+        source=sf,
+        package_name=package_name,
+        imports=imports,
+        import_lines=import_lines,
+        classes=classes,
+        methods=all_methods,
+        loc=_count_non_blank_loc(text),
+        total_lines=len(text.splitlines()) or 1,
+        lcom=file_lcom,
+    )
+
+
+def _strip_quotes(s: str) -> str:
+    return s.strip().strip("'\"`")
+
+
+def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
+    parser = _get_cached_parser(sf.language)
+    tree = parser.parse(raw_bytes)
+    root = tree.root_node
+
+    imports: list[str] = []
+    import_lines: dict[str, int] = {}
+    classes: list[ClassInfo] = []
+    all_methods: list[MethodInfo] = []
+
+    def walk(node: Node, current_class: ClassInfo | None = None) -> None:
+        ntype = node.type
+
+        if ntype in ("import_statement", "export_statement"):
+            source_node = node.child_by_field_name("source")
+            if source_node is not None:
+                spec = _strip_quotes(_node_text(source_node, raw_bytes))
+                if spec:
+                    imports.append(spec)
+                    import_lines[spec] = node.start_point[0] + 1
+            # Still walk export_statement declaration children (e.g. `export class Foo`)
+            if ntype == "import_statement":
+                return
+
+        if ntype in ("class_declaration", "abstract_class_declaration"):
+            name_node = node.child_by_field_name("name")
+            cname = _node_text(name_node, raw_bytes) if name_node else "AnonymousClass"
+            start_l = node.start_point[0] + 1
+            end_l = node.end_point[0] + 1
+            cls = ClassInfo(
+                name=cname,
+                start_line=start_l,
+                end_line=end_l,
+                loc=_count_non_blank_loc(_node_text(node, raw_bytes)),
+            )
+            body = node.child_by_field_name("body")
+            if body is not None:
+                for child in body.children:
+                    walk(child, cls)
+            cls.lcom = compute_lcom(cls.fields, cls.methods)
+            classes.append(cls)
+            return
+
+        if ntype in ("public_field_definition", "property_signature") and current_class is not None:
+            name_node = node.child_by_field_name("name")
+            if name_node is not None:
+                current_class.fields.add(_node_text(name_node, raw_bytes))
+            return
+
+        if ntype in ("method_definition", "function_declaration"):
+            name_node = node.child_by_field_name("name")
+            mname = _node_text(name_node, raw_bytes) if name_node else "<anonymous>"
+            start_l = node.start_point[0] + 1
+            end_l = node.end_point[0] + 1
+            mloc = _count_non_blank_loc(_node_text(node, raw_bytes))
+            refs: set[str] = set()
+            body = node.child_by_field_name("body")
+            if body is not None:
+                _collect_identifiers(body, raw_bytes, refs)
+            minfo = MethodInfo(
+                class_name=current_class.name if current_class else None,
+                method_name=mname,
+                start_line=start_l,
+                end_line=end_l,
+                loc=mloc,
+                referenced_fields=refs,
+            )
+            all_methods.append(minfo)
+            if current_class is not None:
+                current_class.methods.append(minfo)
+            return
+
+        for child in node.children:
+            walk(child, current_class)
+
+    walk(root)
+
+    file_lcom = max((c.lcom for c in classes), default=0.0)
+    return ParsedFile(
+        source=sf,
+        package_name=None,
+        imports=imports,
+        import_lines=import_lines,
+        classes=classes,
+        methods=all_methods,
+        loc=_count_non_blank_loc(text),
+        total_lines=len(text.splitlines()) or 1,
+        lcom=file_lcom,
+    )
+
+
+def parse_source_file(sf: SourceFile) -> ParsedFile:
+    """Parse a single Java or TypeScript/TSX file deterministically."""
+    raw_bytes = sf.abs_path.read_bytes()
+    text = raw_bytes.decode("utf-8", errors="replace")
+    if sf.language == "java":
+        return _parse_java(sf, raw_bytes, text)
+    return _parse_typescript(sf, raw_bytes, text)
+
+
+_ARCHUNIT_RULE_RE = re.compile(
+    r"noClasses\(\)[\s\S]{0,400}?resideInAPackage\(\"([^\"]+)\"\)[\s\S]{0,300}?dependOnClassesThat\(\)[\s\S]{0,200}?resideInAPackage\(\"([^\"]+)\"\)",
+    re.MULTILINE,
+)
+
+
+def extract_archunit_rules(archunit_files: list[Path], repo_root: Path) -> list[ArchUnitRule]:
+    """Detect existing ArchUnit rules in test files to compare intended vs. actual architecture."""
+    rules: list[ArchUnitRule] = []
+    for path in archunit_files:
+        try:
+            text = path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if "@ArchTest" not in text and "ArchRule" not in text and "noClasses()" not in text:
+            continue
+        rel = path.resolve().relative_to(repo_root.resolve()).as_posix()
+        for idx, match in enumerate(_ARCHUNIT_RULE_RE.finditer(text), start=1):
+            line = text[: match.start()].count("\n") + 1
+            src_pkg = match.group(1).replace("..", "").strip(".")
+            tgt_pkg = match.group(2).replace("..", "").strip(".")
+            rules.append(
+                ArchUnitRule(
+                    file=rel,
+                    line=line,
+                    rule_name=f"archunit:{Path(rel).stem}#{idx}",
+                    forbidden_source_pkg=src_pkg or None,
+                    forbidden_target_pkg=tgt_pkg or None,
+                    raw_snippet=match.group(0)[:240].replace("\n", " "),
+                )
+            )
+    return rules

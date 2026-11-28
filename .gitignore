@@ -50,3 +50,7 @@ vendor/
 # Test runner output
 test-results/
 playwright-report/
+
+# Embedded DuckDB artifacts
+*.duckdb
+*.duckdb.wal

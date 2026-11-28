@@ -1,0 +1,797 @@
+{
+  "meta": {
+    "repo_name": "ls1intum/Artemis",
+    "commit_sha": "e7a19d44c801",
+    "snapshot": "HEAD",
+    "analyzed_loc": 380900,
+    "analyzed_files": 2392,
+    "analyzed_modules": 9,
+    "languages": [
+      "java",
+      "typescript"
+    ],
+    "determinism_hash": "sha256:7c9e4a10f2b8d301",
+    "llm_model": "gpt-4o-mini",
+    "llm_input_tokens": 4820,
+    "llm_output_tokens": 1190,
+    "llm_cost_eur": 0.0013,
+    "archunit_rules_detected": 14,
+    "generated_at": "2026-11-28T01:55:00+00:00"
+  },
+  "health_scores": {
+    "overall": 63.4,
+    "coupling": 58.2,
+    "cohesion": 61.5,
+    "modularity": 64.8,
+    "evolutionary_stability": 69.9
+  },
+  "graph": {
+    "modules": [
+      {
+        "id": "java:core",
+        "label": "core",
+        "layer": "domain",
+        "language": "java",
+        "file_count": 312,
+        "loc": 48200,
+        "fan_in": 6,
+        "fan_out": 3,
+        "avg_lcom": 0.61,
+        "churn": 410,
+        "in_cycle": true,
+        "violation_count": 2,
+        "health_score": 58.5
+      },
+      {
+        "id": "java:programming",
+        "label": "programming",
+        "layer": "service",
+        "language": "java",
+        "file_count": 428,
+        "loc": 79400,
+        "fan_in": 4,
+        "fan_out": 5,
+        "avg_lcom": 0.72,
+        "churn": 685,
+        "in_cycle": true,
+        "violation_count": 4,
+        "health_score": 46.2
+      },
+      {
+        "id": "java:assessment",
+        "label": "assessment",
+        "layer": "service",
+        "language": "java",
+        "file_count": 196,
+        "loc": 34100,
+        "fan_in": 4,
+        "fan_out": 4,
+        "avg_lcom": 0.54,
+        "churn": 290,
+        "in_cycle": true,
+        "violation_count": 1,
+        "health_score": 64.0
+      },
+      {
+        "id": "java:exam",
+        "label": "exam",
+        "layer": "service",
+        "language": "java",
+        "file_count": 215,
+        "loc": 39800,
+        "fan_in": 3,
+        "fan_out": 4,
+        "avg_lcom": 0.59,
+        "churn": 340,
+        "in_cycle": true,
+        "violation_count": 2,
+        "health_score": 61.4
+      },
+      {
+        "id": "java:exercise",
+        "label": "exercise",
+        "layer": "service",
+        "language": "java",
+        "file_count": 244,
+        "loc": 41500,
+        "fan_in": 5,
+        "fan_out": 4,
+        "avg_lcom": 0.63,
+        "churn": 365,
+        "in_cycle": false,
+        "violation_count": 1,
+        "health_score": 69.8
+      },
+      {
+        "id": "java:communication",
+        "label": "communication",
+        "layer": "service",
+        "language": "java",
+        "file_count": 142,
+        "loc": 22300,
+        "fan_in": 2,
+        "fan_out": 2,
+        "avg_lcom": 0.38,
+        "churn": 185,
+        "in_cycle": false,
+        "violation_count": 0,
+        "health_score": 84.5
+      },
+      {
+        "id": "web:exercises",
+        "label": "exercises (TS)",
+        "layer": "client",
+        "language": "typescript",
+        "file_count": 380,
+        "loc": 54600,
+        "fan_in": 2,
+        "fan_out": 3,
+        "avg_lcom": 0.49,
+        "churn": 510,
+        "in_cycle": false,
+        "violation_count": 1,
+        "health_score": 73.0
+      },
+      {
+        "id": "web:exam",
+        "label": "exam (TS)",
+        "layer": "client",
+        "language": "typescript",
+        "file_count": 210,
+        "loc": 31200,
+        "fan_in": 1,
+        "fan_out": 2,
+        "avg_lcom": 0.44,
+        "churn": 260,
+        "in_cycle": false,
+        "violation_count": 0,
+        "health_score": 79.5
+      },
+      {
+        "id": "web:shared",
+        "label": "shared (TS)",
+        "layer": "shared",
+        "language": "typescript",
+        "file_count": 265,
+        "loc": 29800,
+        "fan_in": 3,
+        "fan_out": 1,
+        "avg_lcom": 0.35,
+        "churn": 230,
+        "in_cycle": false,
+        "violation_count": 0,
+        "health_score": 88.0
+      }
+    ],
+    "files": [
+      {
+        "id": "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+        "label": "ProgrammingExerciseService.java",
+        "module": "java:programming",
+        "layer": "service",
+        "language": "java",
+        "loc": 1184,
+        "class_count": 1,
+        "method_count": 46,
+        "lcom": 0.86,
+        "fan_in": 29,
+        "fan_out": 34,
+        "churn": 84,
+        "in_cycle": true,
+        "violation_count": 1
+      },
+      {
+        "id": "src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java",
+        "label": "ProgrammingExerciseRepository.java",
+        "module": "java:programming",
+        "layer": "repository",
+        "language": "java",
+        "loc": 342,
+        "class_count": 1,
+        "method_count": 28,
+        "lcom": 0.41,
+        "fan_in": 41,
+        "fan_out": 9,
+        "churn": 52,
+        "in_cycle": false,
+        "violation_count": 1
+      },
+      {
+        "id": "src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java",
+        "label": "ProgrammingExerciseResource.java",
+        "module": "java:programming",
+        "layer": "web",
+        "language": "java",
+        "loc": 620,
+        "class_count": 1,
+        "method_count": 24,
+        "lcom": 0.58,
+        "fan_in": 6,
+        "fan_out": 22,
+        "churn": 67,
+        "in_cycle": false,
+        "violation_count": 0
+      },
+      {
+        "id": "src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java",
+        "label": "ExamDateService.java",
+        "module": "java:exam",
+        "layer": "service",
+        "language": "java",
+        "loc": 418,
+        "class_count": 1,
+        "method_count": 19,
+        "lcom": 0.64,
+        "fan_in": 18,
+        "fan_out": 14,
+        "churn": 45,
+        "in_cycle": true,
+        "violation_count": 1
+      },
+      {
+        "id": "src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+        "label": "ResultService.java",
+        "module": "java:assessment",
+        "layer": "service",
+        "language": "java",
+        "loc": 765,
+        "class_count": 1,
+        "method_count": 31,
+        "lcom": 0.79,
+        "fan_in": 24,
+        "fan_out": 19,
+        "churn": 61,
+        "in_cycle": true,
+        "violation_count": 0
+      },
+      {
+        "id": "src/main/java/de/tum/cit/aet/artemis/core/domain/Course.java",
+        "label": "Course.java",
+        "module": "java:core",
+        "layer": "domain",
+        "language": "java",
+        "loc": 512,
+        "class_count": 1,
+        "method_count": 38,
+        "lcom": 0.71,
+        "fan_in": 63,
+        "fan_out": 12,
+        "churn": 73,
+        "in_cycle": true,
+        "violation_count": 1
+      },
+      {
+        "id": "src/main/webapp/app/exercises/programming/manage/programming-exercise-update.component.ts",
+        "label": "programming-exercise-update.component.ts",
+        "module": "web:exercises",
+        "layer": "client",
+        "language": "typescript",
+        "loc": 845,
+        "class_count": 1,
+        "method_count": 29,
+        "lcom": 0.74,
+        "fan_in": 8,
+        "fan_out": 27,
+        "churn": 79,
+        "in_cycle": false,
+        "violation_count": 0
+      },
+      {
+        "id": "src/main/webapp/app/exam/manage/exam-update.component.ts",
+        "label": "exam-update.component.ts",
+        "module": "web:exam",
+        "layer": "client",
+        "language": "typescript",
+        "loc": 390,
+        "class_count": 1,
+        "method_count": 16,
+        "lcom": 0.47,
+        "fan_in": 5,
+        "fan_out": 14,
+        "churn": 38,
+        "in_cycle": false,
+        "violation_count": 0
+      }
+    ],
+    "edges": [
+      {
+        "id": "mod:java:programming->java:assessment",
+        "source": "java:programming",
+        "target": "java:assessment",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 38,
+        "is_cycle": true,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:java:assessment->java:exam",
+        "source": "java:assessment",
+        "target": "java:exam",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 21,
+        "is_cycle": true,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:java:exam->java:programming",
+        "source": "java:exam",
+        "target": "java:programming",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 17,
+        "is_cycle": true,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:java:core->java:programming",
+        "source": "java:core",
+        "target": "java:programming",
+        "level": "module",
+        "edge_type": "archunit_violation",
+        "weight": 9,
+        "is_cycle": true,
+        "is_violation": true,
+        "is_archunit_violation": true,
+        "is_cochange": false,
+        "rule_violated": "archunit:ArtemisArchitectureTest#2: core must not depend on programming"
+      },
+      {
+        "id": "mod:java:programming->java:core",
+        "source": "java:programming",
+        "target": "java:core",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 64,
+        "is_cycle": true,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:java:exercise->java:core",
+        "source": "java:exercise",
+        "target": "java:core",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 47,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:java:communication->java:core",
+        "source": "java:communication",
+        "target": "java:core",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 28,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:web:exercises->web:shared",
+        "source": "web:exercises",
+        "target": "web:shared",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 53,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod:web:exam->web:shared",
+        "source": "web:exam",
+        "target": "web:shared",
+        "level": "module",
+        "edge_type": "import",
+        "weight": 31,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "mod-cochange:java:programming<->web:exercises",
+        "source": "java:programming",
+        "target": "web:exercises",
+        "level": "module",
+        "edge_type": "cochange",
+        "weight": 23,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": true,
+        "rule_violated": null
+      },
+      {
+        "id": "file:src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java->src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java",
+        "source": "src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java",
+        "target": "src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java",
+        "level": "file",
+        "edge_type": "layer_violation",
+        "weight": 1,
+        "is_cycle": false,
+        "is_violation": true,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": "no-repository-to-web: Repository layer must not depend on web/controller layer."
+      },
+      {
+        "id": "file:src/main/java/de/tum/cit/aet/artemis/core/domain/Course.java->src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+        "source": "src/main/java/de/tum/cit/aet/artemis/core/domain/Course.java",
+        "target": "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+        "level": "file",
+        "edge_type": "archunit_violation",
+        "weight": 1,
+        "is_cycle": true,
+        "is_violation": true,
+        "is_archunit_violation": true,
+        "is_cochange": false,
+        "rule_violated": "archunit:ArtemisArchitectureTest#2: core must not depend on programming"
+      },
+      {
+        "id": "file:src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java->src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+        "source": "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+        "target": "src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+        "level": "file",
+        "edge_type": "import",
+        "weight": 1,
+        "is_cycle": true,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "file:src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java->src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java",
+        "source": "src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+        "target": "src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java",
+        "level": "file",
+        "edge_type": "import",
+        "weight": 1,
+        "is_cycle": true,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "file:src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java->src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+        "source": "src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java",
+        "target": "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+        "level": "file",
+        "edge_type": "import",
+        "weight": 1,
+        "is_cycle": true,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": false,
+        "rule_violated": null
+      },
+      {
+        "id": "cochange:src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java<->src/main/webapp/app/exercises/programming/manage/programming-exercise-update.component.ts",
+        "source": "src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java",
+        "target": "src/main/webapp/app/exercises/programming/manage/programming-exercise-update.component.ts",
+        "level": "file",
+        "edge_type": "cochange",
+        "weight": 23,
+        "is_cycle": false,
+        "is_violation": false,
+        "is_archunit_violation": false,
+        "is_cochange": true,
+        "rule_violated": null
+      }
+    ]
+  },
+  "findings": [
+    {
+      "id": "cycle-mod-1",
+      "rank": 1,
+      "category": "cycle",
+      "severity": "critical",
+      "title": "Circular module dependency: programming <-> assessment <-> exam",
+      "score": 412.6,
+      "score_breakdown": {
+        "severity": 10.5,
+        "reach": 11.0,
+        "churn": 1315.0
+      },
+      "deterministic_facts": [
+        "Tarjan SCC detected a 3-module cycle: java:programming -> java:assessment -> java:exam -> java:programming.",
+        "76 cross-module import edges close this strongly connected component.",
+        "Combined module Fan-In = 11; combined Git churn = 1,315 commits in the last 2,000 commits."
+      ],
+      "llm_diagnosis": "The three highest-churn backend domains form an indivisible dependency ring: ProgrammingExerciseService calls ResultService, which queries ExamDateService, which imports ProgrammingExerciseService to compute build-plan grace windows.",
+      "actionable_fix": "Introduce an ExamSchedulePort interface in java:core and invert the ExamDateService -> ProgrammingExerciseService back-edge (17 imports, weakest link in the SCC).",
+      "affected_nodes": [
+        "java:programming",
+        "java:assessment",
+        "java:exam",
+        "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+        "src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+        "src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java"
+      ],
+      "affected_edges": [
+        "mod:java:programming->java:assessment",
+        "mod:java:assessment->java:exam",
+        "mod:java:exam->java:programming",
+        "file:src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java->src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+        "file:src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java->src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java",
+        "file:src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java->src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java"
+      ],
+      "evidence_refs": [
+        {
+          "file": "src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java",
+          "start_line": 5,
+          "end_line": 18,
+          "symbol": "ExamDateService",
+          "note": "Back-edge closing the 3-module SCC"
+        },
+        {
+          "file": "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+          "start_line": 4,
+          "end_line": 15,
+          "symbol": "ProgrammingExerciseService",
+          "note": "Forward edge to assessment"
+        }
+      ]
+    },
+    {
+      "id": "violation-archunit-1",
+      "rank": 2,
+      "category": "layer_violation",
+      "severity": "critical",
+      "title": "ArchUnit & domain violation: Course.java -> ProgrammingExerciseService.java",
+      "score": 348.4,
+      "score_breakdown": {
+        "severity": 9.5,
+        "reach": 92.0,
+        "churn": 157.0
+      },
+      "deterministic_facts": [
+        "src/main/java/de/tum/cit/aet/artemis/core/domain/Course.java (layer=domain, module=java:core) imports src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java (layer=service, module=java:programming) at line 4.",
+        "Violates both intended layering (no-domain-to-service) and ArchUnit rule ArtemisArchitectureTest#2.",
+        "Course.java has Fan-In = 63 (highest-reach entity in the codebase) and 73 commits of churn."
+      ],
+      "llm_diagnosis": "The central JPA entity Course reaches up into a feature-module service to compute programming exercise defaults, pulling java:programming into every module that depends on java:core.",
+      "actionable_fix": "Move default-limit calculation out of Course.resolveDefaultBuildTimeout() into a ProgrammingExercisePolicy service in java:programming and delete the upward import.",
+      "affected_nodes": [
+        "java:core",
+        "java:programming",
+        "src/main/java/de/tum/cit/aet/artemis/core/domain/Course.java",
+        "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java"
+      ],
+      "affected_edges": [
+        "mod:java:core->java:programming",
+        "file:src/main/java/de/tum/cit/aet/artemis/core/domain/Course.java->src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java"
+      ],
+      "evidence_refs": [
+        {
+          "file": "src/main/java/de/tum/cit/aet/artemis/core/domain/Course.java",
+          "start_line": 3,
+          "end_line": 13,
+          "symbol": "Course.resolveDefaultBuildTimeout",
+          "note": "Domain entity importing feature service"
+        }
+      ]
+    },
+    {
+      "id": "hotspot-prog-service",
+      "rank": 3,
+      "category": "hotspot",
+      "severity": "high",
+      "title": "Low-cohesion god-file hotspot: ProgrammingExerciseService.java",
+      "score": 296.8,
+      "score_breakdown": {
+        "severity": 11.1,
+        "reach": 29.0,
+        "churn": 84.0
+      },
+      "deterministic_facts": [
+        "1,184 LOC, 46 methods, LCOM = 0.86 (severe lack of cohesion).",
+        "Fan-In = 29 dependents, Fan-Out = 34 imports across 5 modules.",
+        "Git churn = 84 commits; touched in 14% of all backend feature PRs."
+      ],
+      "llm_diagnosis": "ProgrammingExerciseService mixes VCS repository provisioning, CI build-plan templating, and grading-criteria validation in a single Spring bean with disjoint field clusters.",
+      "actionable_fix": "Extract BuildPlanLifecycleService and RepositoryProvisioningService behind a thin ProgrammingExerciseFacade to cut LCOM below 0.35 and halve Fan-Out.",
+      "affected_nodes": [
+        "java:programming",
+        "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java"
+      ],
+      "affected_edges": [],
+      "evidence_refs": [
+        {
+          "file": "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseService.java",
+          "start_line": 8,
+          "end_line": 31,
+          "symbol": "ProgrammingExerciseService",
+          "note": "LOC=1184, LCOM=0.86, Fan-In=29"
+        }
+      ]
+    },
+    {
+      "id": "violation-layer-2",
+      "rank": 4,
+      "category": "layer_violation",
+      "severity": "high",
+      "title": "Layering violation: ProgrammingExerciseRepository.java -> ProgrammingExerciseResource.java",
+      "score": 214.2,
+      "score_breakdown": {
+        "severity": 8.0,
+        "reach": 47.0,
+        "churn": 119.0
+      },
+      "deterministic_facts": [
+        "src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java (layer=repository) imports src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java (layer=web) at line 4.",
+        "Rule violated: no-repository-to-web (Repository layer must not depend on web/controller layer).",
+        "Combined Fan-In = 47, combined churn = 119 commits."
+      ],
+      "llm_diagnosis": "The JPA repository references a REST controller constant (MAX_IMPORT_BATCH_SIZE) defined inside ProgrammingExerciseResource, coupling persistence directly to HTTP transport.",
+      "actionable_fix": "Relocate MAX_IMPORT_BATCH_SIZE to ProgrammingExerciseConstants in java:programming/domain and remove the repository -> web import.",
+      "affected_nodes": [
+        "java:programming",
+        "src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java",
+        "src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java"
+      ],
+      "affected_edges": [
+        "file:src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java->src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java"
+      ],
+      "evidence_refs": [
+        {
+          "file": "src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java",
+          "start_line": 3,
+          "end_line": 11,
+          "symbol": "ProgrammingExerciseRepository",
+          "note": "Repository importing REST controller constant"
+        }
+      ]
+    },
+    {
+      "id": "cochange-1",
+      "rank": 5,
+      "category": "divergent_change",
+      "severity": "high",
+      "title": "Hidden change coupling: ProgrammingExerciseResource.java <-> programming-exercise-update.component.ts",
+      "score": 178.5,
+      "score_breakdown": {
+        "severity": 9.8,
+        "reach": 14.0,
+        "churn": 23.0
+      },
+      "deterministic_facts": [
+        "Committed together in 23 separate commits (64% co-change confidence).",
+        "Zero static import edge between Java REST controller and Angular update component.",
+        "Spans backend (java:programming) and frontend (web:exercises)."
+      ],
+      "llm_diagnosis": "Manual DTO validation rules and exercise form fields are duplicated across the Spring controller and Angular component, causing shotgun surgery on every schema tweak.",
+      "actionable_fix": "Generate TypeScript request/response DTOs and OpenAPI validators directly from the Spring OpenAPI spec in CI to eliminate manual lockstep edits.",
+      "affected_nodes": [
+        "java:programming",
+        "web:exercises",
+        "src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java",
+        "src/main/webapp/app/exercises/programming/manage/programming-exercise-update.component.ts"
+      ],
+      "affected_edges": [
+        "mod-cochange:java:programming<->web:exercises",
+        "cochange:src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java<->src/main/webapp/app/exercises/programming/manage/programming-exercise-update.component.ts"
+      ],
+      "evidence_refs": [
+        {
+          "file": "src/main/java/de/tum/cit/aet/artemis/programming/web/ProgrammingExerciseResource.java",
+          "start_line": 10,
+          "end_line": 19,
+          "symbol": "ProgrammingExerciseResource.createProgrammingExercise",
+          "note": null
+        },
+        {
+          "file": "src/main/webapp/app/exercises/programming/manage/programming-exercise-update.component.ts",
+          "start_line": 11,
+          "end_line": 20,
+          "symbol": "ProgrammingExerciseUpdateComponent.save",
+          "note": null
+        }
+      ]
+    },
+    {
+      "id": "misplaced-1",
+      "rank": 6,
+      "category": "misplaced_method",
+      "severity": "medium",
+      "title": "Misplaced method: ResultService.computeExamBonusPoints() belongs in ExamDateService",
+      "score": 132.0,
+      "score_breakdown": {
+        "severity": 6.8,
+        "reach": 24.0,
+        "churn": 61.0
+      },
+      "deterministic_facts": [
+        "Gatekeeper triggered on ResultService (LOC=765, Fan-In=24, LCOM=0.79).",
+        "Semantic outlier distance from ResultService centroid = 0.74; distance to ExamDateService = 0.21.",
+        "Method references 0 fields of ResultService and 3 collaborators from java:exam."
+      ],
+      "llm_diagnosis": "computeExamBonusPoints() operates exclusively on Exam and StudentExam objects and never accesses ResultService's assessment state, artificially inflating cross-module coupling.",
+      "actionable_fix": "Move computeExamBonusPoints() to ExamGradingService in java:exam and delegate from callers.",
+      "affected_nodes": [
+        "java:assessment",
+        "java:exam",
+        "src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+        "src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java"
+      ],
+      "affected_edges": [
+        "mod:java:assessment->java:exam",
+        "file:src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java->src/main/java/de/tum/cit/aet/artemis/exam/service/ExamDateService.java"
+      ],
+      "evidence_refs": [
+        {
+          "file": "src/main/java/de/tum/cit/aet/artemis/assessment/service/ResultService.java",
+          "start_line": 15,
+          "end_line": 20,
+          "symbol": "ResultService.computeExamBonusPoints",
+          "note": "Zero local field access; 3 exam-domain references"
+        }
+      ]
+    }
+  ],
+  "snapshot_diff": {
+    "baseline_label": "Pre-March 2025 (2025-02-28)",
+    "current_label": "HEAD (2026-11)",
+    "baseline_sha": "9f4c21a0b312",
+    "current_sha": "e7a19d44c801",
+    "new_cycles": 2,
+    "resolved_cycles": 0,
+    "new_violations": 4,
+    "resolved_violations": 1,
+    "churn_delta_pct": 34.2,
+    "loc_delta": 41800,
+    "health_delta": -6.4,
+    "classification": "AI-Induced Decay",
+    "summary": "Since Feb 28, 2025, LOC grew by +41.8k (+12.3%) while cross-module cycles increased by +2 and layering violations grew net +3. High-churn service classes absorbed new methods without interface extraction, raising average LCOM from 0.49 to 0.56.",
+    "hotspot_shifts": [
+      {
+        "target": "ProgrammingExerciseService.java",
+        "metric": "LCOM",
+        "before": 0.69,
+        "after": 0.86,
+        "delta_pct": 24.6,
+        "interpretation": "11 new methods added without splitting existing responsibilities."
+      },
+      {
+        "target": "java:programming <-> java:exam",
+        "metric": "Cycle edges",
+        "before": 8.0,
+        "after": 17.0,
+        "delta_pct": 112.5,
+        "interpretation": "Direct service imports bypassed existing ArchUnit boundary."
+      },
+      {
+        "target": "java:communication",
+        "metric": "Module Health",
+        "before": 78.0,
+        "after": 84.5,
+        "delta_pct": 8.3,
+        "interpretation": "Healthy evolution: isolated behind clean DTO boundary."
+      }
+    ]
+  }
+}

@@ -12,10 +12,13 @@ Maintain one table when the project has more than one surface:
 
 | Surface | Path | Owner | Interface / entry point | Quality oracle | Verification |
 |---|---|---|---|---|---|
-| _Add real surfaces after initialization._ | — | — | — | — | — |
+| `engine` | [`engine/`](../../engine/) | `TomSzenessy` | `python -m engine.run --repo <path> --out web/public/data/<name>` ([`engine.md`](./engine.md)) | Deterministic pytest suite (AST, Tarjan SCC, layering/ArchUnit, DuckDB, Gatekeeper, worktree diff) | `python3 -m pytest -q tests` |
+| `web` | [`web/`](../../web/) | `TomSzenessy` | Static SPA loading `web/public/data/<repo>/report.json` & `code_snippets.json` ([`web.md`](./web.md)) | Strict `tsc -b && vite build` + interactive graph/findings/code-drawer inspection | `npm run build` |
 
 `project.toml` is the machine-readable source for paths and commands. This table
-is the human navigation view, not a second command catalog.
+is the human navigation view, not a second command catalog. See also
+[ADR 0003](../adr/0003-deterministic-core-and-static-artifacts.md) for the
+deterministic-core + static-artifact seam between `engine` and `web`.
 
 ## Repository kit
 
