@@ -15,6 +15,7 @@ from pathlib import Path
 from engine.config import DEFAULT_LLM_MODEL
 from engine.ai_evidence import analyze_ai_assistance
 from engine.db import AnalysisDB
+from engine.envfile import get_setting
 from engine.diff import compute_snapshot_diff, resolve_commit_before_date
 from engine.embeddings import (
     detect_divergent_change_clusters,
@@ -287,7 +288,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--baseline", default=None, help="Historical git SHA/tag for snapshot diff")
     parser.add_argument("--baseline-date", default=None, help="Historical ISO date (e.g. 2025-02-28) for snapshot diff")
     parser.add_argument("--ai-since", default="2025-03-01", help="Count git-declared AI-assisted commits since this date ('' to skip)")
-    parser.add_argument("--model", default=DEFAULT_LLM_MODEL, help="OpenAI-compatible model name")
+    parser.add_argument(
+        "--model",
+        default=None,
+        help=f"OpenAI-compatible model name (default: OPENAI_MODEL from env/.env, else {DEFAULT_LLM_MODEL})",
+    )
     args = parser.parse_args(argv)
 
     report = run_pipeline(
@@ -298,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
         max_commits=args.max_commits,
         top_k=args.top_k,
         use_llm=not args.no_llm,
-        llm_model=args.model,
+        llm_model=args.model or get_setting("OPENAI_MODEL") or DEFAULT_LLM_MODEL,
         enable_embeddings=not args.no_embeddings,
         embedding_model=args.embedding_model,
         embedding_url=args.embedding_url,
