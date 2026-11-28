@@ -71,6 +71,12 @@ _CONFIG_KINDS: dict[str, str] = {
     "setup.cfg": "setup_cfg",
     "pyproject.toml": "pyproject",
     "tach.toml": "tach",
+    "ruff.toml": "ruff",
+    ".ruff.toml": "ruff",
+    ".flake8": "flake8",
+    "tox.ini": "flake8",
+    ".pylintrc": "pylintrc",
+    "pylintrc": "pylintrc",
 }
 
 

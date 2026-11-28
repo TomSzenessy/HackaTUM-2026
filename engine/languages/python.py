@@ -7,7 +7,8 @@ What the generic plugin got wrong for Python, and what this plugin does instead:
   subpackages are the modules; a subpackage splits again where it is big and holds a subpackage of its own
   with three or more files. Files directly in the top package are one module each when there are four or more of them
   (a flat package such as `httpx/_client.py`, `_models.py`) and one `root` module otherwise. With three
-  or more build units (`pyproject.toml`), each unit stays one module.
+  or more build units (`pyproject.toml`), each unit is one module, and a unit with 40 files or more is split by
+  its packages like a single project.
 - Layers use Python's vocabulary: the file name first (`models.py`, `crud.py`, `deps.py`, `views.py`),
   then the nearest folder (`routes/`, `services/`), for Django, FastAPI and Flask layouts. `core/` is not a
   layer by itself: it holds configuration and security as often as the domain.
@@ -39,6 +40,7 @@ from engine.languages.generic import (
     text_of,
 )
 
+_ARCH_TEST = re.compile(r"(test_|)[\w]*(arch|import|layer|depend|bound|struct|modular|contract|convention|rule)[\w]*(_test|)\.py", re.I)
 _DOTTED = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+")
 _IMPORT_CALLS = {"import_module", "importlib.import_module", "__import__"}
 _INCLUDE_CALLS = {"include", "django.urls.include"}
@@ -48,6 +50,7 @@ SPLIT_FILES = 8
 SPLIT_PART_FILES = 3
 SPLIT_DEPTH = 3
 FLAT_PACKAGE_FILES = 4  # files directly in the top package that make each file a module
+BIG_UNIT_FILES = 40  # a build unit this big is split by its packages
 
 
 def _python_imports(node: Node, src: bytes) -> list[str]:
@@ -170,17 +173,46 @@ class PythonPlugin(GenericPlugin):
     def is_excluded(self, rel_path: str, filename: str) -> bool:
         return super().is_excluded(rel_path, filename) or "alembic/versions/" in rel_path
 
+    def rule_file_kind(self, filename: str) -> str | None:
+        """Test files that may hold PyTestArch / pytest-archon rules (`IntendedContext.config_files["pyarch"]`)."""
+        if filename == "conftest.py":
+            return "pyarch"
+        return "pyarch" if _ARCH_TEST.fullmatch(filename) else None
+
     def layer_of(self, rel_path: str, language: str) -> str:
         return python_layer(rel_path)
 
     def assign_modules(self, files: list[SourceFile], roots: set[str]) -> list[SourceFile]:
         used = {r for f in files if (r := nearest_root(f.rel_path, roots)) is not None}
-        inits = package_dirs([f.rel_path for f in files])
-        if len(used) >= MIN_BUILD_ROOTS or not inits:
-            return super().assign_modules(files, roots)
-        located: dict[str, tuple[str, tuple[str, ...]]] = {}  # file -> (top package, folders below it)
+        if len(used) < MIN_BUILD_ROOTS:
+            return self._by_packages(files, "")
+        # several build units: each is a module, and a big one is split by its packages like a single project
+        groups: dict[str | None, list[SourceFile]] = {}
         for f in files:
-            dirs = f.rel_path.split("/")[:-1]
+            groups.setdefault(nearest_root(f.rel_path, roots), []).append(f)
+        out: list[SourceFile] = []
+        for root, group in groups.items():
+            if root is None:
+                out += [replace(f, module=self._module(f.rel_path.split("/")[:-1])) for f in group]
+            elif len(group) >= BIG_UNIT_FILES and package_dirs([f.rel_path for f in group]):
+                out += self._by_packages(group, root)
+            else:
+                out += [replace(f, module=f"{self.spec.prefix}:{root or 'root'}") for f in group]
+        order = {f.rel_path: i for i, f in enumerate(files)}
+        return sorted(out, key=lambda f: order[f.rel_path])
+
+    def _by_packages(self, files: list[SourceFile], base: str) -> list[SourceFile]:
+        """Modules from the package structure; `base` is the build unit's folder, put in front of the names."""
+        if not files:
+            return files
+        inits = package_dirs([f.rel_path for f in files])
+        dir_lists = [f.rel_path.split("/")[:-1] for f in files]
+        common = 0
+        while all(len(d) > common for d in dir_lists) and len({d[common] for d in dir_lists}) == 1:
+            common += 1
+        shared = dir_lists[0][:common]
+        located: dict[str, tuple[str, tuple[str, ...]]] = {}  # file -> (top package, folders below it)
+        for f, dirs in zip(files, dir_lists):
             i = top_package(dirs, inits)
             if i is not None:
                 located[f.rel_path] = ("/".join(dirs[: i + 1]), tuple(dirs[i + 1 :]))
@@ -191,7 +223,7 @@ class PythonPlugin(GenericPlugin):
                 counts[(top, below[:n])] += 1
             if not below:
                 own_top[top] += 1
-        parts: dict[tuple[str, tuple[str, ...]], int] = Counter()
+        parts: Counter[tuple[str, tuple[str, ...]]] = Counter()
         for (top, below), n in counts.items():
             if below and n >= SPLIT_PART_FILES:
                 parts[(top, below[:-1])] += 1
@@ -201,24 +233,18 @@ class PythonPlugin(GenericPlugin):
                 return True
             return len(node) < SPLIT_DEPTH and counts[(top, node)] >= SPLIT_FILES and parts[(top, node)] >= 1
 
-        dir_lists = [f.rel_path.split("/")[:-1] for f in files]
-        common = 0
-        while all(len(d) > common for d in dir_lists) and len({d[common] for d in dir_lists}) == 1:
-            common += 1
-        shared = dir_lists[0][:common] if dir_lists else []
-
-        def named(parts: list[str]) -> str:
+        def named(path: list[str]) -> str:
             """Short and stable: without the folders all files share and without `src/`-like wrappers."""
-            if len(parts) >= len(shared) and parts[: len(shared)] == shared:
-                parts = parts[len(shared) :]
-            while parts and parts[0] in CONTAINER_DIRS:
-                parts = parts[1:]
-            return f"{self.spec.prefix}:{'/'.join(parts) or 'root'}"
+            if len(path) >= len(shared) and path[: len(shared)] == shared:
+                path = path[len(shared) :]
+            while path and path[0] in CONTAINER_DIRS:
+                path = path[1:]
+            return f"{self.spec.prefix}:{'/'.join([*([base] if base else []), *path]) or 'root'}"
 
         out = []
         for f, dirs in zip(files, dir_lists):
             if f.rel_path not in located:
-                out.append(replace(f, module=self._module(dirs[common:])))
+                out.append(replace(f, module=named(dirs) if base else self._module(dirs[common:])))
                 continue
             top, below = located[f.rel_path]
             node: tuple[str, ...] = ()

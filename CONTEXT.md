@@ -78,7 +78,8 @@ checked against it per file edge by `compare_architectures`.
 **Intended-architecture provider**: an `IntendedSource` that reads one kind of
 declaration (ArchUnit tests, the layer convention, Biome/ESLint/dependency-cruiser/Nx
 boundaries, workspace package dependencies, import-linter and Tach contracts,
-Go `internal/` packages, Markdown docs) into language-neutral
+PyTestArch / pytest-archon tests, ruff / flake8 / pylint banned imports, uv and poetry workspaces,
+CMake targets, Bazel visibility, Go `internal/` packages, Markdown docs) into language-neutral
 `IntendedRule`s with selectors (layer, package, path glob or regex, module). Rules from docs are not enforced: they shape the
 intended graph but never flag an edge. _Avoid_: rule parser, when the rules are not read from a file.
 

@@ -4,7 +4,8 @@ A provider is any object with `name`, `languages`, `applies()` and `extract()`; 
 passing it in `sources=` or appending it to `DEFAULT_SOURCES`. Neither `analysis/graph.py` nor the
 comparison needs to change. Java: ArchUnit (`archunit.py`) and the layer convention. TypeScript:
 Biome, ESLint, dependency-cruiser and Nx boundaries (`lint.py`), workspace dependencies
-(`workspace.py`). Python: import-linter and Tach; Go: `internal/` (`ecosystems.py`). C/C++: CMake targets,
+(`workspace.py`). Python: import-linter and Tach, architecture tests (PyTestArch, pytest-archon), banned imports
+(ruff, flake8, pylint) and uv/poetry workspaces (`pyrules.py`); Go: `internal/` (`ecosystems.py`). C/C++: CMake targets,
 Bazel visibility and deps, `internal/` folders (`cfamily.py`). All languages:
 Markdown docs (`docs.py`).
 """
@@ -21,6 +22,7 @@ from engine.intended.archunit import extract_generic_archunit_rules
 from engine.intended.cfamily import BazelSource, CMakeSource, CppInternalConvention
 from engine.intended.docs import read_documents, rules_from_docs
 from engine.intended.ecosystems import GoInternalSource, ImportLinterSource, TachSource
+from engine.intended.pyrules import PythonArchTestsSource, PythonBannedImportsSource, PythonWorkspaceSource
 from engine.intended.lint import BiomeSource, DependencyCruiserSource, EslintSource, NxSource
 from engine.intended.workspace import Workspace, WorkspaceDependencySource
 from engine.intended.model import FileFacts, IntendedContext, IntendedRule
@@ -103,6 +105,9 @@ DEFAULT_SOURCES: tuple[IntendedSource, ...] = (
     NxSource(),
     ImportLinterSource(),
     TachSource(),
+    PythonArchTestsSource(),
+    PythonBannedImportsSource(),
+    PythonWorkspaceSource(),
     WorkspaceDependencySource(),
     GoInternalSource(),
     CMakeSource(),
