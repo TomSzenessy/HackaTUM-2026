@@ -6,6 +6,7 @@ Binds to 127.0.0.1 only. Requests that read source, change something or cost mon
 which a foreign web page cannot send without a CORS preflight that this server never grants.
 """
 import argparse
+import copy
 import json
 import re
 import threading
@@ -28,8 +29,10 @@ UI = HOME / "ui"
 DATA_FILE = re.compile(r"^/data/[a-z0-9-]+\.json$")
 UI_FILE = re.compile(r"^/(app\.css|js/[a-z]+\.js)$")
 JOBS = {}
-LOCK = threading.Lock()
+LOCK = threading.Lock()  # guards JOBS and every job dict: worker threads write while requests read (#69)
 MODELS = {"at": 0, "list": []}
+MODELS_LOCK = threading.Lock()
+KEEP_JOBS = 20  # finished runs kept for /api/runs/<id>
 
 
 class BusyError(Exception):
@@ -37,60 +40,90 @@ class BusyError(Exception):
 
 
 def page():
-    head = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n'
-    return (head + (UI / "index.html").read_text(encoding="utf-8")).encode()
+    return (UI / "index.html").read_bytes()  # index.html carries its own doctype, charset and viewport (#71)
 
 
 def embedding_models():
-    if time.time() - MODELS["at"] > 600:
-        MODELS["at"] = time.time()
+    """Embedding models of the configured endpoint; a failure is retried after a minute, not ten (#69)."""
+    with MODELS_LOCK:
+        if time.time() < MODELS["at"]:
+            return MODELS["list"]
         try:
-            MODELS["list"] = sorted(m.id for m in api.client(timeout=20).models.list() if "embed" in m.id)
+            MODELS["list"] = sorted(m.id for m in api.client(timeout=5, max_retries=1).models.list() if "embed" in m.id)
+            MODELS["at"] = time.time() + 600
         except Exception as exc:  # no key or no network: the page then offers the configured model only
             print("could not list models:", type(exc).__name__)
-    return MODELS["list"]
+            MODELS["at"] = time.time() + 60
+        return MODELS["list"]
+
+
+def running_job():
+    with LOCK:
+        return next((j for j in JOBS.values() if j["state"] == "running"), None)
+
+
+def find_job(job_id):
+    with LOCK:
+        return JOBS.get(job_id)
 
 
 def start(url, options):
     pipeline.parse_url(url)  # reject anything that is not a GitHub link before doing work
+    pipeline.options_for(options)  # and options it cannot use (bad dates) before a thread starts (#69)
     with LOCK:
         if any(j["state"] == "running" for j in JOBS.values()):
             raise BusyError()
         job = {"id": uuid.uuid4().hex[:12], "url": url, "state": "running", "stage": "clone", "fraction": 0, "detail": "", "done": {},
                "metrics": {}, "started": time.time(), "ended": None, "slug": None, "error": None, "usage": None, "cancel": False}
+        finished = [j["id"] for j in JOBS.values() if j["state"] != "running"]
+        for old in finished[:max(0, len(finished) - KEEP_JOBS + 1)]:
+            del JOBS[old]
         JOBS[job["id"]] = job
 
     def progress(stage, fraction, detail=""):
-        if job["cancel"]:
-            raise pipeline.Cancelled()
-        job.update(stage=stage, fraction=round(fraction, 3), detail=detail)
-        if fraction >= 1:
-            job["done"][stage] = {"detail": detail, "at": round(time.time() - job["started"], 1)}
+        with LOCK:
+            if job["cancel"]:
+                raise pipeline.Cancelled()
+            job.update(stage=stage, fraction=round(fraction, 3), detail=detail)
+            if fraction >= 1:
+                job["done"][stage] = {"detail": detail, "at": round(time.time() - job["started"], 1)}
 
     def on_metrics(**kw):
-        job["metrics"].update(kw)
+        with LOCK:
+            job["metrics"].update(kw)
+
+    def set_usage(usage):
+        with LOCK:
+            job["usage"] = usage
+
+    def cancelled():
+        with LOCK:
+            return job["cancel"]
 
     def work():
         try:
-            job["slug"] = pipeline.run(url=url, overrides=options, progress=progress,
-                                       on_usage=lambda u: job.__setitem__("usage", u), on_metrics=on_metrics,
-                                       cancelled=lambda: job["cancel"])
-            job["state"] = "done"
+            slug = pipeline.run(url=url, overrides=options, progress=progress, on_usage=set_usage, on_metrics=on_metrics,
+                                cancelled=cancelled)
+            result = {"slug": slug, "state": "done"}
         except pipeline.Cancelled:
-            job["state"] = "cancelled"
+            result = {"state": "cancelled"}
         except Exception as exc:
             traceback.print_exc()
-            job.update(state="failed", error=str(exc)[:500] or type(exc).__name__)
-        job["ended"] = time.time()
+            result = {"state": "failed", "error": str(exc)[:500] or type(exc).__name__}
+        with LOCK:
+            job.update(result, ended=time.time())
 
     threading.Thread(target=work, daemon=True).start()
     return job
 
 
 def public_job(job):
-    out = {k: v for k, v in job.items() if k not in ("usage", "cancel")}
-    out["elapsed"] = round((job["ended"] or time.time()) - job["started"], 1)
-    out["usage"] = job["usage"].report() if job["usage"] else None
+    """A deep copy taken under the lock, so json.dumps never sees a dict the worker is changing (#69)."""
+    with LOCK:
+        out = copy.deepcopy({k: v for k, v in job.items() if k not in ("usage", "cancel")})
+        usage = job["usage"]
+    out["elapsed"] = round((out["ended"] or time.time()) - out["started"], 1)
+    out["usage"] = usage.report() if usage else None
     return out
 
 
@@ -149,14 +182,14 @@ def search(slug, query):
     store = api.CACHE / f"vec-{slug}.npz"
     if not store.exists():
         raise KeyError("this repository was analysed without embeddings")
-    z = np.load(store)
+    with np.load(store) as z:  # closes the zip file handle (#69)
+        vectors, model, paths = z["vectors"], str(z["model"]), z["paths"]
     cfg = pipeline.config()
     usage = api.Usage(cfg["prices"]["usdPerMillion"])
-    vectors = z["vectors"]
-    q = api.embed([f"task: search result | query: {query}"], cfg["embedding"], str(z["model"]), vectors.shape[1], usage)[0]
+    q = api.embed([f"task: search result | query: {query}"], cfg["embedding"], model, vectors.shape[1], usage)[0]
     scores = vectors @ q
     top = np.argsort(-scores, kind="stable")[:30]
-    return {"hits": [[str(z["paths"][i]), round(float(scores[i]), 3)] for i in top], "usd": usage.report()["usd"]}
+    return {"hits": [[str(paths[i]), round(float(scores[i]), 3)] for i in top], "usd": usage.report()["usd"]}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -199,12 +232,13 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(200, page(), "text/html; charset=utf-8")
             if url.path == "/api/status":
                 cfg = pipeline.config()
-                running = next((public_job(j) for j in JOBS.values() if j["state"] == "running"), None)
+                job = running_job()
+                running = public_job(job) if job else None
                 return self.reply(200, {"live": True, "llm": api.llm_model(), "embeddingModels": embedding_models(),
                                         "languages": [{"id": lang.id, "title": lang.title} for lang in LANGUAGES],
                                         "defaults": {**cfg["run"], **cfg["params"]}, "stages": pipeline.STAGES, "running": running})
             if url.path.startswith("/api/runs/"):
-                job = JOBS.get(url.path.rsplit("/", 1)[-1])
+                job = find_job(url.path.rsplit("/", 1)[-1])
                 return self.reply(200, public_job(job)) if job else self.reply(404, {"error": "unknown run"})
             if url.path in ("/api/file", "/api/search", "/api/compare"):
                 if not self.trusted():
@@ -232,27 +266,34 @@ class Handler(SimpleHTTPRequestHandler):
         self.reply(405, {"error": "not allowed"})
 
     def do_POST(self):
-        if not self.trusted() or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+        content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if not self.trusted() or content_type != "application/json":
             return self.reply(403, {"error": "local requests only"})
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 <= length <= 20_000:
                 return self.reply(413, {"error": "request too large"})
             body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                return self.reply(400, {"error": "the request body must be a JSON object"})
             if self.path == "/api/runs":
                 options = body.get("options") if isinstance(body.get("options"), dict) else {}
                 return self.reply(202, public_job(start(str(body.get("url", "")), options)))
             if self.path.startswith("/api/runs/") and self.path.endswith("/cancel"):
-                job = JOBS.get(self.path.split("/")[-2])
+                job = find_job(self.path.split("/")[-2])
                 if not job:
                     return self.reply(404, {"error": "unknown run"})
-                job["cancel"] = True
+                with LOCK:
+                    job["cancel"] = True
                 return self.reply(202, public_job(job))
             return self.reply(404, {"error": "not found"})
         except BusyError:
             return self.reply(409, {"error": "A run is already in progress."})
         except (ValueError, TypeError) as exc:
             return self.reply(400, {"error": str(exc)[:300]})
+        except Exception as exc:
+            traceback.print_exc()
+            return self.reply(500, {"error": f"{type(exc).__name__}"})
 
 
 def main():

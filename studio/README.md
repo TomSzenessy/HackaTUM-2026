@@ -82,6 +82,8 @@ The same analysis without the page:
 
 `--add PATH` analyses a folder on this computer, `--known` repeats every earlier analysis, and
 `--set ai=false --set meaning=false` makes a run that calls no model and costs nothing.
+Run options are clamped to working ranges (`LIMITS` in `studio/pipeline.py`); `baselineDate` and
+`aiSince` must be ISO dates such as `2025-02-28`, otherwise the run is refused with HTTP 400.
 New reports include the full source of files named by findings. Their code view works in a
 static copy, including recorded line highlights. A line can show several overlapping
 highlights, for example when a declaration also uses an import. `snapshotBytes` limits additional files

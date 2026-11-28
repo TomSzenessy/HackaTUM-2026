@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
@@ -52,6 +53,29 @@ def config():
     return json.loads((HOME / "config.json").read_text())
 
 
+# Options arrive from the page: keep every number in a range the pipeline can work with (#69).
+LIMITS = {
+    "embeddingDim": (16, 3072), "maxCommits": (1, 20_000), "cloneDepth": (2, 20_001), "minLoc": (0, 10_000),
+    "maxEmbeddedFiles": (0, 50_000), "aiFindings": (0, 50), "aiDrafts": (0, 50), "snapshotBytes": (0, 50_000_000),
+    "neighbours": (1, 50), "misplacedVotes": (1, 50), "perCriterion": (1, 50), "cloneMinTokens": (1, 10_000),
+    "cloneMinLines": (1, 10_000), "cognitiveLimit": (1, 1_000), "longFile": (1, 100_000), "longMethod": (1, 10_000),
+}
+DATE_OPTIONS = ("baselineDate", "aiSince")
+
+
+def _iso_date(key, value):
+    text = str(value).strip()
+    if not text:
+        return ""
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?)?", text):
+            raise ValueError
+        datetime.fromisoformat(text)
+    except ValueError:
+        raise ValueError(f"{key} must be a date like 2025-02-28") from None
+    return text
+
+
 def options_for(overrides=None):
     cfg = config()
     run, params = dict(cfg["run"]), dict(cfg["params"])
@@ -63,14 +87,25 @@ def options_for(overrides=None):
         if kind is bool:
             target[key] = bool(value)
         elif kind is int:
-            target[key] = max(0, int(value))
+            low, high = LIMITS.get(key, (0, 10**9))
+            target[key] = min(high, max(low, int(value)))
         elif kind is float:
-            target[key] = max(0.0, float(value))
+            low, high = LIMITS.get(key, (0.0, 1e9))
+            target[key] = min(float(high), max(float(low), float(value)))
         elif kind is list:
             target[key] = [str(v)[:200] for v in value][:50]
+        elif key in DATE_OPTIONS:
+            target[key] = _iso_date(key, value)
         else:
             target[key] = str(value)[:100]
     return {**cfg, "run": run, "params": params}
+
+
+def write_atomic(path, text):
+    """Write via a temporary file and os.replace, so a reader never sees half a file (#69)."""
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
 
 
 def read_json(path, default):
@@ -131,6 +166,10 @@ def clone(url, cfg, progress, cancelled=lambda: False):
         while chunk := proc.stderr.read(256):
             if cancelled():
                 proc.kill()
+                proc.wait()  # reap the child: no zombie process
+                proc.stderr.close()
+                if len(commands) == 1:  # a fresh clone stopped halfway would break the next run (#69)
+                    shutil.rmtree(target, ignore_errors=True)
                 raise Cancelled()
             buffer += chunk
             *lines, buffer = re.split(rb"[\r\n]", buffer)
@@ -142,7 +181,10 @@ def clone(url, cfg, progress, cancelled=lambda: False):
                 if m:
                     weight = {"Receiving objects": (0, .7), "Resolving deltas": (.7, .15), "Updating files": (.85, .15)}[m[1]]
                     progress("clone", weight[0] + weight[1] * int(m[2]) / 100, line[:90])
+        proc.stderr.close()
         if proc.wait():
+            if len(commands) == 1:
+                shutil.rmtree(target, ignore_errors=True)
             raise RuntimeError("git could not fetch the repository: " + " | ".join(tail)[-300:])
     return target
 
@@ -999,7 +1041,7 @@ def write_index(cfg, row=None):
     index["stages"] = STAGES
     index["llm"] = api.llm_model()
     DATA.mkdir(exist_ok=True)
-    (DATA / "index.json").write_text(json.dumps(index, separators=(",", ":"), ensure_ascii=False))
+    write_atomic(DATA / "index.json", json.dumps(index, separators=(",", ":"), ensure_ascii=False))
 
 
 def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_metrics=None, cancelled=lambda: False):
@@ -1032,7 +1074,10 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
     if not slug:
         slug = slugify(name)
         if slug in known or slug == "index":
-            slug = slugify("-".join(link.split("/")[-2:]) if link else f"{name}-{len(known)}")
+            slug = slugify("-".join(link.split("/")[-2:]) if link else name)
+        base_slug, n = slug, 2
+        while slug in known or slug == "index":  # never overwrite another repository's report (#69)
+            slug, n = f"{base_slug}-{n}", n + 1
     meta, core, detail, code, vectors, (units, _), db_payload = analyse(root, cfg, progress, usage, on_metrics=emit)
     if cfg["run"]["ai"]:
         try:
@@ -1063,12 +1108,12 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
         np.savez(api.CACHE / f"vec-{slug}.npz", paths=np.array(vectors[0]), vectors=vectors[1], model=np.array(cfg["run"]["embeddingModel"]))
     else:
         (api.CACHE / f"vec-{slug}.npz").unlink(missing_ok=True)
-    dump = lambda path, obj: path.write_text(json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
+    dump = lambda path, obj: write_atomic(path, json.dumps(obj, separators=(",", ":"), ensure_ascii=False))
     dump(DATA / f"{slug}.json", {"meta": meta, **core})
     dump(DATA / f"{slug}-files.json", detail)
     dump(DATA / f"{slug}-code.json", code)
     known[slug] = {"path": str(root), "url": link}
-    REGISTRY.write_text(json.dumps(known, indent=1))
+    write_atomic(REGISTRY, json.dumps(known, indent=1))
     write_index(cfg, {k: meta[k] for k in ("slug", "name", "url", "sha", "commitDate", "generated", "files", "loc", "modules", "score", "usage")})
     progress("save", 1, f"score {meta['score']}")
     return slug

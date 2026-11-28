@@ -584,3 +584,89 @@ def test_unchanged_code_shows_no_drift_since_the_baseline(tmp_path):
     assert (evolution["newViolations"], evolution["resolvedViolations"]) == (0, 0)
     assert evolution["locDelta"] == 0 and evolution["healthDelta"] == 0
     assert evolution["hotspotShifts"] == []
+
+
+def test_options_from_the_page_are_bounded_and_dates_checked():
+    """Values the pipeline cannot use are clamped; a date that is not one is refused (#69)."""
+    options = pipeline.options_for({"neighbours": 0, "embeddingDim": 0, "maxEmbeddedFiles": 10_000_000, "aiFindings": 10_000})
+    assert options["params"]["neighbours"] == 1
+    assert options["run"]["embeddingDim"] == 16
+    assert options["run"]["maxEmbeddedFiles"] == 50_000 and options["run"]["aiFindings"] == 50
+    assert pipeline.options_for({"baselineDate": "2025-02-28"})["run"]["baselineDate"] == "2025-02-28"
+    assert pipeline.options_for({"baselineDate": ""})["run"]["baselineDate"] == ""
+    for bad in ("yesterday", "2025-13-40", "2025-02-28; rm -rf /"):
+        with pytest.raises(ValueError):
+            pipeline.options_for({"baselineDate": bad})
+
+
+def test_run_requests_are_answered_not_dropped(workspace):
+    """Non-object JSON gets 400, a content type with odd case and spacing is accepted (#69)."""
+    import http.client
+    import threading
+    from http.server import ThreadingHTTPServer
+
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    try:
+        def post(body, content_type="application/json"):
+            conn = http.client.HTTPConnection("127.0.0.1", httpd.server_port, timeout=10)
+            conn.request("POST", "/api/runs", body=body, headers={"Content-Type": content_type, "X-CheckGPT": "1"})
+            response = conn.getresponse()
+            return response.status, json.loads(response.read() or b"{}")
+        for body in (b"[]", b"null", b"123"):
+            assert post(body)[0] == 400
+        status, reply = post(b'{"url": "https://example.com/a/b"}', "Application/JSON ; charset=utf-8")
+        assert status == 400 and "error" in reply  # reached the handler: the link is refused, not the header
+        assert post(b'{"url": "https://github.com/a/b", "options": {"baselineDate": "soon"}}')[0] == 400
+        assert not server.JOBS
+    finally:
+        httpd.shutdown()
+
+
+def test_job_snapshots_and_usage_reports_are_safe_while_a_run_writes(monkeypatch):
+    """Requests read jobs and usage while the worker thread changes them (#69). A stress smoke test: under
+    the GIL the old race does not fail deterministically; the locks in server.py are the actual guarantee."""
+    import threading
+    from studio import api
+
+    usage = api.Usage({})
+    stop = threading.Event()
+
+    def busy_run(url, overrides, progress, on_usage, on_metrics, cancelled):
+        on_usage(usage)
+        k = 0
+        while not stop.is_set():
+            k += 1
+            progress(f"stage{k % 50}", 1.0, str(k))
+            on_metrics(**{f"m{k % 200}": k})
+            usage.add(f"model{k % 100}", input=1)
+        return "slug"
+
+    monkeypatch.setattr(server.pipeline, "run", busy_run)
+    monkeypatch.setattr(server, "JOBS", {})
+    job = server.start("https://github.com/a/b", {})
+    try:
+        for _ in range(300):
+            json.dumps(server.public_job(job))
+    finally:
+        stop.set()
+    for _ in range(100):
+        if server.public_job(job)["state"] == "done":
+            break
+        __import__("time").sleep(0.01)
+    assert server.public_job(job)["state"] == "done"
+
+
+def test_a_failed_model_listing_is_retried_soon(monkeypatch):
+    """An unreachable endpoint is asked again after a minute, not cached as empty for ten (#69)."""
+    from studio import api
+    calls = []
+
+    def failing_client(**kwargs):
+        calls.append(kwargs)
+        raise RuntimeError("offline")
+    monkeypatch.setattr(api, "client", failing_client)
+    monkeypatch.setattr(server, "MODELS", {"at": 0, "list": []})
+    assert server.embedding_models() == []
+    assert calls[0]["timeout"] <= 5 and calls[0]["max_retries"] == 1
+    assert server.MODELS["at"] - __import__("time").time() <= 61

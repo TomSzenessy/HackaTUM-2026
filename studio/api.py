@@ -5,6 +5,7 @@ Chat answers are cached by their exact input, so the same analysis gives the sam
 """
 import hashlib
 import json
+import os
 import sqlite3
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -39,7 +40,9 @@ class Usage:
 
     def report(self):
         rows, now, full, unknown = [], 0.0, 0.0, []
-        for model, t in sorted(self.models.items()):
+        with self.lock:  # add() runs on worker threads while a request reports (#69)
+            models = {model: dict(t) for model, t in self.models.items()}
+        for model, t in sorted(models.items()):
             spent = self.price(model, t["input"], t["output"])
             total = self.price(model, t["input"] + t["reused"], t["output"] + t["reusedOutput"])
             if spent is None:
@@ -51,14 +54,14 @@ class Usage:
         return {"rows": rows, "usd": round(now, 9), "fullUsd": round(full, 9), "unpriced": unknown}
 
 
-def client(timeout=180):
+def client(timeout=180, max_retries=8):
     from openai import OpenAI
 
     key = get_setting("OPENAI_API_KEY")
     if not key:
         raise RuntimeError("OPENAI_API_KEY is not set in .env")
     base = get_setting("OPENAI_BASE_URL")
-    kwargs = {"api_key": key, "timeout": timeout, "max_retries": 8}
+    kwargs = {"api_key": key, "timeout": timeout, "max_retries": max_retries}
     if base:
         kwargs["base_url"] = base
     return OpenAI(**kwargs)
@@ -82,45 +85,47 @@ def embed(texts, cfg, model, dim, usage, progress=lambda done, total: None):
         return out
     keys = [hashlib.sha256(f"{model}\0{dim}\0{t}".encode()).hexdigest() for t in texts]
     db = _db()
-    found = {}
-    for at in range(0, len(keys), 900):
-        part = keys[at:at + 900]
-        for key, blob, tokens in db.execute(f"SELECT key, vec, tokens FROM emb WHERE key IN ({','.join('?' * len(part))})", part):
-            found[key] = (np.frombuffer(blob, dtype=np.float32), tokens)
-    missing = list({keys[i]: i for i in range(len(texts)) if keys[i] not in found}.values())
-    usage.add(model, reused=round(sum(found[k][1] for k in keys if k in found)))
-    done = len(texts) - len(missing)
-    progress(done, len(texts))
-    if missing:
-        api = client(timeout=90)
-        size = cfg["batch"]
-        batches = [missing[i:i + size] for i in range(0, len(missing), size)]
+    try:  # the connection is closed on errors and cancels too (#69)
+        found = {}
+        for at in range(0, len(keys), 900):
+            part = keys[at:at + 900]
+            for key, blob, tokens in db.execute(f"SELECT key, vec, tokens FROM emb WHERE key IN ({','.join('?' * len(part))})", part):
+                found[key] = (np.frombuffer(blob, dtype=np.float32), tokens)
+        missing = list({keys[i]: i for i in range(len(texts)) if keys[i] not in found}.values())
+        usage.add(model, reused=round(sum(found[k][1] for k in keys if k in found)))
+        done = len(texts) - len(missing)
+        progress(done, len(texts))
+        if missing:
+            api = client(timeout=90)
+            size = cfg["batch"]
+            batches = [missing[i:i + size] for i in range(0, len(missing), size)]
 
-        def one(batch):
-            body = {"model": model, "input": [texts[i] for i in batch]}
-            if "embedding-3" in model:
-                body["dimensions"] = dim
-            r = api.embeddings.create(**body)
-            # OpenAI-compatible proxies may send usage=None: estimate ~4 characters per token (#70)
-            tokens = getattr(r.usage, "total_tokens", None) or sum(len(texts[i]) for i in batch) // 4
-            return batch, [d.embedding for d in sorted(r.data, key=lambda d: d.index)], tokens
+            def one(batch):
+                body = {"model": model, "input": [texts[i] for i in batch]}
+                if "embedding-3" in model:
+                    body["dimensions"] = dim
+                r = api.embeddings.create(**body)
+                # OpenAI-compatible proxies may send usage=None: estimate ~4 characters per token (#70)
+                tokens = getattr(r.usage, "total_tokens", None) or sum(len(texts[i]) for i in batch) // 4
+                return batch, [d.embedding for d in sorted(r.data, key=lambda d: d.index)], tokens
 
-        with ThreadPoolExecutor(cfg["concurrency"]) as pool:
-            for batch, vectors, tokens in pool.map(one, batches):
-                usage.add(model, input=tokens)
-                chars = sum(len(texts[i]) for i in batch) or 1
-                for i, vector in zip(batch, vectors):
-                    if len(vector) != dim:  # cutting a non-Matryoshka vector would silently change its meaning
-                        raise RuntimeError(f"{model} returned {len(vector)} dimensions, not {dim}: set embeddingDim to {len(vector)}")
-                    v = np.asarray(vector, dtype=np.float32)
-                    v /= max(1e-9, float(np.linalg.norm(v)))
-                    share = tokens * len(texts[i]) / chars
-                    found[keys[i]] = (v, share)
-                    db.execute("INSERT OR REPLACE INTO emb VALUES (?, ?, ?)", (keys[i], v.tobytes(), share))
-                db.commit()
-                done += len(batch)
-                progress(min(done, len(texts)), len(texts))
-    db.close()
+            with ThreadPoolExecutor(cfg["concurrency"]) as pool:
+                for batch, vectors, tokens in pool.map(one, batches):
+                    usage.add(model, input=tokens)
+                    chars = sum(len(texts[i]) for i in batch) or 1
+                    for i, vector in zip(batch, vectors):
+                        if len(vector) != dim:  # cutting a non-Matryoshka vector would silently change its meaning
+                            raise RuntimeError(f"{model} returned {len(vector)} dimensions, not {dim}: set embeddingDim to {len(vector)}")
+                        v = np.asarray(vector, dtype=np.float32)
+                        v /= max(1e-9, float(np.linalg.norm(v)))
+                        share = tokens * len(texts[i]) / chars
+                        found[keys[i]] = (v, share)
+                        db.execute("INSERT OR REPLACE INTO emb VALUES (?, ?, ?)", (keys[i], v.tobytes(), share))
+                    db.commit()
+                    done += len(batch)
+                    progress(min(done, len(texts)), len(texts))
+    finally:
+        db.close()
     for i, key in enumerate(keys):
         out[i] = found[key][0]
     return out
@@ -152,5 +157,7 @@ def ask(name, task, facts, usage):
     tokens_in = getattr(r.usage, "prompt_tokens", None) or 0
     tokens_out = getattr(r.usage, "completion_tokens", None) or 0
     usage.add(model, input=tokens_in, output=tokens_out)
-    path.write_text(json.dumps({"data": data, "in": tokens_in, "out": tokens_out}))
+    tmp = path.with_suffix(f".{os.getpid()}.tmp")  # a crash mid-write must not leave a corrupt cache entry (#69)
+    tmp.write_text(json.dumps({"data": data, "in": tokens_in, "out": tokens_out}))
+    os.replace(tmp, path)
     return data
