@@ -27,7 +27,8 @@ The History risk chart lists files above both thresholds with direct links and
 explains the shaded area, including when no files meet both thresholds.
 Chart labels appear when their full names fit. Hover, Tab, or tap a mark to read its name and details.
 On touch screens, tap a chart action or a file dependency a second time to open it.
-The map legend sits below the map on phones. Use its buttons to isolate a group.
+The map legend sits below the map on phones and lists every group for the selected
+colour setting. Use its buttons to isolate any group.
 
 > Status: active. A check that cannot be measured is shown as **Not measured** and its weight is excluded from the overall total.
 > **Architecture rules weight:** `intended` has weight `1.0` (out of `10.1` total when all 15 checks are measured, i.e. ~10% of the overall score). When a repository states no enforced rules and has no detected layer convention, `intended` is marked not measured and excluded from the weighted average rather than penalized.

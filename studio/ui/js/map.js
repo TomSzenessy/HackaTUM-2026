@@ -20,15 +20,18 @@
   const heat = (v) => (v <= 0 ? "--cx" : v < 0.34 ? "--c1" : v < 0.67 ? "--watch-fill" : "--bad");
   const colourings = (repo) => {
     const f = repo.files, p = repo.meta.options;
-    const cats = (key, values, label, legendName) => { const c = CG.colors(values); return { label, of: (i) => c.of(values[i]), legend: c.ordered.slice(0, 12).map(([v, n]) => [v, legendName(v), c.of(v), n]), value: (i) => values[i] }; };
+    const cats = (values, label, legendName) => {
+      const colors = CG.colors(values);
+      return { label, of: (i) => colors.of(values[i]), legend: colors.ordered.map(([v, n]) => [v, legendName(v), colors.of(v), n]), value: (i) => values[i] };
+    };
     const scale = (label, level, legend) => ({ label, of: (i) => level(i), legend: legend.map(([token, text]) => [token, text, token]), value: (i) => level(i) });
     const maxChurn = d3.quantile(f.churn.filter((c) => c > 0).sort(d3.ascending), 0.95) || 1;
     return {
-      module: cats("module", f.mod, "Module", (v) => repo.modules[v].name),
-      language: cats("language", f.lang, "File type", (v) => v),
-      layer: cats("layer", f.layer, "Layer", (v) => v),
-      ...(f.cluster ? { topic: cats("topic", f.cluster, "Topic", (v) => repo.topics[v]) } : {}),
-      community: cats("community", f.community, "Import community", (v) => "community " + (v + 1)),
+      module: cats(f.mod, "Module", (v) => repo.modules[v].name),
+      language: cats(f.lang, "File type", (v) => v),
+      layer: cats(f.layer, "Layer", (v) => v),
+      ...(f.cluster ? { topic: cats(f.cluster, "Topic", (v) => repo.topics[v]) } : {}),
+      community: cats(f.community, "Import community", (v) => "community " + (v + 1)),
       risk: scale("Risk", (i) => (f.churn[i] >= p.hotChurn && f.cog[i] > p.cognitiveLimit ? "--bad" : f.cog[i] > p.cognitiveLimit ? "--watch-fill" : "--cx"), [["--bad", "complex and busy"], ["--watch-fill", "complex"], ["--cx", "fine"]]),
       churn: scale("Changes", (i) => heat(f.churn[i] / maxChurn), [["--bad", "changes constantly"], ["--watch-fill", "often"], ["--c1", "sometimes"], ["--cx", "never"]]),
       tests: scale("Tests", (i) => (!f.testable[i] ? "--cx" : f.test[i] ? "--good" : "--bad"), [["--good", "a test uses it"], ["--bad", "no test"], ["--cx", "nothing to test"]]),

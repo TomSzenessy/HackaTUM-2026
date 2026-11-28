@@ -93,7 +93,9 @@ async function run() {
           }
         }
 
-        const legend = page.locator(".mapframe .overlay.left button").first();
+        const legendButtons = page.locator(".mapframe .overlay.left button");
+        assert.equal(await legendButtons.count(), await page.evaluate(() => new Set(CG.state.repo.files.mod).size));
+        const legend = legendButtons.last();
         await legend.focus();
         await page.keyboard.press("Enter");
         assert.equal(await legend.getAttribute("aria-pressed"), "true");
@@ -115,6 +117,9 @@ async function run() {
           assert.equal(page.url(), original, "the first tap is for the full label");
           await card.waitFor({ state: "visible" });
         } else {
+          await mark.evaluate((element) => element.scrollIntoView({ block: "center" }));
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+          await page.mouse.move(0, 0);
           await mark.hover();
           await card.waitFor({ state: "visible" });
           await page.mouse.move(0, 0);
