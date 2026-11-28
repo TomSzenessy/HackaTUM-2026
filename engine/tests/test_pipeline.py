@@ -6,6 +6,8 @@ import json
 import subprocess
 from pathlib import Path
 
+from conftest import run_git
+
 import duckdb
 
 from engine.ui_export import build_ui_bundle, write_ui_bundle
@@ -13,13 +15,8 @@ from engine.models import ArchitectureReport
 from engine.run import main as cli_main
 
 
-def _git(repo: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
+def _git(repo: Path, *args: str) -> str:
+    return run_git(repo, *args)
 
 
 def _create_synthetic_repo(tmp_path: Path) -> Path:

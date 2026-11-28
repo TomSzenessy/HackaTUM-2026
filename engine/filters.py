@@ -163,8 +163,15 @@ def apply_build_modules(files: list[SourceFile], package_roots: set[str]) -> lis
     return out
 
 
-def discover_source_files(repo_root: Path) -> list[SourceFile]:
-    """Deterministically walk repo_root and return filtered SourceFile objects."""
+def _is_archunit_file(fname: str) -> bool:
+    return fname.endswith(".java") and ("Architecture" in fname or "ArchUnit" in fname or "ArchTest" in fname)
+
+
+def discover_source_files(repo_root: Path, archunit_out: list[Path] | None = None) -> list[SourceFile]:
+    """Deterministically walk repo_root and return filtered SourceFile objects.
+
+    Pass `archunit_out` to collect ArchUnit test files in the same single directory walk (#30).
+    """
     repo_root = repo_root.resolve()
     discovered: list[SourceFile] = []
     package_roots: set[str] = set()
@@ -178,6 +185,8 @@ def discover_source_files(repo_root: Path) -> list[SourceFile]:
             rel_dir = Path(dirpath).relative_to(repo_root).as_posix()
             package_roots.add("" if rel_dir == "." else rel_dir)
         for fname in sorted(filenames):
+            if archunit_out is not None and _is_archunit_file(fname):
+                archunit_out.append(Path(dirpath) / fname)
             ext = Path(fname).suffix.lower()
             language = EXTENSION_TO_LANGUAGE.get(ext)
             if not language:
@@ -220,7 +229,7 @@ def discover_archunit_files(repo_root: Path) -> list[Path]:
             d for d in dirnames if d not in EXCLUDED_DIRS and not d.startswith(".")
         )
         for fname in sorted(filenames):
-            if fname.endswith(".java") and ("Architecture" in fname or "ArchUnit" in fname or "ArchTest" in fname):
+            if _is_archunit_file(fname):
                 archunit_files.append(Path(dirpath) / fname)
     return archunit_files
 

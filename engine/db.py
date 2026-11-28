@@ -140,32 +140,6 @@ class AnalysisDB:
             self.conn.execute("ROLLBACK")
             raise
 
-    def query_vectors(
-        self,
-        snapshot: str,
-        entity_type: str | None = None,
-    ) -> list[tuple[str, str, list[float]]]:
-        """Fetch stored (entity_type, entity_id, embedding) rows for a snapshot."""
-        if entity_type:
-            return self.conn.execute(
-                """
-                SELECT entity_type, entity_id, embedding
-                FROM vectors
-                WHERE snapshot = ? AND entity_type = ?
-                ORDER BY entity_id ASC
-                """,
-                [snapshot, entity_type],
-            ).fetchall()
-        return self.conn.execute(
-            """
-            SELECT entity_type, entity_id, embedding
-            FROM vectors
-            WHERE snapshot = ?
-            ORDER BY entity_type ASC, entity_id ASC
-            """,
-            [snapshot],
-        ).fetchall()
-
     def query_nearest_neighbors(
         self,
         snapshot: str,

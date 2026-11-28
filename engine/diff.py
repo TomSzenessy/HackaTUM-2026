@@ -17,7 +17,7 @@ from pathlib import Path
 
 import networkx as nx
 
-from engine.filters import discover_archunit_files, discover_source_files
+from engine.filters import discover_source_files
 from engine.git_forensics import analyze_git_history
 from engine.graph import build_dependency_graph
 from engine.models import ArchitectureReport, DriftClassification, HotspotShift, SnapshotDiff
@@ -61,8 +61,8 @@ def resolve_commit_before_date(repo_root: Path, iso_date: str) -> str | None:
 
 def _analyze_snapshot_metrics(repo_path: Path, snapshot_ref: str, max_commits: int = 1000) -> dict:
     """Run deterministic Stages 1-5 on a worktree checkout and return comparable metrics."""
-    source_files = discover_source_files(repo_path)
-    archunit_files = discover_archunit_files(repo_path)
+    archunit_files: list[Path] = []
+    source_files = discover_source_files(repo_path, archunit_out=archunit_files)
     archunit_rules = extract_archunit_rules(archunit_files, repo_path)
     module_api_rules = extract_module_api_rules(archunit_files, repo_path)
     parsed = [parse_source_file(sf) for sf in source_files]

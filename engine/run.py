@@ -20,7 +20,7 @@ from engine.embeddings import (
     detect_misplaced_methods,
 )
 from engine.exporter import collect_code_snippets, export_static_artifacts
-from engine.filters import discover_archunit_files, discover_source_files
+from engine.filters import discover_source_files
 from engine.git_forensics import analyze_git_history
 from engine.graph import build_dependency_graph
 from engine.judge import run_llm_judge
@@ -64,8 +64,8 @@ def run_pipeline(
     db_file = db_path.resolve() if db_path else (out_dir / "analysis.duckdb")
 
     # Stage 1: Aggressive file filtering + ArchUnit rule discovery
-    source_files = discover_source_files(repo_root)
-    archunit_files = discover_archunit_files(repo_root)
+    archunit_files: list[Path] = []
+    source_files = discover_source_files(repo_root, archunit_out=archunit_files)  # one walk (#30)
     archunit_rules = extract_archunit_rules(archunit_files, repo_root)
     module_api_rules = extract_module_api_rules(archunit_files, repo_root)
 

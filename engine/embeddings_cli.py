@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import subprocess
 import tempfile
 from pathlib import Path
@@ -30,6 +31,9 @@ from engine.run import run_pipeline
 
 
 def _cmd_stats(db_path: Path, snapshot: str | None) -> int:
+    if not db_path.is_file():
+        print(f"error: no DuckDB database at {db_path}", file=sys.stderr)
+        return 2
     db = AnalysisDB(db_path)
     try:
         stats = db.vector_stats(snapshot=snapshot)
@@ -86,7 +90,11 @@ def _cmd_search(
 
 
 def _git(repo: Path, *args: str) -> None:
-    subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "-c", "user.name=checkGPT", "-c", "user.email=demo@checkgpt.invalid",
+         "-C", str(repo), *args],
+        check=True, capture_output=True, text=True,
+    )
 
 
 def _cmd_test_live(

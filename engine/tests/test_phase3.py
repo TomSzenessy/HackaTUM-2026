@@ -5,6 +5,8 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from conftest import run_git
+
 import duckdb
 
 from engine.diff import classify_drift
@@ -12,13 +14,7 @@ from engine.run import run_pipeline
 
 
 def _git(repo: Path, *args: str) -> str:
-    res = subprocess.run(
-        ["git", "-C", str(repo), *args],
-        check=True,
-        capture_output=True,
-        text=True,
-    )
-    return res.stdout.strip()
+    return run_git(repo, *args)
 
 
 def test_gatekeeper_misplaced_method_and_commit_clustering(tmp_path: Path) -> None:
