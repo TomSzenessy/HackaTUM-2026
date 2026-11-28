@@ -158,6 +158,22 @@ def project_agents_part(content: bytes) -> bytes | None:
     return found.group(1) if found else None
 
 
+def shipped_kit_paths(kit: Path) -> list[str]:
+    """Kit files as the template's own manifest lists them (`tools/kit-files.json`), so files a project
+    already had when `make init` ran (its product code) are never locked as kit files (#18). Falls back to
+    `kit_paths` in the template itself, where the manifest is generated from it."""
+    manifest = kit / KIT_FILES
+    if manifest.is_file():
+        try:
+            listed = json.loads(manifest.read_text(encoding="utf-8"))
+        except json.JSONDecodeError:
+            listed = None
+        if isinstance(listed, list):
+            allowed = set(kit_paths(kit))
+            return sorted(path for path in listed if isinstance(path, str) and path in allowed)
+    return kit_paths(kit)
+
+
 def _kit_version(kit: Path) -> str:
     return (git(kit, "rev-parse", "HEAD") or "").strip() or "unknown"
 

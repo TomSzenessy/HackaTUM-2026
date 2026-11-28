@@ -19,7 +19,7 @@ from .core import (
     repository_files,
 )
 from .gitinfo import path_matches
-from .kitlock import localize_text, read_lock, write_lock
+from .kitlock import localize_text, read_lock, shipped_kit_paths, write_lock
 from .names import STACK_DECISION, VISION
 
 
@@ -448,7 +448,7 @@ def initialize_project(root: Path, name: str, kind: str, owner: str | None = Non
     # earlier kit-update wrote, else gets an empty one, and its first kit-update compares each kit file with the
     # template's history instead (#89). Never its own files: a later kit-update would delete them.
     if not in_use:
-        write_lock(root, root)
+        write_lock(root, root, paths=shipped_kit_paths(root))
     elif not read_lock(root).get("files"):
         write_lock(root, root, paths=[], version="unknown")
     if removed:
