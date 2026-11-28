@@ -387,3 +387,33 @@ def test_every_criterion_has_unit_and_concise_rule_without_fluff():
         assert c.get("rule") and len(c["rule"]) >= 40, c["key"]
         for removed in ("meaning", "impact", "action"):
             assert removed not in c, f"{c['key']} still has redundant {removed}"
+
+
+def test_persist_duckdb_writes_embedding_vectors(tmp_path):
+    """Regression: persist_duckdb must call AnalysisDB.insert_vectors when embeddings are present."""
+    import duckdb
+    import numpy as np
+    from engine.analysis.git_forensics import GitForensics
+    from engine.analysis.graph import build_dependency_graph
+    from engine.core.code import ParsedFile
+    from engine.intended import IntendedContext, build_intended_graph, compare_architectures
+    from studio import engine_bridge
+
+    f = tmp_path / "a.py"
+    f.write_text("def hi():\n    return 1\n")
+    pf = ParsedFile(SourceFile("a.py", f, "python", "py:root", "unknown"), None, [], {}, [], [], 2, 2, 0.0)
+    graph = build_dependency_graph([pf])
+    intended = build_intended_graph(tmp_path, [pf], IntendedContext(), actual=graph)
+    comparison = compare_architectures(intended, graph)
+    history = GitForensics("deadbeef", {}, {}, [], [], [])
+    db_path = tmp_path / "out.duckdb"
+    engine_bridge.persist_duckdb(
+        db_path, "HEAD", [pf], graph, history, intended, comparison,
+        vectors=(["a.py"], np.array([[0.5, 0.5]], dtype=np.float32)),
+    )
+    conn = duckdb.connect(str(db_path), read_only=True)
+    try:
+        rows = conn.execute("SELECT snapshot, entity_type, entity_id FROM vectors").fetchall()
+        assert rows == [("HEAD", "file", "a.py")]
+    finally:
+        conn.close()

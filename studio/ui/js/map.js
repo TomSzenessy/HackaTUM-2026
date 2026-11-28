@@ -44,14 +44,65 @@
     const radius = (i, k) => Math.sqrt(value(i)) * k;
     const pos = new Float32Array(n * 3), groups = [];
     if (layout === "meaning") {
-      const k = 2.6 / Math.sqrt(d3.mean(d3.range(n), value));
+      const embedded = [];
+      for (let i = 0; i < n; i++) if (f.x[i] !== null) embedded.push(i);
+      const m = embedded.length;
+      const sx = embedded.map((i) => f.x[i]).sort(d3.ascending);
+      const sy = embedded.map((i) => f.y[i]).sort(d3.ascending);
+      const x0 = d3.quantile(sx, 0.02) ?? 0, x1 = d3.quantile(sx, 0.98) ?? 1;
+      const y0 = d3.quantile(sy, 0.02) ?? 0, y1 = d3.quantile(sy, 0.98) ?? 1;
+      const span = SIZE - 160;
+      const norm = (v, a, b) => clamp((v - a) / Math.max(1e-6, b - a), -0.06, 1.06);
+      /* Standardize bubble scale to point density, sized relative to median so one giant file never shrinks the rest to specks. */
+      const spacing = span / Math.sqrt(Math.max(1, m));
+      const baseR = clamp(spacing * 0.22, 3.0, 20);
+      const roots = embedded.map((i) => Math.sqrt(value(i))).sort(d3.ascending);
+      const med = Math.max(1e-6, d3.quantile(roots, 0.5) ?? 1);
+      const targets = new Float32Array(n * 2);
       const members = new Map();
       for (let i = 0; i < n; i++) {
-        const has = f.x[i] !== null;
-        pos.set(has ? [40 + f.x[i] * (SIZE - 80), 40 + f.y[i] * (SIZE - 80), radius(i, k)] : [-999, -999, 0], i * 3);
-        if (has) (members.get(f.cluster[i]) || members.set(f.cluster[i], []).get(f.cluster[i])).push(i);
+        if (f.x[i] === null) { pos.set([-999, -999, 0], i * 3); continue; }
+        const px = 80 + norm(f.x[i], x0, x1) * span;
+        const py = 80 + norm(f.y[i], y0, y1) * span;
+        const r = baseR * clamp(Math.sqrt(value(i)) / med, 0.48, 2.35);
+        pos.set([px, py, r], i * 3);
+        targets[i * 2] = px; targets[i * 2 + 1] = py;
+        (members.get(f.cluster[i]) || members.set(f.cluster[i], []).get(f.cluster[i])).push(i);
       }
-      for (const [g, ids] of members) groups.push({ g, ids, name: repo.topics[g], x: d3.median(ids, (i) => pos[i * 3]), y: d3.median(ids, (i) => pos[i * 3 + 1]), r: 0 });
+      /* Gentle deterministic overlap relaxation so bubbles stay readable while preserving semantic distances. */
+      if (m > 1 && m <= 1500) {
+        const pad = Math.max(2, baseR * 0.18);
+        for (let iter = 0; iter < 10; iter++) {
+          for (let a = 0; a < m; a++) {
+            const ia = embedded[a], ax = pos[ia * 3], ay = pos[ia * 3 + 1], ra = pos[ia * 3 + 2];
+            for (let b = a + 1; b < m; b++) {
+              const ib = embedded[b];
+              let dx = pos[ib * 3] - ax, dy = pos[ib * 3 + 1] - ay;
+              const minD = ra + pos[ib * 3 + 2] + pad;
+              const d2 = dx * dx + dy * dy;
+              if (d2 >= minD * minD) continue;
+              const d = Math.sqrt(d2) || 0.01;
+              if (d2 < 1e-4) { dx = Math.cos(a * 2.39996); dy = Math.sin(a * 2.39996); }
+              const push = (minD - d) * 0.5;
+              const ux = (dx / d) * push, uy = (dy / d) * push;
+              pos[ia * 3] -= ux; pos[ia * 3 + 1] -= uy;
+              pos[ib * 3] += ux; pos[ib * 3 + 1] += uy;
+            }
+          }
+          for (let a = 0; a < m; a++) {
+            const i = embedded[a];
+            pos[i * 3] += (targets[i * 2] - pos[i * 3]) * 0.12;
+            pos[i * 3 + 1] += (targets[i * 2 + 1] - pos[i * 3 + 1]) * 0.12;
+          }
+        }
+      }
+      for (const [g, ids] of members) {
+        const gx = d3.median(ids, (i) => pos[i * 3]);
+        const gy = d3.median(ids, (i) => pos[i * 3 + 1]);
+        const dists = ids.map((i) => Math.hypot(pos[i * 3] - gx, pos[i * 3 + 1] - gy) + pos[i * 3 + 2]).sort(d3.ascending);
+        const gr = clamp((d3.quantile(dists, 0.82) ?? baseR * 2) + 10, baseR * 2.2, 230);
+        groups.push({ g, ids, name: repo.topics[g], x: gx, y: gy, r: gr });
+      }
     } else {
       const by = d3.group(d3.range(n), (i) => groupOf(repo, layout, i));
       const root = d3.hierarchy({ children: [...by].map(([g, ids]) => ({ g, ids, children: ids.map((i) => ({ i })) })) }).sum((d) => (d.i === undefined ? 0 : value(d.i))).sort((a, b) => b.value - a.value);
@@ -87,7 +138,23 @@
     const view = { k: 1, x: 0, y: 0 };
     let W = 800, H = 600, fitted = false;
 
-    const fit = () => { view.k = Math.min(W, H) / SIZE * 0.96; view.x = (W - SIZE * view.k) / 2; view.y = (H - SIZE * view.k) / 2; };
+    const fit = () => {
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (let i = 0; i < n; i++) {
+        const r = layout.pos[i * 3 + 2];
+        if (r <= 0) continue;
+        const x = layout.pos[i * 3], y = layout.pos[i * 3 + 1];
+        if (x - r < minX) minX = x - r;
+        if (x + r > maxX) maxX = x + r;
+        if (y - r < minY) minY = y - r;
+        if (y + r > maxY) maxY = y + r;
+      }
+      if (!Number.isFinite(minX)) { minX = 0; maxX = SIZE; minY = 0; maxY = SIZE; }
+      const bw = Math.max(120, maxX - minX + 48), bh = Math.max(120, maxY - minY + 48);
+      view.k = Math.min(W / bw, H / bh) * 0.92;
+      view.x = W / 2 - ((minX + maxX) / 2) * view.k;
+      view.y = H / 2 - ((minY + maxY) / 2) * view.k;
+    };
 
     const blastSet = (i) => {
       const depth = new Map([[i, 0]]);
@@ -142,9 +209,10 @@
       };
       const grouped = state.layout !== "meaning";
       const lit = focus();
-      if (grouped) for (const g of layout.groups) {
+      for (const g of layout.groups) {
+        if (g.r <= 0) continue;
         ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 2, 0, 7);
-        ctx.fillStyle = tone("--soft"); ctx.globalAlpha = 0.55; ctx.fill(); ctx.globalAlpha = 1;
+        ctx.fillStyle = tone("--soft"); ctx.globalAlpha = grouped ? 0.55 : 0.24; ctx.fill(); ctx.globalAlpha = 1;
       }
       const line = (a, b, color, width, alpha, bend = 0.12, dashed = false) => {
         const mx = (a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend;
@@ -330,7 +398,7 @@
     };
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); const box = canvas.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * 0.0016), e.clientX - box.left, e.clientY - box.top); }, { passive: false });
 
-    const relayout = () => { layout = place(repo, state.layout, state.size); moveTo(layout.pos); };
+    const relayout = (refit = false) => { layout = place(repo, state.layout, state.size); if (refit) fit(); moveTo(layout.pos); };
     const search = h("input", { type: "search", placeholder: "Highlight files…", "aria-label": "Highlight files" });
     search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); state.hits = q ? new Set(d3.range(n).filter((i) => f.path[i].toLowerCase().includes(q))) : null; state.selected = null; state.finding = null; drawSide(); draw(); });
     search.addEventListener("keydown", (e) => { if (e.key === "Enter" && state.hits?.size) { state.selected = [...state.hits].sort((a, b) => f.rank[b] - f.rank[a])[0]; state.hits = null; drawSide(); draw(); } });
@@ -342,7 +410,7 @@
     const links = h("button", { class: "chip", "aria-pressed": "true", onclick: () => { state.links = !state.links; links.setAttribute("aria-pressed", String(state.links)); draw(); } }, "Actual links");
     const intendedBtn = repo.intendedEdges?.length ? h("button", { class: "chip", "aria-pressed": "false", onclick: () => { state.intended = !state.intended; intendedBtn.setAttribute("aria-pressed", String(state.intended)); draw(); } }, "Intended rules") : null;
     const toolbar = h("div", { class: "row between" },
-      CG.segment(layouts(repo), state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; if (intendedBtn) intendedBtn.hidden = id !== "module"; relayout(); }),
+      CG.segment(layouts(repo), state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; if (intendedBtn) intendedBtn.hidden = id !== "module"; relayout(true); }),
       h("div", { class: "row" }, h("div", { class: "field" }, search), pickColor, pickSize, links, intendedBtn,
         h("button", { class: "chip", "aria-label": "Zoom in", onclick: () => zoom(1.4) }, "+"), h("button", { class: "chip", "aria-label": "Zoom out", onclick: () => zoom(0.7) }, "−"), h("button", { class: "chip", onclick: () => { fit(); draw(); } }, "Fit")));
     links.hidden = state.layout !== "module";
