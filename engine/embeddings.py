@@ -514,7 +514,7 @@ def detect_misplaced_methods(
 
                 findings.append(
                     DeterministicFinding(
-                        id=f"misplaced-{hashlib.sha1(f'{ckey}.{m.method_name}'.encode()).hexdigest()[:8]}",
+                        id=f"misplaced-{hashlib.sha1(f'{ckey}.{m.method_name}:{m.start_line}'.encode()).hexdigest()[:8]}",  # overloads stay distinct (#22)
                         category="misplaced_method",
                         severity="high" if score >= 80 else "medium",
                         title=f"Misplaced method: Move {cls.name}.{m.method_name}() to {tgt_cls_name}",

@@ -167,15 +167,26 @@ def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
                 end_line=end_l,
                 loc=_count_non_blank_loc(cls_text),
             )
+            # Register the enclosing class before its nested classes (#22): the outer god class must
+            # come first so DuckDB/Gatekeeper see it, not its inner Builder.
+            classes.append(cls)
+            if ntype == "record_declaration":
+                params = node.child_by_field_name("parameters")
+                for param in params.children if params is not None else []:
+                    pname = param.child_by_field_name("name")
+                    if param.type == "formal_parameter" and pname is not None:
+                        cls.fields.add(_node_text(pname, raw_bytes))
             body = node.child_by_field_name("body")
             if body is not None:
                 for child in body.children:
                     walk(child, cls)
             cls.lcom = compute_lcom(cls.fields, cls.methods)
-            classes.append(cls)
             return
 
         if ntype == "field_declaration" and current_class is not None:
+            modifiers = next((c for c in node.children if c.type == "modifiers"), None)
+            if modifiers is not None and "static" in _node_text(modifiers, raw_bytes).split():
+                return  # static members (loggers, constants) are not instance state (#22)
             for child in node.children:
                 if child.type == "variable_declarator":
                     vname = child.child_by_field_name("name")
@@ -239,6 +250,22 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
     classes: list[ClassInfo] = []
     all_methods: list[MethodInfo] = []
 
+    def add_method(name: str, node: Node, body: Node | None, owner: ClassInfo | None) -> None:
+        refs: set[str] = set()
+        if body is not None:
+            _collect_identifiers(body, raw_bytes, refs)
+        minfo = MethodInfo(
+            class_name=owner.name if owner else None,
+            method_name=name,
+            start_line=node.start_point[0] + 1,
+            end_line=node.end_point[0] + 1,
+            loc=_count_non_blank_loc(_node_text(node, raw_bytes)),
+            referenced_fields=refs,
+        )
+        all_methods.append(minfo)
+        if owner is not None:
+            owner.methods.append(minfo)
+
     def walk(node: Node, current_class: ClassInfo | None = None) -> None:
         ntype = node.type
 
@@ -264,23 +291,51 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
                 end_line=end_l,
                 loc=_count_non_blank_loc(_node_text(node, raw_bytes)),
             )
+            classes.append(cls)
             body = node.child_by_field_name("body")
             if body is not None:
                 for child in body.children:
                     walk(child, cls)
             cls.lcom = compute_lcom(cls.fields, cls.methods)
-            classes.append(cls)
             return
 
-        if ntype in ("public_field_definition", "property_signature") and current_class is not None:
+        if ntype == "public_field_definition" and current_class is not None:
+            name_node = node.child_by_field_name("name")
+            value = node.child_by_field_name("value")
+            if name_node is not None and value is not None and value.type == "arrow_function":
+                add_method(_node_text(name_node, raw_bytes), node, value.child_by_field_name("body"), current_class)
+            elif name_node is not None:
+                current_class.fields.add(_node_text(name_node, raw_bytes))
+            return  # never descend into the type annotation: inline object types are not fields (#22)
+
+        if ntype == "property_signature" and current_class is not None and node.parent is not None and node.parent.type == "class_body":
             name_node = node.child_by_field_name("name")
             if name_node is not None:
                 current_class.fields.add(_node_text(name_node, raw_bytes))
             return
 
+        if ntype == "lexical_declaration" and current_class is None:
+            for decl in node.children:
+                value = decl.child_by_field_name("value") if decl.type == "variable_declarator" else None
+                name_node = decl.child_by_field_name("name") if decl.type == "variable_declarator" else None
+                if value is not None and name_node is not None and value.type == "arrow_function":
+                    add_method(_node_text(name_node, raw_bytes), decl, value.child_by_field_name("body"), None)
+            return
+
         if ntype in ("method_definition", "function_declaration"):
             name_node = node.child_by_field_name("name")
             mname = _node_text(name_node, raw_bytes) if name_node else "<anonymous>"
+            if mname == "constructor" and current_class is not None:
+                # Angular/TS parameter properties (`constructor(private api: Api)`) are instance fields (#22).
+                params = node.child_by_field_name("parameters")
+                for param in params.children if params is not None else []:
+                    if param.type in ("required_parameter", "optional_parameter") and any(
+                        c.type in ("accessibility_modifier", "readonly") or _node_text(c, raw_bytes) == "readonly"
+                        for c in param.children
+                    ):
+                        pattern = param.child_by_field_name("pattern")
+                        if pattern is not None:
+                            current_class.fields.add(_node_text(pattern, raw_bytes))
             start_l = node.start_point[0] + 1
             end_l = node.end_point[0] + 1
             mloc = _count_non_blank_loc(_node_text(node, raw_bytes))
