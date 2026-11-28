@@ -2693,6 +2693,129 @@ kbd {
   padding-top: 1px;
 }
 
+.commit-topics {
+  margin: 16px 0;
+  border-block: 1px solid var(--line-strong);
+}
+
+.commit-topics__summary {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--font-serif);
+  font-size: 1.55rem;
+  list-style: none;
+}
+
+.commit-topics__summary::-webkit-details-marker {
+  display: none;
+}
+
+.commit-topics[open] > .commit-topics__summary svg {
+  transform: rotate(180deg);
+}
+
+.commit-topics__body {
+  display: grid;
+  gap: 12px;
+  padding-block: 4px 16px;
+  overflow-wrap: anywhere;
+}
+
+.commit-topics__body > p:first-child {
+  max-width: 68ch;
+}
+
+.commit-topics__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.commit-topics__controls label {
+  font-weight: 600;
+}
+
+.commit-topics__controls input,
+.commit-topics__button {
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper-raised);
+  color: var(--ink);
+}
+
+.commit-topics__controls input {
+  width: 11ch;
+  max-width: 100%;
+  font-family: var(--font-mono);
+}
+
+.commit-topics__controls input[aria-invalid='true'] {
+  border-color: var(--accent-deep);
+}
+
+.commit-topics__controls span,
+.commit-topics__status {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.commit-topics__button {
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.commit-topics__button:hover {
+  background: var(--paper-soft);
+}
+
+.commit-topics__result {
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.commit-topics__result h3 {
+  margin-bottom: 4px;
+  font-size: 1rem;
+}
+
+.commit-topics__groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(18rem, 100%), 1fr));
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.commit-topics__groups > li {
+  min-width: 0;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--line-strong);
+}
+
+.commit-topics__groups h4 {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.commit-topics__evidence {
+  display: grid;
+  gap: 4px;
+  margin-block: 6px;
+}
+
+.commit-topics__evidence a {
+  color: var(--accent-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .docket {
   padding-top: 11px;
 }

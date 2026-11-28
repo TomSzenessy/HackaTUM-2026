@@ -11,6 +11,10 @@ It only reads static JSON from `web/public/data/`; there is no server and no key
 
 ## Web data contract
 
+The shipped Artemis bundle includes 1,800 commits from snapshot `d8fc4519563d`
+with local TF-IDF topics. Change **Recent commits** in **Findings → Commit
+topics** to explore that history.
+
 The engine's native `report.json` (`engine/models.py`) is the full analysis.
 The web app reads a smaller, presentation-shaped projection written by
 `engine/ui_export.py` (types in `web/src/types.ts`):
@@ -26,6 +30,11 @@ The web app reads a smaller, presentation-shaped projection written by
   queries).
 - `web/public/data/<slug>/code_snippets.json` — full source of every file a
   finding cites, so every evidence line range resolves.
+- `web/public/data/<slug>/commit_topics.json` — optional, versioned topic index.
+  Findings fetches it on demand when the report sets `commit_topics_available`.
+  It carries the snapshot SHA, embedding provenance, newest-first commit subjects
+  and SHAs, assigned topics, skipped entries, and the roles and direct import
+  counts of changed files. The loader checks the sidecar matches the report.
 
 Regenerate one repository:
 
@@ -58,7 +67,7 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/find
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
 | `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, semantic bottleneck radar (concept pills, cross-module twins, undocumented hotspots), diff teaser. |
 | `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with blast radius (transitive dependents, precomputed on the full graph), a map highlight toggle (#14), and File X-Ray sections (imports, callers, neural similar files, co-change partners, related repo docs) when `file_inspections` are present (#32). A `/files/<file>` deep link opens that file's X-Ray directly, and similar-file rows jump to a known file in the same view. |
-| `src/pages/FindingsPage.tsx` | Ranked findings index. |
+| `src/pages/FindingsPage.tsx`, `src/components/CommitTopicsPanel.tsx` | Ranked findings index and an on-demand explorer for commit topics. The input filters the exported history locally, starting at the latest 100 commits or the available count. Files in the logic role appear when at least two topics each contain two changing commits. Topic shares use the file's eligible commits in the selected window. |
 | `src/pages/CasePage.tsx` | Case file (`rank / findings.length`): deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
 | `src/pages/EvolutionPage.tsx` | Baseline vs current drift. |
 | `src/components/ArchitectureMap.tsx` | SVG layered map (frontend → controller → service → repository bands), cycle/violation/co-change edge styles, hover isolate, keyboard focus. |

@@ -1,4 +1,5 @@
 import type { RepoBundle, Route } from '../types'
+import { CommitTopicsPanel } from '../components/CommitTopicsPanel'
 import {
   ArrowRightIcon,
   ArrowUpRightIcon,
@@ -86,6 +87,13 @@ export function FindingsPage({ bundle, navigate }: FindingsPageProps) {
           </div>
         </div>
       </header>
+
+      <CommitTopicsPanel
+        key={`${summary.slug}:${meta.current_commit_sha}`}
+        slug={summary.slug}
+        snapshot={meta.current_commit_sha}
+        available={report.commit_topics_available === true}
+      />
 
       <section className="docket" aria-label="Findings ranked by priority">
         <div className="docket__labels" aria-hidden>

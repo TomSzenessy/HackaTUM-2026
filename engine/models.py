@@ -237,6 +237,30 @@ class AiAssistance(BaseModel):
     files: list[AiTouchedFile] = Field(default_factory=list)
 
 
+class CommitTopicEntry(BaseModel):
+    sha: str
+    subject: str
+    topic: int | None = None
+    files: list[str] = Field(default_factory=list)
+    skipped: Literal["mass_change", "no_files", "rename_only", "empty_subject", "generic_subject", "invalid_embedding"] | None = None
+
+
+class CommitTopicFile(BaseModel):
+    role: str
+    fan_in: int
+
+
+class CommitTopics(BaseModel):
+    schema_version: Literal[1] = 1
+    snapshot: str
+    embedding_backend: str | None = None
+    embedding_model: str | None = None
+    commit_url_prefix: str | None = None
+    shallow: bool = False
+    commits: list[CommitTopicEntry]
+    files: dict[str, CommitTopicFile]
+
+
 class ArchitectureReport(BaseModel):
     meta: ReportMeta
     health_scores: HealthScores
@@ -245,6 +269,7 @@ class ArchitectureReport(BaseModel):
     snapshot_diff: SnapshotDiff | None = None
     ai_assistance: AiAssistance | None = None
     file_inspections: dict[str, FileInspection] = Field(default_factory=dict)
+    commit_topics: CommitTopics | None = None
 
 
 # Type alias for code_snippets.json: { "<repo_relative_path>": "<full file content>" }

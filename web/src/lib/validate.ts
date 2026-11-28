@@ -1,4 +1,4 @@
-import type { RepoSummary, RepositoryReport } from '../types'
+import type { CommitTopicEntry, CommitTopicsExport, RepoSummary, RepositoryReport } from '../types'
 
 /** Thrown when a data file parses as JSON but does not match the web contract (#29). */
 export class ContractError extends Error {}
@@ -33,4 +33,29 @@ export function assertSummaries(value: unknown): asserts value is RepoSummary[] 
 
 export function assertSnippets(value: unknown): asserts value is Record<string, string> {
   need(isObject(value) && Object.values(value).every((v) => typeof v === 'string'), 'code_snippets.json is not a path -> text map')
+}
+
+const skipReasons: readonly CommitTopicEntry['skipped'][] = [
+  'mass_change', 'no_files', 'rename_only', 'empty_subject', 'generic_subject', 'invalid_embedding', null,
+]
+
+export function assertCommitTopics(value: unknown): asserts value is CommitTopicsExport {
+  need(isObject(value), 'commit topics are not an object')
+  const data = value as Record<string, unknown>
+  need(data.schema_version === 1 && typeof data.snapshot === 'string' && typeof data.shallow === 'boolean', 'invalid commit topics metadata')
+  need([data.embedding_backend, data.embedding_model].every((item) => item === null || typeof item === 'string'), 'invalid commit embedding provenance')
+  need(Array.isArray(data.commits), 'commit topics list missing')
+  for (const commit of data.commits as unknown[]) {
+    need(
+      isObject(commit) && typeof commit.sha === 'string' && typeof commit.subject === 'string'
+      && (commit.topic === null || (typeof commit.topic === 'number' && Number.isSafeInteger(commit.topic) && commit.topic > 0))
+      && Array.isArray(commit.files) && commit.files.every((file) => typeof file === 'string')
+      && skipReasons.includes(commit.skipped as CommitTopicEntry['skipped']),
+      'invalid commit topics entry'
+    )
+  }
+  need(isObject(data.files) && Object.values(data.files).every((file) =>
+    isObject(file) && typeof file.role === 'string' && Number.isSafeInteger(file.fan_in)
+    && (file.fan_in as number) >= 0
+  ), 'invalid commit topics file metadata')
 }

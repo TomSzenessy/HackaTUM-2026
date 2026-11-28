@@ -1,18 +1,30 @@
 import { useEffect, useState } from 'react'
-import type { RepoBundle, RepoSummary } from '../types'
-import { assertReport, assertSnippets, assertSummaries } from './validate'
+import type { CommitTopicsExport, RepoBundle, RepoSummary } from '../types'
+import { assertCommitTopics, assertReport, assertSnippets, assertSummaries } from './validate'
 
 const bundleCache = new Map<string, RepoBundle>()
 const inFlight = new Map<string, Promise<RepoBundle>>()
 
 const base = import.meta.env.BASE_URL
 
-async function fetchJson<T>(path: string): Promise<T> {
-  const response = await fetch(`${base}${path.replace(/^\//, '')}`)
+async function fetchJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const url = `${base}${path.replace(/^\//, '')}`
+  const response = signal ? await fetch(url, { signal }) : await fetch(url)
   if (!response.ok) {
     throw new Error(`Could not load ${path} (${response.status})`)
   }
   return (await response.json()) as T
+}
+
+export async function loadCommitTopics(
+  slug: string,
+  snapshot: string,
+  signal: AbortSignal
+): Promise<CommitTopicsExport> {
+  const value = await fetchJson<unknown>(`data/${encodeURIComponent(slug)}/commit_topics.json`, signal)
+  assertCommitTopics(value)
+  if (!value.snapshot.startsWith(snapshot)) throw new Error('Commit topics are from a different snapshot')
+  return value
 }
 
 export function useRepositories(): {

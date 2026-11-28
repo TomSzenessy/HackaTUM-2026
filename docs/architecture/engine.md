@@ -21,7 +21,7 @@ Flags below are the live `argparse` definitions; `--help` prints the same.
 | `--out PATH` | required | Output directory, e.g. `web/public/data/<slug>`; receives `report.json`, `code_snippets.json`, and the DuckDB file unless `--db` is given. |
 | `--db PATH` | `<out>/analysis.duckdb` | DuckDB database to write; rows are replaced per `--snapshot`. |
 | `--snapshot LABEL` | `HEAD` | Snapshot label used as the key of every DuckDB row and the report. |
-| `--max-commits N` | `2000` | Maximum Git commits scanned by forensics and by the snapshot diff. |
+| `--max-commits N` | `2000` | Positive bound for the non-merge Git history scanned by forensics, Commit topics, and snapshot diff. |
 | `--top-k N` | `10` | Findings kept in the ranked list; must be `>= 1`. |
 | `--no-llm` | off | Skip the LLM Judge; the deterministic fallback text is used and no request is made. |
 | `--model NAME` | `OPENAI_MODEL` from the environment or `.env`, else `gpt-4o-mini` | OpenAI-compatible model for the Judge (ignored with `--no-llm`). |
@@ -143,12 +143,41 @@ otherwise). It rewrites `report.json` in place, so run it after `ui_export`.
 | `--model NAME` | backend default | Embedding model. |
 | `--truncate-dim N` | `256` | Matryoshka truncation. |
 
+## Commit topics (#50)
+
+With embeddings enabled, the pipeline exports `commit_topics` in the native
+report. The web exporter writes it to `commit_topics.json` beside the web report
+and marks it with `commit_topics_available`. The bundle includes the analyzed
+snapshot SHA, actual embedding backend and model, shallow-history flag, GitHub
+commit link prefix when available, ordered commits and their topic IDs, and
+file roles and direct import counts. Commit subjects and file paths are
+included in the bundle. Review the data before sharing an export of a private
+repository. Choose `--embedding-backend local-tfidf` to keep embeddings local.
+
+The window counts all scanned non-merge commits, including skipped entries.
+Files are attributed to their current path across renames. Pure renames, commits
+over the existing 25-file cap, commits without analyzed files, empty or generic
+subjects, and invalid embeddings are excluded from topic evidence. A single
+embedding batch deduplicates identical subjects while preserving individual
+commit SHAs. Cosine similarity against each topic's first vector assigns
+topics newest-first at 0.82 for neural models or 0.25 for TF-IDF. The size
+of the exported corpus can affect TF-IDF weights. Browser window changes reuse
+the exported assignments, and vectors stay in the engine.
+
+The browser considers a logic file a candidate when two or more topics each
+have at least two commits touching it. The result is evidence of repeated
+changes across topics inferred from messages. Static roles exclude expected
+shared files such as application entry points and configuration. Import
+counts provide context for ordinary shared logic. Small or shallow history and
+vague commit subjects limit what this approach can show.
+
 ## Module map
 
 | Module | Responsibility |
 |---|---|
 | `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (the full native analysis; the web app reads the `ui_export.py` projection). |
 | `ai_evidence.py` | Git-declared AI assistance since a date (default 2025-03-01, `--ai-since`) (#8): commits whose `Co-authored-by:` trailers name an AI tool (Claude, Copilot, Cursor, Codex, Devin, Gemini, …) or whose author is an AI agent account; per tool, per month, per file, and average change size. Dependency/CI bots do not count. |
+| `commit_topics.py` | Assigns stable topic IDs to the bounded Git history and supplies the versioned evidence for the Findings commit window (#50). |
 | `validate_history.py` | Predictive validation (#9): runs the detector on a snapshot before `--before` (default 2025-03-01) and checks each ranked finding against HEAD (cut edges / import edges gone, file gone, or cyclomatic complexity down ≥ 20%), with the resolving commit (`git log -S` for imports, largest deletion for files); compares the top 10 with ranks 11–50 as a control. |
 | `rule_rediscovery.py` | Rule rediscovery (#11): infers each module's de facto public surface from where other modules' imports land (subpackages with ≥ 5% of incoming imports), compares it with declared module-API rules (agreement, share of imports inside the declared surface), and lists undeclared modules whose internals (service, repository, web, …) are imported from outside as candidate rules (`python -m engine.rule_rediscovery --repo <path>`). |
 | `stability.py` | Ranking-stability probe (#17): reruns the deterministic pipeline with several `--max-commits` values and reports the Jaccard similarity of the top-K finding sets (`python -m engine.stability --repo <path>`). |

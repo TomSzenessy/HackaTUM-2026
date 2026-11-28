@@ -14,6 +14,7 @@ from pathlib import Path
 
 from engine.config import DEFAULT_LLM_MODEL
 from engine.ai_evidence import analyze_ai_assistance
+from engine.commit_topics import build_commit_topics
 from engine.cost import estimate_tokens
 from engine.db import AnalysisDB
 from engine.envfile import get_setting
@@ -94,6 +95,7 @@ def run_pipeline(
     )
     comparison = compare_architectures(intended, graph)  # also flags the violating edges on `graph`
     declared_rules = intended.declared_origins()
+    roles = classify_roles(parsed_files)
 
     # Stage 4: Git forensics (churn + hidden co-change coupling)
     tracked_set = {pf.source.rel_path for pf in parsed_files}
@@ -109,6 +111,7 @@ def run_pipeline(
     # Persist into single embedded DuckDB (core + intended-architecture tables) + run Phase 3 Gatekeeper, Commit Clustering & File Inspector
     extra_findings = []
     file_inspections = {}
+    commit_topics = None
     db = AnalysisDB(db_file)
     try:
         db.clear_snapshot(snapshot)
@@ -187,6 +190,11 @@ def run_pipeline(
         db.insert_commit_history(git_data.commit_rows)
 
         if enable_embeddings:
+            commit_topics = build_commit_topics(
+                repo_root, snapshot, git_data, roles, graph.file_fan_in,
+                backend=embedding_backend, model=embedding_model,
+                base_url=embedding_url, truncate_dim=embedding_truncate_dim,
+            )
             extra_findings.extend(
                 detect_misplaced_methods(
                     db=db,
@@ -232,7 +240,7 @@ def run_pipeline(
 
     # Stage 5: Deterministic scoring, ruthless Top K selection, health scores, determinism hash
     base_findings = rank_top_findings(parsed_files, graph, git_data, top_k=top_k * 2)
-    merged = apply_precision_gate(base_findings + extra_findings, classify_roles(parsed_files))
+    merged = apply_precision_gate(base_findings + extra_findings, roles)
     det_findings = select_top_findings(merged, top_k)
 
     health_scores = compute_health_scores(parsed_files, graph, git_data)
@@ -280,6 +288,7 @@ def run_pipeline(
             else None
         ),
         file_inspections=file_inspections,
+        commit_topics=commit_topics,
     )
 
     # Phase 3 Bonus: Pre- vs. Post-March 2025 Snapshot Diff
@@ -319,7 +328,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", required=True, type=Path, help="Output directory (e.g. web/public/data/artemis)")
     parser.add_argument("--db", type=Path, default=None, help="Optional path to analysis.duckdb")
     parser.add_argument("--snapshot", default="HEAD", help="Git ref/snapshot label (default: HEAD)")
-    parser.add_argument("--max-commits", type=int, default=2000, help="Max git commits to scan")
+    parser.add_argument("--max-commits", type=_positive_int, default=2000, help="Max git commits to scan")
     parser.add_argument("--top-k", type=_positive_int, default=10, help="Number of top findings to keep (>= 1)")
     parser.add_argument("--no-llm", action="store_true", help="Skip LLM Judge call (deterministic fallback)")
     parser.add_argument("--no-embeddings", action="store_true", help="Disable Phase 3 selective embeddings & commit clustering")

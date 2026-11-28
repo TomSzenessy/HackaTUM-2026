@@ -18,6 +18,11 @@ Non-negotiables:
 2. Finding → map → exact source with zero friction (case file puts the cited line next to the claim).
 3. Progressive disclosure: deterministic facts first, judge diagnosis second, fix third.
 
+The Findings index opens commit topics in a disclosure. The numeric history
+window updates evidence immediately and keeps the same evidence visible while
+the user edits an incomplete value. Each candidate shows topic evidence and
+direct imports so a reviewer can judge the file's role in context.
+
 ## Design tokens
 
 Defined once as CSS custom properties in the `:root` block at the top of

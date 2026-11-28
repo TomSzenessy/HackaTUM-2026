@@ -335,8 +335,10 @@ def embed_texts_detailed(
             _warn_fallback("ollama", exc)
 
     # OpenAI-compatible `/v1/embeddings`
-    if resolved_backend == "openai" or resolved_url or (
-        api_key and get_setting("USE_REMOTE_EMBEDDINGS") == "1"
+    if resolved_backend != "local-tfidf" and (
+        resolved_backend == "openai"
+        or resolved_url
+        or (api_key and get_setting("USE_REMOTE_EMBEDDINGS") == "1")
     ):
         try:
             vecs = _embed_via_openai(
@@ -633,27 +635,38 @@ def detect_misplaced_methods(
     return findings[:max_findings]
 
 
+def assign_commit_topics(vectors: list[list[float]], similarity_threshold: float) -> list[int]:
+    """Assign topics in input order against their first vector, with stable ties."""
+    representatives: list[list[float]] = []
+    assignments = []
+    for vec in vectors:
+        best_idx = -1
+        best_sim = -1.0
+        for idx, representative in enumerate(representatives):
+            sim = cosine_similarity(vec, representative)
+            if sim > best_sim:
+                best_sim = sim
+                best_idx = idx
+        if best_idx < 0 or best_sim < similarity_threshold:
+            best_idx = len(representatives)
+            representatives.append(vec)
+        assignments.append(best_idx + 1)
+    return assignments
+
+
+def commit_topic_threshold(backend: str) -> float:
+    return 0.25 if backend == "local-tfidf" else 0.82
+
+
 def _cluster_commit_messages(
     messages: list[str],
     vecs: list[list[float]],
     similarity_threshold: float,
 ) -> list[list[str]]:
-    """Deterministic single-pass greedy medoid clustering over normalized commit embeddings."""
-    clusters: list[tuple[list[float], list[str]]] = []
-    for msg, vec in zip(messages, vecs):
-        best_idx = -1
-        best_sim = -1.0
-        for idx, (centroid, _) in enumerate(clusters):
-            sim = cosine_similarity(vec, centroid)
-            if sim > best_sim:
-                best_sim = sim
-                best_idx = idx
-        if best_idx >= 0 and best_sim >= similarity_threshold:
-            clusters[best_idx][1].append(msg)
-        else:
-            clusters.append((vec, [msg]))
-    clusters.sort(key=lambda c: (-len(c[1]), c[1][0]))
-    return [msgs for _, msgs in clusters]
+    clusters: dict[int, list[str]] = {}
+    for message, topic in zip(messages, assign_commit_topics(vecs, similarity_threshold)):
+        clusters.setdefault(topic, []).append(message)
+    return sorted(clusters.values(), key=lambda c: (-len(c), c[0]))
 
 
 def detect_divergent_change_clusters(
@@ -693,7 +706,7 @@ def detect_divergent_change_clusters(
             backend=embedding_backend,
             truncate_dim=truncate_dim,
         )
-        sim_threshold = 0.82 if batch.backend in ("local-st", "ollama", "openai") else 0.25
+        sim_threshold = commit_topic_threshold(batch.backend)
         clusters = _cluster_commit_messages(distinct_msgs, batch.vectors, sim_threshold)
         if len(clusters) < min_clusters:
             continue

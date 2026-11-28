@@ -25,7 +25,7 @@ from typing import Any, Literal
 from engine.cost import naive_llm_baseline
 from pydantic import BaseModel, Field
 
-from engine.models import ArchitectureReport, CodeSnippets
+from engine.models import ArchitectureReport, CodeSnippets, CommitTopics
 
 MAX_MODULES = 28  # beyond this the layered plate stops being readable; the rest fold per layer
 FILES_PER_MODULE = 12
@@ -474,12 +474,25 @@ class RepoManifestEntry(BaseModel):
     classification_label: str
 
 
-def write_ui_bundle(out_root: Path, report: dict[str, Any], snippets: dict[str, str], summary: dict[str, Any]) -> None:
-    """Write <out_root>/<slug>/{report,code_snippets}.json and upsert repositories.json."""
+def write_ui_bundle(
+    out_root: Path,
+    report: dict[str, Any],
+    snippets: dict[str, str],
+    summary: dict[str, Any],
+    *,
+    commit_topics: CommitTopics | None = None,
+) -> None:
+    """Write the web bundle, optional commit topics and repository manifest."""
     summary = RepoManifestEntry.model_validate(summary).model_dump()
     slug = summary["slug"]
     target = out_root / slug
     target.mkdir(parents=True, exist_ok=True)
+    topic_path = target / "commit_topics.json"
+    if commit_topics is not None:
+        topic_path.write_text(commit_topics.model_dump_json() + "\n", encoding="utf-8")
+        report = {**report, "commit_topics_available": True}
+    else:
+        topic_path.unlink(missing_ok=True)
     (target / "report.json").write_text(json.dumps(report, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
     (target / "code_snippets.json").write_text(json.dumps(snippets, indent=1, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
     index_path = out_root / "repositories.json"
@@ -508,7 +521,7 @@ def main(argv: list[str] | None = None) -> int:
     ui, ui_snippets, summary = build_ui_bundle(
         report, snippets, slug=args.slug, name=args.name, description=args.description, repo_root=args.repo_root
     )
-    write_ui_bundle(args.out, ui, ui_snippets, summary)
+    write_ui_bundle(args.out, ui, ui_snippets, summary, commit_topics=report.commit_topics)
     size = (args.out / args.slug / "report.json").stat().st_size
     print(f"[checkgpt] wrote {args.out / args.slug} ({size / 1024:.0f} KiB report, {len(ui['findings'])} findings)")
     return 0

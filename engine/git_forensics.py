@@ -25,6 +25,15 @@ class CoChangePair:
     confidence: float  # shared_commits / min(commits_a, commits_b)
 
 
+@dataclass(frozen=True)
+class HistoryCommit:
+    sha: str
+    subject: str
+    files: list[str]
+    mass_change: bool
+    rename_only: bool
+
+
 @dataclass
 class GitForensics:
     commit_sha: str
@@ -34,12 +43,14 @@ class GitForensics:
     # Rows ready for DuckDB commit_history table:
     # (snapshot, file_path, commit_hash, timestamp, message, co_changed_files)
     commit_rows: list[tuple[str, str, str, str, str, list[str]]] = field(default_factory=list)
+    commits: list[HistoryCommit] | None = None
+    shallow: bool = False
 
 
-def get_head_sha(repo_root: Path, ref: str = "HEAD") -> str:
+def get_head_sha(repo_root: Path, ref: str = "HEAD", *, full: bool = False) -> str:
     try:
         res = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--short=12", ref],
+            ["git", "-C", str(repo_root), "rev-parse", "--verify", *([] if full else ["--short=12"]), f"{ref}^{{commit}}"],
             capture_output=True,
             text=True,
             check=True,
@@ -85,13 +96,13 @@ def analyze_git_history(
     """Parse git log in a single pass to compute per-file churn and hidden co-change coupling."""
     sha = get_head_sha(repo_root, snapshot)
     try:
-        inside = subprocess.run(
-            ["git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree"],
+        repo_status = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree", "--is-shallow-repository"],
             capture_output=True, text=True, timeout=10,
-        ).stdout.strip() == "true"
+        ).stdout.splitlines()
     except Exception:
-        inside = False
-    if not inside:
+        repo_status = []
+    if not repo_status or repo_status[0] != "true":
         return GitForensics(commit_sha=sha)
 
     # --relative: a --repo pointing at a subdirectory gets paths relative to it (#26).
@@ -124,6 +135,8 @@ def analyze_git_history(
         _warn(f"git log timed out after {GIT_LOG_TIMEOUT_SECONDS}s; churn and co-change are empty for this run")
         return GitForensics(commit_sha=sha)
     except subprocess.CalledProcessError as exc:
+        if sha == "unknown" and "does not have any commits yet" in (exc.stderr or ""):
+            return GitForensics(commit_sha=sha, commits=[])
         _warn(f"git log failed ({exc.returncode}); churn and co-change are empty for this run")
         return GitForensics(commit_sha=sha)
 
@@ -131,16 +144,27 @@ def analyze_git_history(
     file_lines: Counter[str] = Counter()
     pair_counts: Counter[tuple[str, str]] = Counter()
     commit_rows: list[tuple[str, str, str, str, str, list[str]]] = []
+    commits: list[HistoryCommit] = []
 
     current_hash = ""
     current_ts = ""
     current_msg = ""
     current_files: list[str] = []
+    topic_files: set[str] = set()
+    changed_paths: set[str] = set()
     renamed_to: dict[str, str] = {}
 
     def flush_commit() -> None:
-        if not current_hash or not current_files:
+        if not current_hash:
             return
+        mass_change = len(changed_paths) > COCHANGE_MAX_FILES_PER_COMMIT
+        commits.append(HistoryCommit(
+            sha=current_hash,
+            subject=current_msg.strip(),
+            files=[] if mass_change else sorted(topic_files),
+            mass_change=mass_change,
+            rename_only=bool(current_files) and not topic_files,
+        ))
         unique_files = sorted(set(current_files))
         for f in unique_files:
             file_churn[f] += 1
@@ -160,6 +184,8 @@ def analyze_git_history(
             current_ts = parts[1] if len(parts) > 1 else ""
             current_msg = parts[2] if len(parts) > 2 else ""
             current_files = []
+            topic_files = set()
+            changed_paths = set()
             continue
 
         if not line.strip():
@@ -169,12 +195,15 @@ def analyze_git_history(
         if len(cols) == 3:
             added, deleted, raw_path = cols
             current, previous = parse_numstat_path(raw_path)
+            changed_paths.add(current)
             # Newest-first log: a file's history before a rename is credited to its current name.
             path = renamed_to.get(current, current)
             if previous is not None:
                 renamed_to[previous] = path
             if path in tracked_files:
                 current_files.append(path)
+                if previous is None or (added, deleted) != ("0", "0"):
+                    topic_files.add(path)
                 if added.isdigit():
                     file_lines[path] += int(added)
                 if deleted.isdigit():
@@ -206,4 +235,6 @@ def analyze_git_history(
         file_lines_changed=dict(file_lines),
         cochange_pairs=cochange_pairs,
         commit_rows=commit_rows,
+        commits=commits,
+        shallow=repo_status[1:2] == ["true"],
     )

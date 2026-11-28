@@ -45,6 +45,11 @@ def test_renamed_and_non_ascii_files_keep_history_from_subdirectory(tmp_path: Pa
     assert data.file_churn["src/New.java"] == 4  # 3 edits before the rename + the rename itself
     assert data.file_churn["src/Über.java"] == 3
     assert any({p.file_a, p.file_b} == {"src/New.java", "src/Über.java"} for p in data.cochange_pairs)
+    assert data.commits is not None
+    assert data.commits[0].rename_only
+    assert data.commits[0].files == []
+    assert data.commits[1].files == ["src/New.java", "src/Über.java"]
+    assert len(analyze_git_history(sub, {"src/New.java"}, set(), max_commits=2).commits or []) == 2
 
 
 def test_top_k_zero_is_rejected(tmp_path: Path) -> None:

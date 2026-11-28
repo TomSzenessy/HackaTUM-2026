@@ -289,6 +289,25 @@ export interface SemanticInsights {
   concept_queries: SemanticConceptQuery[]
 }
 
+export interface CommitTopicEntry {
+  sha: string
+  subject: string
+  topic: number | null
+  files: string[]
+  skipped: 'mass_change' | 'no_files' | 'rename_only' | 'empty_subject' | 'generic_subject' | 'invalid_embedding' | null
+}
+
+export interface CommitTopicsExport {
+  schema_version: 1
+  snapshot: string
+  embedding_backend: string | null
+  embedding_model: string | null
+  commit_url_prefix?: string | null
+  shallow: boolean
+  commits: CommitTopicEntry[]
+  files: Record<string, { role: string; fan_in: number }>
+}
+
 export interface RepositoryReport {
   meta: RepoMeta
   health_scores: HealthScores
@@ -301,6 +320,7 @@ export interface RepositoryReport {
   snapshot_diff: SnapshotDiff
   file_inspections?: Record<string, FileInspection>
   semantic_insights?: SemanticInsights
+  commit_topics_available?: boolean
 }
 
 export type CodeSnippets = Record<string, string>
