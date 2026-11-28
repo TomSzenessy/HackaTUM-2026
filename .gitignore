@@ -55,3 +55,4 @@ playwright-report/
 *.duckdb
 *.duckdb.wal
 .cache/
+web/.vite/

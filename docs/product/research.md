@@ -1,6 +1,7 @@
 # Product research and references
 
 <!-- index: design | Comparable architecture analysis tools, design references, and checkGPT positioning | Scoping features or evaluating architectural visualization trade-offs. -->
+<!-- covers: docs/product/features.csv -->
 
 ## Target benchmark & reference sources
 
