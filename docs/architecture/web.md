@@ -96,13 +96,13 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/find
 
 ```bash
 cd web && npm ci
-npm test                      # Vitest (`vitest run`, config in vite.config.ts): format, router, tokenizer, contrast tokens, repo-switch race, CodeViewer
+npm test                      # type-checks tests (tsconfig.test.json), then Vitest (`vitest run`, config in vite.config.ts): format, router, tokenizer, contrast tokens, repo-switch race, CodeViewer; part of `make verify`
 npm run build                 # strict tsc --noEmit (app + node configs) && vite build; no tsbuildinfo, no chunk over 500 kB
 npx vite --port 4199 --strictPort                           # dev server (4100 is the default `npm run dev` port)
 QA_BASE=http://127.0.0.1:4199 QA_VIEWPORT=1280x768 node scripts/qa.mjs   # repeat with QA_VIEWPORT=375x667
 ```
 
-`qa.mjs` is data-driven: it reads `public/data/repositories.json` and each repo's
+`qa.mjs` exits non-zero on any failure, console error or uncaught page error. `qa.mjs` is data-driven: it reads `public/data/repositories.json` and each repo's
 `report.json`, then checks every view and every finding's case file (one `<h1>`,
 no horizontal overflow, text contrast, highlighted evidence, windowed code rows),
 keyboard Tab+Enter on the findings index, `aria-pressed`, palette, repo switching

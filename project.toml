@@ -232,7 +232,7 @@ owner = "TomSzenessy"
 status = "active"
 quality_oracle = "Strict TypeScript compile + Vite production bundle plus live interactive verification of graph overlays, Top 10 findings, code viewer drawer, and Pre/Post-March 2025 diff"
 setup = [["npm", "ci", "--ignore-scripts"]]
-verification = [["npm", "run", "build"]]
+verification = [["npm", "run", "build"], ["npm", "test"]]
 
 [surfaces.preview]
 command = ["npm", "run", "dev", "--", "--port", "{port}", "--strictPort"]
