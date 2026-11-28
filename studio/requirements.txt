@@ -1,0 +1,4 @@
+# The studio reuses the engine, so it needs everything the engine needs.
+-r ../engine/requirements.txt
+numpy>=1.26
+scikit-learn>=1.4
