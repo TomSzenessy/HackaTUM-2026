@@ -23,6 +23,8 @@ Every criterion page explains what is counted, labels `Good` / `Watch` threshold
 and shows the live 0–100 score formula and weight contribution directly in **How it is measured & scored**.
 Arrows on a file page run from what it imports, through the file, to what imports it. Counts from Git
 history name the time span they cover.
+The History risk chart lists files above both thresholds with direct links and
+explains the shaded area, including when no files meet both thresholds.
 Chart labels appear when their full names fit. Hover, Tab, or tap a mark to read its name and details.
 On touch screens, tap a chart action or a file dependency a second time to open it.
 The map legend sits below the map on phones. Use its buttons to isolate a group.

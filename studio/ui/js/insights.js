@@ -281,7 +281,8 @@
         : CG.empty("No two files were changed together often enough."));
     return h("div", { class: "view" }, intro,
       evolutionCard(repo),
-      h("div", { class: "card stack" }, h("div", { class: "row between" }, h("h2", {}, "Commits per month"), hasAi ? CG.legend([["var(--accent)", "all commits"], ["var(--ai)", "AI-declared commits"]]) : null), timeline),
+      h("div", { class: "card stack" }, h("div", { class: "row between" }, h("h2", {}, "Commits per month"), hasAi ? CG.legend([["var(--accent)", "all commits"], ["var(--ai)", "AI-declared commits"]]) : null),
+        months.length ? [h("p", { class: "small muted" }, `Each bar counts commits that touched analysed files, from ${months[0][0]} to ${months.at(-1)[0]}.`), timeline] : CG.empty("No monthly counts are available.")),
       aiEvidenceCard(repo),
       commitTopicsCard(repo),
       changed.length ? h("div", { class: "card stack" }, h("h2", {}, "Where change meets complexity"), CG.riskChart(changed)) : null,

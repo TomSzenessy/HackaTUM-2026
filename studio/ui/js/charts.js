@@ -94,40 +94,53 @@
   });
 
   /* One dot per changed file: further right = changed more often, higher = harder to read. */
-  CG.riskChart = (ids) => CG.responsive((W) => {
+  CG.riskChart = (ids) => {
     const repo = CG.state.repo, f = repo.files, limit = repo.meta.options.cognitiveLimit, hot = repo.meta.options.hotChurn;
-    const H = W < 560 ? 320 : 400, left = 44, bottom = 36, top = 8;
-    const maxX = Math.max(hot * 2, d3.max(ids, (i) => f.churn[i]) || 1), maxY = 1.25 * Math.max(limit * 2, d3.max(ids, (i) => f.cog[i]) || 1);
-    const x = d3.scaleSqrt([0, maxX], [left, W - 10]), y = d3.scaleSqrt([0, maxY], [H - bottom, top]);
     const risky = (i) => f.churn[i] >= hot && f.cog[i] > limit;
-    const corner = (text, cx, cy, anchor, strong) => s("text", { class: strong ? "" : "muted-t", x: cx, y: cy, "text-anchor": anchor, "font-size": 11, "font-weight": 600, style: strong ? "fill:var(--bad)" : "" }, text);
-    /* two corner names share a line only when both fit; the red corner always keeps its name */
-    const both = (a, b) => CG.textWidth(a, 11, 600) + CG.textWidth(b, 11, 600) + 40 < W - left;
-    const placed = [];
-    const names = [...ids].filter(risky).sort((a, b) => f.churn[b] * f.cog[b] - f.churn[a] * f.cog[a]).slice(0, 8).map((i) => {
-      const text = base(f.path[i]), w = CG.textWidth(text, 11, 600), px = x(f.churn[i]), py = y(f.cog[i]);
-      const lx = px + w + 12 > W ? px - w - 9 : px + 9;
-      if (lx < left || lx + w > W - 4 || py < top + 30 || py > H - bottom - 23) return null;
-      if (placed.some((q) => lx < q[0] + q[2] && lx + w > q[0] && Math.abs(py - q[1]) < 14)) return null;
-      placed.push([lx, py, w]);
-      return s("text", { class: "halo", x: lx, y: py + 4, "font-size": 11, "font-weight": 600, style: "pointer-events:none" }, text);
+    const priorities = ids.filter(risky).sort((a, b) => f.churn[b] * f.cog[b] - f.churn[a] * f.cog[a]);
+    const chart = CG.responsive((W) => {
+      const H = W < 560 ? 320 : 400, left = 44, bottom = 36, top = 8;
+      const maxX = Math.max(hot * 2, d3.max(ids, (i) => f.churn[i]) || 1), maxY = 1.25 * Math.max(limit * 2, d3.max(ids, (i) => f.cog[i]) || 1);
+      const x = d3.scaleSqrt([0, maxX], [left, W - 10]), y = d3.scaleSqrt([0, maxY], [H - bottom, top]);
+      const corner = (text, cx, cy, anchor, strong) => s("text", { class: strong ? "" : "muted-t", x: cx, y: cy, "text-anchor": anchor, "font-size": 11, "font-weight": 600, style: strong ? "fill:var(--bad)" : "" }, text);
+      /* two corner names share a line only when both fit; the red corner always keeps its name */
+      const both = (a, b) => CG.textWidth(a, 11, 600) + CG.textWidth(b, 11, 600) + 40 < W - left;
+      const placed = [];
+      const names = priorities.slice(0, 8).map((i) => {
+        const text = base(f.path[i]), w = CG.textWidth(text, 11, 600), px = x(f.churn[i]), py = y(f.cog[i]);
+        const lx = px + w + 12 > W ? px - w - 9 : px + 9;
+        if (lx < left || lx + w > W - 4 || py < top + 30 || py > H - bottom - 23) return null;
+        if (placed.some((q) => lx < q[0] + q[2] && lx + w > q[0] && Math.abs(py - q[1]) < 14)) return null;
+        placed.push([lx, py, w]);
+        return s("text", { class: "halo", x: lx, y: py + 4, "font-size": 11, "font-weight": 600, style: "pointer-events:none" }, text);
+      });
+      return s("svg", { width: W, height: H },
+        s("rect", { x: x(hot), y: top, width: W - 10 - x(hot), height: y(limit) - top, rx: 8, style: "fill:var(--bad-soft)" }),
+        s("line", { x1: x(hot), x2: x(hot), y1: top, y2: H - bottom, style: "stroke:var(--line)", "stroke-dasharray": "4 4" }),
+        s("line", { x1: left, x2: W - 10, y1: y(limit), y2: y(limit), style: "stroke:var(--line)", "stroke-dasharray": "4 4" }),
+        x.ticks(W < 560 ? 5 : 8).map((t) => s("text", { class: "muted-t", x: x(t), y: H - bottom + 14, "text-anchor": "middle", "font-size": 10 }, t)),
+        y.ticks(6).map((t) => s("text", { class: "muted-t", x: left - 6, y: y(t) + 3, "text-anchor": "end", "font-size": 10 }, t)),
+        s("text", { class: "muted-t", x: (W + left) / 2, y: H - 4, "text-anchor": "middle", "font-size": 11 }, "how often the file was changed →"),
+        s("text", { class: "muted-t", x: 11, y: (H - bottom) / 2, "text-anchor": "middle", "font-size": 11, transform: `rotate(-90 11 ${(H - bottom) / 2})` }, "how hard its hardest method is →"),
+        ids.map((i) => {
+          const bad = risky(i);
+          return CG.hover(s("circle", { class: "clickable", "aria-label": f.path[i], cx: x(f.churn[i]), cy: y(f.cog[i]), r: bad ? 5.5 : 3, style: `fill:${bad ? "var(--bad)" : "var(--accent)"};opacity:${bad ? 0.9 : 0.4}`, onclick: () => CG.openFile(i) }),
+            () => CG.fileCard(i, { rows: [["Changed", `${fmt(f.churn[i])} times ${repo.window.phrase}`], ["Hardest method", `scores ${f.cog[i]} (limit ${limit})`], ["Meaning", bad ? "hard to read and changed often: simplify first" : f.cog[i] > limit ? "hard to read but rarely changed" : f.churn[i] >= hot ? "changed often but easy to read" : "calm and readable"]] }));
+        }),
+        corner("hard and busy: fix first", W - 18, top + 16, "end", true), both("hard, rarely changed", "hard and busy: fix first") ? corner("hard, rarely changed", left + 8, top + 16, "start") : null,
+        corner("easy, changed often", W - 18, H - bottom - 8, "end"), both("easy and calm", "easy, changed often") ? corner("easy and calm", left + 8, H - bottom - 8, "start") : null, names);
     });
-    return s("svg", { width: W, height: H },
-      s("rect", { x: x(hot), y: top, width: W - 10 - x(hot), height: y(limit) - top, rx: 8, style: "fill:var(--bad-soft)" }),
-      s("line", { x1: x(hot), x2: x(hot), y1: top, y2: H - bottom, style: "stroke:var(--line)", "stroke-dasharray": "4 4" }),
-      s("line", { x1: left, x2: W - 10, y1: y(limit), y2: y(limit), style: "stroke:var(--line)", "stroke-dasharray": "4 4" }),
-      x.ticks(W < 560 ? 5 : 8).map((t) => s("text", { class: "muted-t", x: x(t), y: H - bottom + 14, "text-anchor": "middle", "font-size": 10 }, t)),
-      y.ticks(6).map((t) => s("text", { class: "muted-t", x: left - 6, y: y(t) + 3, "text-anchor": "end", "font-size": 10 }, t)),
-      s("text", { class: "muted-t", x: (W + left) / 2, y: H - 4, "text-anchor": "middle", "font-size": 11 }, "how often the file was changed →"),
-      s("text", { class: "muted-t", x: 11, y: (H - bottom) / 2, "text-anchor": "middle", "font-size": 11, transform: `rotate(-90 11 ${(H - bottom) / 2})` }, "how hard its hardest method is →"),
-      ids.map((i) => {
-        const bad = risky(i);
-        return CG.hover(s("circle", { class: "clickable", "aria-label": f.path[i], cx: x(f.churn[i]), cy: y(f.cog[i]), r: bad ? 5.5 : 3, style: `fill:${bad ? "var(--bad)" : "var(--accent)"};opacity:${bad ? 0.9 : 0.4}`, onclick: () => CG.openFile(i) }),
-          () => CG.fileCard(i, { rows: [["Changed", `${fmt(f.churn[i])} times ${repo.window.phrase}`], ["Hardest method", `scores ${f.cog[i]} (limit ${limit})`], ["Meaning", bad ? "hard to read and changed often: simplify first" : f.cog[i] > limit ? "hard to read but rarely changed" : f.churn[i] >= hot ? "changed often but easy to read" : "calm and readable"]] }));
-      }),
-      corner("hard and busy: fix first", W - 18, top + 16, "end", true), both("hard, rarely changed", "hard and busy: fix first") ? corner("hard, rarely changed", left + 8, top + 16, "start") : null,
-      corner("easy, changed often", W - 18, H - bottom - 8, "end"), both("easy and calm", "easy, changed often") ? corner("easy and calm", left + 8, H - bottom - 8, "start") : null, names);
-  });
+    return [
+      h("p", { class: "small muted" }, `Each dot is one file. The chart compares how often it changed ${repo.window.phrase} with how hard its hardest method is to follow. The shaded area starts at ${plural(hot, "change")} and a difficulty score above ${fmt(limit)}.`),
+      chart,
+      priorities.length ? h("div", { class: "stack tight" },
+        h("h3", {}, "Files to inspect first"),
+        priorities.slice(0, 5).map((i) => h("div", { class: "row between" },
+          h("a", { class: "wrap", href: CG.fileHref(i) }, f.path[i]),
+          h("span", { class: "small muted" }, `${plural(f.churn[i], "change")} · difficulty ${fmt(f.cog[i])}`))))
+        : CG.empty("No file meets both thresholds in this time window."),
+    ];
+  };
 
   /* Forbidden directions between two sets of names: the width is the number of imports. */
   CG.flowDiagram = (flows, onpick) => CG.responsive((width) => {
