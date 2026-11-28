@@ -55,7 +55,9 @@
       f.ai?.diagnosis ? h("div", { class: "aibox stack" }, h("div", { class: "row between" }, h("span", { class: "tag" }, "AI review"), h("span", { class: "small muted" }, `${repo.meta.llm} · check before acting`)),
         h("p", {}, f.ai.diagnosis), h("p", {}, h("b", {}, "Suggested change: "), f.ai.fix)) : null,
       f.code.length ? h("div", { class: "stack" }, h("h2", {}, "Proof in the code"), h("div", { class: f.pair && f.code.length === 2 ? "grid2" : "stack" }, f.code.map((c) => CG.code(c, { height: 320 })))) : null,
-      f.files.length > 1 ? h("div", { class: "stack" }, h("h3", {}, `${f.files.length} files involved`), h("div", { class: "row" }, f.files.slice(0, 24).map(CG.fileChip))) : null,
+      f.files.length ? h("details", {}, h("summary", {}, `Open source for ${plural(f.files.length, "involved file")}`),
+        h("ul", { class: "plain" }, f.files.map((i) => h("li", { class: "wrap" },
+          h("a", { href: CG.codeHref(paths[i]) }, paths[i]))))) : null,
       f.commits?.length ? h("details", {}, h("summary", {}, f.c === "hidden" ? "Commits that changed both files" : "Latest commits"),
         h("div", { class: "list" }, f.commits.map(([date, message]) => h("div", { class: "item commit" }, h("span", { class: "small muted num" }, date), h("span", {}, message))))) : null,
       h("details", {}, h("summary", {}, "Why it ranks here"), h("div", { style: "margin-top:10px" }, priorityBars(f))));

@@ -862,27 +862,32 @@ def snapshot_code(units, src, line_of, paths, core, budget):
     out = {"files": {}, "compare": {}}
     spent = 0
 
-    def keep(path):
+    def keep_optional(path):
         nonlocal spent
         if path in out["files"]:
             return True
         text = src.text(path)
-        if len(text) > 120_000 or spent + len(text) > budget:
+        size = len(text.encode("utf-8"))
+        if size > 120_000 or spent + size > budget:
             return False
         out["files"][path] = text
-        spent += len(text)
+        spent += size
         return True
+
+    for finding in core["findings"]:
+        required = [paths[index] for index in finding["files"]]
+        required.extend(block["file"] for block in finding["code"])
+        for path in required:
+            if path not in out["files"]:
+                out["files"][path] = src.text(path)
 
     pairs = [f["pair"] for f in core["findings"] if f.get("pair")]
     edges = {(a, b) for a, b, _ in core["edges"]}
     pairs += sorted([a, b] for a, b in edges if a < b and (b, a) in edges)[:12]
     for a, b in pairs:
         pa, pb = paths[a], paths[b]
-        if keep(pa) and keep(pb):
+        if keep_optional(pa) and keep_optional(pb):
             out["compare"][f"{a}|{b}"] = compare.compare(units[pa], units[pb], src.lines(pa), src.lines(pb), line_of)
-    for finding in core["findings"]:
-        for block in finding["code"]:
-            keep(block["file"])
     return out
 
 

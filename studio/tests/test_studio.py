@@ -81,6 +81,20 @@ def test_source_snapshot_holds_whole_files(analysed, shop):
         assert (shop / rel).read_text().rstrip("\n") == ("\n".join(text) if isinstance(text, list) else text).rstrip("\n")
 
 
+def test_static_snapshot_keeps_all_finding_sources_with_no_optional_budget(workspace, shop):
+    slug = pipeline.run(local=str(shop), overrides={**OFFLINE, "snapshotBytes": 0})
+    data = report(slug)
+    main = data["main"]
+    paths = main["files"]["path"]
+    required = {paths[index] for finding in main["findings"] for index in finding["files"]}
+    required.update(block["file"] for finding in main["findings"] for block in finding["code"])
+    assert required and set(paths) - required
+    assert data["code"]["files"] == {path: (shop / path).read_text() for path in required}
+    a, b = (paths.index(path) for path in ("shop/orders/order.py", "shop/billing/invoice.py"))
+    paired = data["code"]["compare"].get(f"{a}|{b}") or data["code"]["compare"][f"{b}|{a}"]
+    assert paired["links"].keys() == {"a", "b"}
+
+
 def test_comparison_marks_the_link_and_the_shared_passage(shop):
     units, lines = {}, {}
     for rel in ("shop/orders/order.py", "shop/billing/invoice.py"):
