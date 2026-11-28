@@ -117,6 +117,7 @@ export default function App() {
             <AtlasPage
               bundle={bundle}
               initialModuleId={route.moduleId}
+              initialFileId={route.fileId}
               navigate={navigate}
             />
           )}

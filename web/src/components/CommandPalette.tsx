@@ -26,21 +26,21 @@ interface CommandPaletteProps {
 
 interface Command {
   id: string
-  group: 'Go to' | 'Findings' | 'Modules' | 'Repositories'
+  group: 'Go to' | 'Findings' | 'Files' | 'Modules' | 'Repositories'
   label: string
   description: string
   hint?: string
-  icon: 'overview' | 'atlas' | 'findings' | 'evolution' | 'finding' | 'module' | 'repo'
+  icon: 'overview' | 'atlas' | 'findings' | 'evolution' | 'finding' | 'module' | 'file' | 'repo'
   keywords: string
   action: () => void
 }
 
-const groupOrder: Command['group'][] = ['Go to', 'Findings', 'Modules', 'Repositories']
+const groupOrder: Command['group'][] = ['Go to', 'Findings', 'Files', 'Modules', 'Repositories']
 
 function CommandGlyph({ kind }: { kind: Command['icon'] }) {
   if (kind === 'overview') return <OverviewIcon size={17} />
   if (kind === 'atlas' || kind === 'module') return <AtlasIcon size={17} />
-  if (kind === 'findings' || kind === 'finding') return <FindingsIcon size={17} />
+  if (kind === 'findings' || kind === 'finding' || kind === 'file') return <FindingsIcon size={17} />
   if (kind === 'evolution') return <EvolutionIcon size={17} />
   return <span className="palette-repo-glyph">R</span>
 }
@@ -136,6 +136,28 @@ export function CommandPalette({
       ),
     }))
 
+    const inspections = report.file_inspections ?? {}
+    const files: Command[] = report.graph.files.map((file) => {
+      const insp = inspections[file.id]
+      const symText = insp?.symbols?.map((s) => s.name).join(' ') ?? ''
+      const docText = insp?.related_docs?.map((d) => `${d.title} ${d.path}`).join(' ') ?? ''
+      const peerText = insp?.similar_files?.map((p) => p.label).join(' ') ?? ''
+      const blast = file.blast_radius?.files ?? 0
+      const name = file.path.split('/').pop() ?? file.path
+      return {
+        id: `file-${file.id}`,
+        group: 'Files',
+        label: name,
+        description: `${file.path}${blast ? ` · blast ${blast} files` : ''}`,
+        hint: `hotspot ${file.hotspot_score}`,
+        icon: 'file',
+        keywords: `${file.path} ${file.language} ${symText} ${docText} ${peerText}`,
+        action: closeAnd(() =>
+          navigate({ repo: currentRepo.slug, name: 'files', fileId: file.id })
+        ),
+      }
+    })
+
     const repos: Command[] = repositories
       .filter((repo) => repo.slug !== currentRepo.slug)
       .map((repo) => ({
@@ -149,7 +171,7 @@ export function CommandPalette({
         action: closeAnd(() => navigate({ repo: repo.slug, name: 'overview' })),
       }))
 
-    return [...goTo, ...findings, ...modules, ...repos]
+    return [...goTo, ...findings, ...files, ...modules, ...repos]
   }, [report, repositories, currentRepo, navigate, onClose])
 
   const normalized = query.trim().toLowerCase()

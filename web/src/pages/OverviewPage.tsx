@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react'
-import type { RepoBundle, RepoSummary, Route } from '../types'
+import { useState, type ReactNode } from 'react'
+import type { RepoBundle, RepoSummary, Route, SemanticInsights } from '../types'
 import { ArchitectureMap } from '../components/ArchitectureMap'
 import {
   ArrowRightIcon,
@@ -15,6 +15,7 @@ import {
   SeverityMark,
 } from '../components/Primitives'
 import {
+  basename,
   categoryShort,
   classificationLabels,
   cn,
@@ -262,6 +263,14 @@ export function OverviewPage({ bundle, navigate }: OverviewPageProps) {
         </aside>
       </div>
 
+      {report.semantic_insights && (
+        <SemanticRadar
+          insights={report.semantic_insights}
+          repoSlug={summary.slug}
+          navigate={navigate}
+        />
+      )}
+
       <button
         type="button"
         className="evolution-teaser"
@@ -337,6 +346,177 @@ export function OverviewPage({ bundle, navigate }: OverviewPageProps) {
         </div>
       </footer>
     </main>
+  )
+}
+
+function SemanticRadar({
+  insights,
+  repoSlug,
+  navigate,
+}: {
+  insights: SemanticInsights
+  repoSlug: string
+  navigate: (route: Route) => void
+}) {
+  const [activeConcept, setActiveConcept] = useState(0)
+  const concept = insights.concept_queries[activeConcept] ?? null
+
+  return (
+    <section className="semantic-radar" aria-label="Semantic bottleneck radar">
+      <header className="semantic-radar__head">
+        <div>
+          <span className="eyebrow">01B / Semantic bottleneck radar</span>
+          <h2 className="semantic-radar__title">
+            What embeddings reveal <em>beyond imports.</em>
+          </h2>
+        </div>
+        <span className="semantic-radar__badge mono">
+          <SparkIcon size={13} />
+          {insights.model} · {insights.dimensions}d · {insights.embedded_files} files &amp;{' '}
+          {insights.embedded_docs} docs
+        </span>
+      </header>
+
+      {insights.concept_queries.length > 0 && (
+        <div className="semantic-concepts">
+          <div className="semantic-concepts__bar" role="group" aria-label="Neural concept explorer">
+            <span className="eyebrow">Ask by concept:</span>
+            {insights.concept_queries.map((q, idx) => (
+              <button
+                type="button"
+                key={q.label}
+                className={cn('concept-pill', idx === activeConcept && 'is-active')}
+                aria-pressed={idx === activeConcept}
+                onClick={() => setActiveConcept(idx)}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
+          {concept && (
+            <div className="semantic-concepts__hits">
+              {concept.hits.map((hit) => (
+                <button
+                  type="button"
+                  key={hit.file_id}
+                  className="concept-hit"
+                  onClick={() => navigate({ repo: repoSlug, name: 'files', fileId: hit.file_id })}
+                >
+                  <div className="concept-hit__top">
+                    <strong>{basename(hit.file_id)}</strong>
+                    <span className="mono concept-hit__pct">
+                      {Math.round(hit.similarity * 100)}%
+                    </span>
+                  </div>
+                  <div className="concept-hit__meta">
+                    <span>{hit.module_name}</span>
+                    {hit.blast_files > 0 && (
+                      <span className="concept-hit__blast">
+                        breaks {formatNumber(hit.blast_files)} files
+                      </span>
+                    )}
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="semantic-radar__grid">
+        <div className="semantic-card">
+          <div className="semantic-card__head">
+            <div>
+              <span className="eyebrow">Cross-module semantic twins</span>
+              <h3>Near-duplicate logic split across different modules</h3>
+            </div>
+            <span className="mono">{insights.cross_module_twins.length}</span>
+          </div>
+          <p className="semantic-card__note">
+            Files in separate modules doing almost the same job — fixing a bug in one often means
+            forgetting the other. Click either file to open its X-Ray.
+          </p>
+          <div className="semantic-list">
+            {insights.cross_module_twins.slice(0, 4).map((twin) => (
+              <div className="semantic-row" key={`${twin.file_a}::${twin.file_b}`}>
+                <div className="semantic-row__top">
+                  <span className="semantic-pill semantic-pill--match mono">
+                    {Math.round(twin.similarity * 100)}% similar
+                  </span>
+                  <span className="semantic-pill">
+                    {twin.has_direct_import ? 'Direct import' : 'Zero direct import'}
+                  </span>
+                  {twin.blast_files_combined > 0 && (
+                    <span className="semantic-row__blast mono">
+                      blast {formatNumber(twin.blast_files_combined)}
+                    </span>
+                  )}
+                </div>
+                <div className="semantic-twin-links">
+                  <button
+                    type="button"
+                    className="semantic-file-btn"
+                    onClick={() => navigate({ repo: repoSlug, name: 'files', fileId: twin.file_a })}
+                  >
+                    <strong>{basename(twin.file_a)}</strong>
+                    <span>{twin.module_a_name}</span>
+                  </button>
+                  <span className="semantic-twin-sep" aria-hidden>↔</span>
+                  <button
+                    type="button"
+                    className="semantic-file-btn"
+                    onClick={() => navigate({ repo: repoSlug, name: 'files', fileId: twin.file_b })}
+                  >
+                    <strong>{basename(twin.file_b)}</strong>
+                    <span>{twin.module_b_name}</span>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="semantic-card">
+          <div className="semantic-card__head">
+            <div>
+              <span className="eyebrow">Undocumented bottlenecks</span>
+              <h3>High blast-radius files with weak doc coverage</h3>
+            </div>
+            <span className="mono">{insights.undocumented_hotspots.length}</span>
+          </div>
+          <p className="semantic-card__note">
+            Changing these files ripples across dozens of dependents, yet existing docs barely match
+            them semantically.
+          </p>
+          <div className="semantic-list">
+            {insights.undocumented_hotspots.slice(0, 4).map((item) => (
+              <button
+                type="button"
+                key={item.file_id}
+                className="semantic-row semantic-row--btn"
+                onClick={() => navigate({ repo: repoSlug, name: 'files', fileId: item.file_id })}
+              >
+                <div className="semantic-row__top">
+                  <strong>{basename(item.file_id)}</strong>
+                  <span className="semantic-pill semantic-pill--warn mono">
+                    doc match {Math.round(item.best_doc_sim * 100)}%
+                  </span>
+                </div>
+                <p className="semantic-row__plain">
+                  Touches <strong>{formatNumber(item.blast_files)} files</strong> across{' '}
+                  {item.blast_modules} modules · changed {item.churn}× ·{' '}
+                  {item.has_test_file ? 'has tests' : 'no test file'}
+                </p>
+                <div className="semantic-row__foot">
+                  <span>{item.module_name}</span>
+                  <ArrowUpRightIcon size={13} />
+                </div>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </section>
   )
 }
 

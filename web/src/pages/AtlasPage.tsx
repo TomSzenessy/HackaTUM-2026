@@ -25,16 +25,23 @@ import { useKeydown } from '../lib/hooks'
 interface AtlasPageProps {
   bundle: RepoBundle
   initialModuleId?: string
+  initialFileId?: string
   navigate: (route: Route) => void
 }
 
-export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps) {
+export function AtlasPage({ bundle, initialModuleId, initialFileId, navigate }: AtlasPageProps) {
   const { report, summary } = bundle
   const { graph } = report
-  const initial = graph.modules.find((module) => module.id === initialModuleId)?.id ?? null
+  const initialFile = initialFileId
+    ? graph.files.find((file) => file.id === initialFileId) ?? null
+    : null
+  const initial =
+    initialFile?.module_id ??
+    graph.modules.find((module) => module.id === initialModuleId)?.id ??
+    null
   const [selectedModuleId, setSelectedModuleId] = useState<string | null>(initial)
-  const [fileView, setFileView] = useState(false)
-  const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
+  const [fileView, setFileView] = useState(Boolean(initialFile))
+  const [selectedFileId, setSelectedFileId] = useState<string | null>(initialFile?.id ?? null)
   const [blastModuleIds, setBlastModuleIds] = useState<string[] | null>(null)
 
   const selectedModule = graph.modules.find((module) => module.id === selectedModuleId) ?? null
@@ -46,10 +53,10 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
 
   useEffect(() => {
     setSelectedModuleId(initial)
-    setFileView(false)
-    setSelectedFileId(null)
+    setFileView(Boolean(initialFile))
+    setSelectedFileId(initialFile?.id ?? null)
     setBlastModuleIds(null)
-  }, [initial])
+  }, [initial, initialFile])
 
   useKeydown(
     (event) => {
@@ -92,6 +99,10 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
   }
 
   function selectFile(fileId: string) {
+    const target = graph.files.find((file) => file.id === fileId)
+    if (target && target.module_id !== selectedModuleId) {
+      setSelectedModuleId(target.module_id)
+    }
     setFileView(true)
     setSelectedFileId(fileId)
     setBlastModuleIds(null)
@@ -276,6 +287,8 @@ export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps)
               blastActive={blastModuleIds !== null}
               moduleNames={Object.fromEntries(graph.modules.map((m) => [m.id, m.name]))}
               inspection={report.file_inspections?.[selectedFile.id]}
+              knownFileIds={new Set(graph.files.map((f) => f.id))}
+              onJumpToFile={selectFile}
               relatedFindings={selectedModuleFileFindings}
               onOpenFinding={(findingId) =>
                 navigate({ repo: summary.slug, name: 'finding', findingId })
@@ -585,6 +598,8 @@ function FileInspector({
   blastActive,
   moduleNames,
   inspection,
+  knownFileIds,
+  onJumpToFile,
   relatedFindings,
   onOpenFinding,
 }: {
@@ -595,6 +610,8 @@ function FileInspector({
   blastActive: boolean
   moduleNames: Record<string, string>
   inspection?: FileInspection
+  knownFileIds: Set<string>
+  onJumpToFile: (fileId: string) => void
   relatedFindings: RepoBundle['report']['findings']
   onOpenFinding: (id: string) => void
 }) {
@@ -761,14 +778,36 @@ function FileInspector({
               <section className="file-blast" aria-label="Semantically similar files">
                 <div className="file-hotspot__head">
                   <span className="eyebrow">Similar files</span>
-                  <span className="mono">{inspection.similar_files.length}</span>
+                  <span className="mono">
+                    {inspection.embedding_source
+                      ? inspection.embedding_source.replace(/^[^:]+:/, '')
+                      : inspection.similar_files.length}
+                  </span>
                 </div>
-                {inspection.similar_files.slice(0, 4).map((peer) => (
-                  <p key={peer.file_id} className="file-blast__modules">
-                    <strong>{peer.label}</strong> ({Math.round(peer.similarity * 100)}%) —{' '}
-                    {peer.reason}
-                  </p>
-                ))}
+                <div className="semantic-peer-list">
+                  {inspection.similar_files.slice(0, 5).map((peer) => {
+                    const clickable = knownFileIds.has(peer.file_id)
+                    return clickable ? (
+                      <button
+                        type="button"
+                        key={peer.file_id}
+                        className="semantic-peer-row"
+                        onClick={() => onJumpToFile(peer.file_id)}
+                      >
+                        <span className="semantic-peer-row__top">
+                          <strong>{peer.label}</strong>
+                          <span className="mono">{Math.round(peer.similarity * 100)}%</span>
+                        </span>
+                        <span className="semantic-peer-row__sub">{peer.reason}</span>
+                      </button>
+                    ) : (
+                      <p key={peer.file_id} className="file-blast__modules">
+                        <strong>{peer.label}</strong> ({Math.round(peer.similarity * 100)}%) —{' '}
+                        {peer.reason}
+                      </p>
+                    )
+                  })}
+                </div>
               </section>
             )}
 

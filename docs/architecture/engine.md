@@ -100,6 +100,49 @@ The probe runs the deterministic pipeline only (no LLM, no embeddings).
 | `search` | `--db PATH` (required), `--query TEXT` (required), `--entity-type {class,method,commit_cluster}` (default `class`), `--snapshot LABEL` (default `HEAD`), `--top-k N` (default `5`), `--backend` (default `local-st`), `--model NAME` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`) | Embeds the query and ranks stored vectors by DuckDB `list_cosine_similarity`. |
 | `test-live` | `--backend` (default `local-st`), `--model` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`), `--db PATH` (optional persistent database) | Strict live check (no silent fallback): embeds three sample texts, prints their cosine similarities, then runs the pipeline on a synthetic Java repository in a temporary directory and writes the vectors to DuckDB (`--db` keeps the database). |
 
+### `python -m engine.embedding_lab` (standalone embedding explorer; `engine/embedding_lab.py`)
+
+Indexes any Git repository — not only Java/TypeScript — into a self-contained
+HTML explorer. It respects `.gitignore` through `git ls-files`, skips tiny,
+huge and lock files, extracts real imports across Python, TypeScript/JS, Java,
+and docs, embeds each eligible file, and derives the similarity matrix, 2-D
+projection, domain clusters, hidden bridges, and doc gaps. The generated
+`docs/architecture/embedding-lab.html` is committed as a demo artifact; the
+DuckDB file stores one `lab_vectors` row per indexed file for live search.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--repo PATH` | required | Repository to index. |
+| `--out PATH` | required | Standalone HTML file to write. |
+| `--db PATH` | `<out>.duckdb` | DuckDB file for `lab_vectors` and `--serve` queries. |
+| `--min-lines N` | `15` | Skip files with fewer non-blank lines. |
+| `--max-bytes N` | `150000` | Skip files larger than this. |
+| `--max-files N` | `350` | Cap the indexed files (highest-signal first). |
+| `--include-tests` | off | Include test files in the index. |
+| `--backend {auto,openai,local-st,ollama,local-tfidf}` | `auto` | Embedding backend; `auto` prefers OpenAI when `OPENAI_API_KEY` is set, else `local-st`. |
+| `--model NAME` | backend default | Embedding model (`text-embedding-3-small` or `google/embeddinggemma-2`). |
+| `--url URL` | none | Embedding server URL. |
+| `--truncate-dim N` | `256` | Matryoshka truncation. |
+| `--serve` | off | Keep running and expose live `/api/search` on the lab's DuckDB vectors. |
+| `--port N` | `8787` | Port for `--serve`. |
+
+### `python -m engine.enrich_bundles` (neural bundle upgrade; `engine/enrich_bundles.py`)
+
+Post-export pass over an existing web data root. For every `<slug>/report.json`
+it replaces the local-TF-IDF fallback peers in `file_inspections` with real
+neural neighbours for **all** shipped files (not only the key files), records
+the backend/model in `embedding_source`, and writes `semantic_insights`:
+cross-module semantic twins, undocumented high-blast hotspots, and pre-scored
+concept queries (per-repo queries for artemis/calcom/keycloak, generic fallback
+otherwise). It rewrites `report.json` in place, so run it after `ui_export`.
+
+| Flag | Default | Meaning |
+|---|---|---|
+| `--data-root PATH` | `web/public/data` | Directory containing `<slug>/report.json` bundles. |
+| `--backend {auto,openai,local-st,ollama,local-tfidf}` | `auto` | Embedding backend; `auto` prefers OpenAI when `OPENAI_API_KEY` is set, else `local-st`. |
+| `--model NAME` | backend default | Embedding model. |
+| `--truncate-dim N` | `256` | Matryoshka truncation. |
+
 ## Module map
 
 | Module | Responsibility |
@@ -122,6 +165,8 @@ The probe runs the deterministic pipeline only (no LLM, no embeddings).
 | `db.py` | Single embedded DuckDB (`analysis.duckdb`) owning the 4 tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`), columnar bulk inserts (one `unnest` statement per table), a transactional vector upsert keyed by `(snapshot, entity_type, entity_id)`, `vector_stats`, and native SQL `list_cosine_similarity` nearest-neighbor search (`query_nearest_neighbors`) that drops NaN similarities from zero-norm vectors. |
 | `embeddings.py` | Phase 3 Gatekeeper (`loc > 300 AND fan_in > 5 AND lcom > 0.7`) for misplaced-method detection and commit-message clustering for divergent change. Supports local `sentence-transformers` (`google/embeddinggemma-2` in 270M text-only selective loading with safe `bfloat16`/`float32` precision and Matryoshka truncation), Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, and a deterministic local TF-IDF fallback. Misplaced-method search embeds at most 250 candidate classes (the suspicious classes, their import neighbours, then their modules), reads each file once, finds the nearest class in memory, warns on stderr when a backend falls back, routes an explicit `backend` before URL heuristics, and truncates TF-IDF vectors like neural ones; the default dimension is 256 in both `engine.run` and `embeddings_cli` (#23). |
 | `embeddings_cli.py` | CLI for inspecting (`stats`), querying (`search` via DuckDB SQL `list_cosine_similarity`), and live-testing (`test-live`) the DuckDB embeddings database; `stats` on a missing database exits non-zero without creating it. |
+| `embedding_lab.py` | Standalone Embedding Lab: indexes any Git repository (Python/TS/JS/Java/docs, `.gitignore`-aware), embeds up to 350 files into DuckDB `lab_vectors`, computes similarity, 2-D projection, domain clusters, hidden dependency bridges, and doc gaps, and writes one self-contained HTML explorer; `--serve` adds live neural `/api/search`. |
+| `enrich_bundles.py` | Post-export neural enrichment of shipped web bundles: rebuilds `file_inspections` for every shipped file with neural similar files and doc matches, and computes `semantic_insights` (cross-module semantic twins, undocumented high-blast hotspots, concept queries) in `report.json`. |
 | `scoring.py` | Computes `Score = Severity × Reach × Churn`, 0–100 `HealthScores`, Top-K selection (`select_top_findings`: at most 3 findings per category, remaining slots by raw score, scores normalised to 0–100 as `100·ln(1+raw)/ln(1+max_raw)`) (#17), and reproducible SHA-256 `determinism_hash` (covering files, edges, findings, churn, co-change pairs, health scores and declared rules; a doubly-violating edge counts once in health) (#26). Hotspots are complexity × churn (#16): per-method McCabe cyclomatic complexity from the AST, gated at a method CC ≥ 10 or file CC ≥ 60, weighted by reach and churn, with the most complex methods as evidence; long-but-flat files are not hotspots. Module cycles are reported as a greedy weighted feedback-arc cut (the thinnest module edges whose removal makes the group acyclic, entry-point imports ignored) (#4); `apply_precision_gate` drops findings on file roles their category does not fit and accessor/constructor "misplaced methods" (#3). |
 | `judge.py` | OpenAI-compatible LLM Judge (`temperature=0`, `json_object`, bounded by `JUDGE_TIMEOUT_SECONDS` / `JUDGE_MAX_TOKENS`) receiving ONLY the Top 10 deterministic findings + exact `start_line–end_line` code slices; parses answers tolerantly (non-string or missing fields fall back per field), reports provider failures on stderr, caches answers by model + determinism hash + prompt under `.cache/checkgpt/judge` (or `CHECKGPT_CACHE_DIR`) so a rerun costs €0 and repeats the same text, tracks token € cost, and falls back deterministically when offline. |
 | `envfile.py` | Reads the gitignored `.env` as plain data for the judge (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`; `--model` overrides the model); the process environment wins and `<...>` placeholders count as unset. |

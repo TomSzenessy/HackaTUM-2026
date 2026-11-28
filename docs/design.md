@@ -49,6 +49,19 @@ cycles are vermilion dashes, layer breaks solid vermilion, co-change cobalt
 dots. The engine caps the plate at 28 modules and folds the rest into one
 "+N smaller" node per band so the plate stays legible on 300k+ LOC systems.
 
+## Semantic radar
+
+The Overview's "01B / Semantic bottleneck radar" stays inside the archive
+language: one raised paper panel, a numbered eyebrow, an Instrument Serif
+heading with its second clause in italic `--accent-deep`, and a moss badge for
+backend, dimensions, and indexed file/doc counts. Concept pills are native
+buttons with `aria-pressed`; twin rows pair two file buttons around an `↔`
+separator; weak doc matches use the amber caution pill. In the File X-Ray,
+similar-file rows are buttons when the peer is in the shipped graph and plain
+text otherwise, so every visible affordance is real. The `⌘K` Files group keeps
+the same restraint: basename as label, path and blast radius as description,
+hotspot score as the right-aligned hint.
+
 ## Accessibility
 
 Nodes and findings are keyboard focusable, the map honours
