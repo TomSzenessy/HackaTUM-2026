@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING
 
 from tree_sitter import Node
 
+from engine.languages.base import MIN_BUILD_ROOTS, nearest_root
 
 if TYPE_CHECKING:
     from engine.core.code import SourceFile
     from engine.core.code import ParsedFile
 
-MIN_BUILD_ROOTS = 3
 NAME_TYPES = frozenset({
     "identifier", "type_identifier", "simple_identifier", "constant", "name", "field_identifier",
     "property_identifier", "package_identifier",
@@ -615,15 +615,13 @@ class GenericPlugin:
         return generic_layer(rel_path)
 
     def assign_modules(self, files: list[SourceFile], roots: set[str]) -> list[SourceFile]:
-        from engine.languages.typescript import _nearest_root
-
         if not files:
             return files
-        used = {r for f in files if (r := _nearest_root(f.rel_path, roots)) is not None}
+        used = {r for f in files if (r := nearest_root(f.rel_path, roots)) is not None}
         if len(used) >= MIN_BUILD_ROOTS:
             out = []
             for f in files:
-                root = _nearest_root(f.rel_path, roots)
+                root = nearest_root(f.rel_path, roots)
                 module = f"{self.spec.prefix}:{root or 'root'}" if root is not None else self.module_of(f.rel_path, f.language)
                 out.append(replace(f, module=module))
             return out

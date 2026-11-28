@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 
 from tree_sitter import Node
 
-from engine.languages.base import ResolvedImport
+from engine.languages.base import MIN_BUILD_ROOTS, ResolvedImport
 
 from engine.core.code import (
     ClassInfo, MethodInfo, ParsedFile, SourceFile, _collect_identifiers, _count_non_blank_loc,
@@ -17,7 +17,6 @@ from engine.core.code import (
 )
 from engine.languages.conventions import infer_layer, infer_module
 
-MIN_BUILD_ROOTS = 3
 
 
 def build_java_index(parsed_files: list[ParsedFile]) -> tuple[dict[str, str], dict[str, list[str]]]:

@@ -1,7 +1,7 @@
 """Providers that read the intended architecture from language-specific sources (#39).
 
 A provider is any object with `name`, `languages`, `applies()` and `extract()`; add one by
-passing it in `sources=` or appending it to `DEFAULT_SOURCES`. Neither `graph.py` nor the
+passing it in `sources=` or appending it to `DEFAULT_SOURCES`. Neither `analysis/graph.py` nor the
 comparison needs to change. Java: ArchUnit (`archunit.py`) and the layer convention. TypeScript:
 Biome, ESLint, dependency-cruiser and Nx boundaries (`lint.py`), workspace dependencies
 (`workspace.py`). Python: import-linter and Tach; Go: `internal/` (`ecosystems.py`). All languages:

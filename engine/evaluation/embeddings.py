@@ -362,19 +362,6 @@ def embed_texts_detailed(
     return EmbeddingBatchResult(vecs, "local-tfidf", "tfidf-128", len(vecs[0]), ms)
 
 
-def embed_texts(
-    texts: list[str],
-    model: str | None = None,
-    base_url: str | None = None,
-    backend: str | None = None,
-    truncate_dim: int | None = None,
-) -> list[list[float]]:
-    """Convenience wrapper returning normalized embedding vectors."""
-    return embed_texts_detailed(
-        texts, model=model, base_url=base_url, backend=backend, truncate_dim=truncate_dim
-    ).vectors
-
-
 @lru_cache(maxsize=512)
 def _file_lines(path: str) -> tuple[str, ...]:
     """Each suspicious file is read once, not once per method (#23)."""

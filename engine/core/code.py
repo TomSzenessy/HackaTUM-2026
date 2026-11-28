@@ -19,7 +19,7 @@ from tree_sitter_language_pack import get_parser
 class SourceFile:
     rel_path: str  # POSIX relative path from repo root
     abs_path: Path
-    language: str  # "java" | "typescript" | "tsx"
+    language: str  # a language id of one plugin, e.g. "java", "tsx", "python"
     module: str  # Intended module inferred from folder hierarchy
     layer: str  # Inferred architectural layer
 
