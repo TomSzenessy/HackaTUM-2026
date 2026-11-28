@@ -140,10 +140,10 @@ def _repo(tmp_path: Path, with_docs: bool):
     if with_docs:
         files["docs/architecture.md"] = DOC
     _write(tmp_path, files)
-    archunit: list[Path] = []
-    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, archunit_out=archunit)]
+    configs: dict[str, list[Path]] = {}
+    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, config_out=configs)]
     docs = [path for _, path in discover_doc_files(tmp_path)]
-    return parsed, IntendedContext(archunit_files=archunit, doc_files=docs)
+    return parsed, IntendedContext(config_files=configs, doc_files=docs)
 
 
 def test_documentation_rules_land_in_the_intended_graph_on_modules(tmp_path: Path) -> None:

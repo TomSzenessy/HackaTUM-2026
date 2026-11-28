@@ -47,10 +47,6 @@ def apply_build_modules(files: list[SourceFile], build_roots: dict[str, set[str]
     return [assigned[f.rel_path] for f in files]
 
 
-def _is_archunit_file(fname: str) -> bool:
-    return fname.endswith(".java") and ("Architecture" in fname or "ArchUnit" in fname or "ArchTest" in fname)
-
-
 _CONFIG_KINDS: dict[str, str] = {
     "package.json": "package_json",
     "biome.json": "biome",
@@ -75,23 +71,41 @@ _CONFIG_KINDS: dict[str, str] = {
     "setup.cfg": "setup_cfg",
     "pyproject.toml": "pyproject",
     "tach.toml": "tach",
+    "ruff.toml": "ruff",
+    ".ruff.toml": "ruff",
+    ".flake8": "flake8",
+    "tox.ini": "flake8",
+    ".pylintrc": "pylintrc",
+    "pylintrc": "pylintrc",
 }
 
 
 def config_kind(fname: str) -> str | None:
-    """The kind of rule or build file a file name denotes (`IntendedContext.config_files`), if any."""
-    return _CONFIG_KINDS.get(fname)
+    """The kind of rule or build file a file name denotes (`IntendedContext.config_files`), if any.
+
+    Fixed names are listed above; a language plugin can name its own rule files through
+    `rule_file_kind` (Java: ArchUnit test classes, kind `archunit`).
+    """
+    kind = _CONFIG_KINDS.get(fname)
+    if kind is not None:
+        return kind
+    from engine.languages import plugins
+
+    for plugin in plugins():
+        found = getattr(plugin, "rule_file_kind", lambda _name: None)(fname)
+        if found is not None:
+            return found
+    return None
 
 
 def discover_source_files(
     repo_root: Path,
-    archunit_out: list[Path] | None = None,
     config_out: dict[str, list[Path]] | None = None,
 ) -> list[SourceFile]:
     """Deterministically walk repo_root and return filtered SourceFile objects.
 
-    Pass `archunit_out` to collect ArchUnit test files in the same single directory walk (#30),
-    and `config_out` to collect lint, dependency and build files by kind (`config_kind`).
+    Pass `config_out` to collect rule, lint, dependency and build files by kind (`config_kind`) in the
+    same single directory walk (#30).
     """
     from engine.languages import language_for, marker_matches, plugins
 
@@ -111,8 +125,6 @@ def discover_source_files(
             if any(marker_matches(marker, f) for f in filenames):
                 build_roots.setdefault(plugin_name, set()).add(rel_dir)
         for fname in sorted(filenames):
-            if archunit_out is not None and _is_archunit_file(fname):
-                archunit_out.append(Path(dirpath) / fname)
             if config_out is not None and (kind := config_kind(fname)) is not None:
                 config_out.setdefault(kind, []).append(Path(dirpath) / fname)
             found = language_for(fname)

@@ -9,7 +9,7 @@ from pathlib import Path, PurePosixPath
 
 from tree_sitter import Node
 
-from engine.languages.base import ResolvedImport
+from engine.languages.base import MIN_BUILD_ROOTS, ResolvedImport, nearest_root
 
 from engine.core.code import (
     ClassInfo, MethodInfo, ParsedFile, SourceFile, _collect_identifiers, _count_non_blank_loc,
@@ -17,18 +17,8 @@ from engine.core.code import (
 )
 from engine.languages.conventions import infer_layer, infer_module
 
-MIN_BUILD_ROOTS = 3
 TS_LANGUAGES = ("typescript", "tsx", "javascript")
 _JS_EXCLUDED_SUFFIXES = (".spec.js", ".spec.jsx", ".test.js", ".test.jsx", ".min.mjs", ".min.cjs", ".bundle.js")
-
-
-def _nearest_root(rel_path: str, roots: set[str]) -> str | None:
-    parts = rel_path.split("/")[:-1]
-    for i in range(len(parts), -1, -1):
-        candidate = "/".join(parts[:i])
-        if candidate in roots:
-            return candidate
-    return None
 
 
 class TsResolver:
@@ -70,12 +60,12 @@ class TypeScriptPlugin:
     def assign_modules(self, files: list[SourceFile], roots: set[str]) -> list[SourceFile]:
         """Every non-root directory holding a `package.json` is a workspace package (cal.com's apps/*, packages/*)."""
         ts_roots = {r for r in roots if r}
-        used = {root for f in files if (root := _nearest_root(f.rel_path, ts_roots)) is not None}
+        used = {root for f in files if (root := nearest_root(f.rel_path, ts_roots)) is not None}
         if len(used) < MIN_BUILD_ROOTS:
             return files
         out = []
         for f in files:
-            root = _nearest_root(f.rel_path, ts_roots)
+            root = nearest_root(f.rel_path, ts_roots)
             if root:
                 module = f"web:{root}"
                 f = replace(f, module=module) if module != f.module else f

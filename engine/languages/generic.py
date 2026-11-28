@@ -25,12 +25,12 @@ from typing import TYPE_CHECKING
 
 from tree_sitter import Node
 
+from engine.languages.base import MIN_BUILD_ROOTS, nearest_root
 
 if TYPE_CHECKING:
     from engine.core.code import SourceFile
     from engine.core.code import ParsedFile
 
-MIN_BUILD_ROOTS = 3
 NAME_TYPES = frozenset({
     "identifier", "type_identifier", "simple_identifier", "constant", "name", "field_identifier",
     "property_identifier", "package_identifier",
@@ -120,25 +120,6 @@ def string_content(node: Node, src: bytes) -> str:
 
 
 # --- import extractors (one per language family) ----------------------------------------------
-
-
-def _python_imports(node: Node, src: bytes) -> list[str]:
-    if node.type == "import_statement":
-        out = []
-        for child in node.children_by_field_name("name"):
-            target = child.child_by_field_name("name") if child.type == "aliased_import" else child
-            out.append(text_of(target, src))
-        return out
-    module = node.child_by_field_name("module_name")
-    mod = text_of(module, src).replace(" ", "")
-    if any(c.type == "wildcard_import" for c in node.children):
-        return [mod]
-    out = []
-    for child in node.children_by_field_name("name"):
-        target = child.child_by_field_name("name") if child.type == "aliased_import" else child
-        item = text_of(target, src)
-        out.append(f"{mod}{item}" if set(mod) <= {"."} else f"{mod}.{item}")
-    return out or [mod]
 
 
 def _go_imports(node: Node, src: bytes) -> list[str]:
@@ -233,26 +214,12 @@ def _ruby_imports(node: Node, src: bytes) -> list[str]:
     return [("rel:" if kind == "require_relative" else "req:") + string_content(literal, src)]
 
 
-def _c_imports(node: Node, src: bytes) -> list[str]:
-    path = node.child_by_field_name("path")
-    if path is None or path.type != "string_literal":
-        return []  # <system> headers
-    return [f"path:{string_content(path, src)}"]
-
-
 def _swift_imports(node: Node, src: bytes) -> list[str]:
     ident = _first(node, {"identifier"})
     return [text_of(ident, src)] if ident is not None else []
 
 
 # --- namespaces, owners, self fields ----------------------------------------------------------
-
-
-def _python_namespace(root: Node, src: bytes, rel_path: str) -> str | None:
-    parts = rel_path.split("/")[:-1]
-    while parts and parts[0] in ("src", "lib"):
-        parts = parts[1:]
-    return ".".join(parts) or None
 
 
 def _decl_namespace(types: tuple[str, ...], sep: str = ".") -> Callable[[Node, bytes, str], str | None]:
@@ -292,17 +259,6 @@ def _rust_owner(node: Node, src: bytes) -> str | None:
     return text_of(_first(t, {"type_identifier"}) or t, src) if t is not None else None
 
 
-def _python_self_fields(cls: Node, src: bytes) -> set[str]:
-    out = set()
-    for attr in _all(cls, ("attribute",)):
-        obj = attr.child_by_field_name("object")
-        if obj is not None and text_of(obj, src) in ("self", "cls"):
-            name = attr.child_by_field_name("attribute")
-            if name is not None and attr.parent is not None and attr.parent.type in ("assignment", "augmented_assignment"):
-                out.add(text_of(name, src))
-    return out
-
-
 def _ruby_self_fields(cls: Node, src: bytes) -> set[str]:
     return {text_of(v, src) for v in _all(cls, ("instance_variable",))}
 
@@ -334,18 +290,6 @@ _COMMON_DECISIONS = frozenset({
 })
 
 GENERIC_SPECS: tuple[LanguageSpec, ...] = (
-    LanguageSpec(
-        name="python", grammar="python", extensions=(".py", ".pyi"), prefix="py", strategy="python",
-        class_types=("class_definition",), function_types=("function_definition",),
-        field_types={"assignment": (), "expression_statement": ("assignment",)},
-        import_types=("import_statement", "import_from_statement"), imports=_python_imports,
-        decision_types=_COMMON_DECISIONS, bool_types=frozenset({"boolean_operator"}),
-        namespace=_python_namespace, self_fields=_python_self_fields,
-        build_markers=("pyproject.toml", "setup.py", "setup.cfg"),
-        excluded_suffixes=("_test.py", "_pb2.py", "_pb2_grpc.py"), excluded_prefixes=("test_",),
-        excluded_names=("conftest.py", "setup.py", "manage.py", "noxfile.py", "fabfile.py"),
-        module_depth=2,
-    ),
     LanguageSpec(
         name="go", grammar="go", extensions=(".go",), prefix="go", strategy="go",
         class_types=("type_spec",), function_types=("function_declaration", "method_declaration"),
@@ -422,21 +366,6 @@ GENERIC_SPECS: tuple[LanguageSpec, ...] = (
         decision_types=_COMMON_DECISIONS, bool_types=frozenset({"conjunction_expression", "disjunction_expression"}),
         self_fields=_member_self_fields("navigation_expression", ("self",)),
         build_markers=("Package.swift",), excluded_suffixes=("Tests.swift", "Test.swift"),
-    ),
-    LanguageSpec(
-        name="c", grammar="c", extensions=(".c", ".h"), prefix="c", strategy="path",
-        class_types=("struct_specifier",), function_types=("function_definition",),
-        field_types={"field_declaration": ()}, import_types=("preproc_include",), imports=_c_imports,
-        decision_types=_COMMON_DECISIONS, build_markers=("CMakeLists.txt", "Makefile", "meson.build"),
-        excluded_suffixes=("_test.c",),
-    ),
-    LanguageSpec(
-        name="cpp", grammar="cpp", extensions=(".cpp", ".cc", ".cxx", ".hpp", ".hh", ".hxx"), prefix="cpp",
-        strategy="path",
-        class_types=("class_specifier", "struct_specifier"), function_types=("function_definition",),
-        field_types={"field_declaration": ()}, import_types=("preproc_include",), imports=_c_imports,
-        decision_types=_COMMON_DECISIONS, build_markers=("CMakeLists.txt", "meson.build"),
-        excluded_suffixes=("_test.cpp", "_test.cc", "_unittest.cc"),
     ),
 )
 
@@ -615,15 +544,13 @@ class GenericPlugin:
         return generic_layer(rel_path)
 
     def assign_modules(self, files: list[SourceFile], roots: set[str]) -> list[SourceFile]:
-        from engine.languages.typescript import _nearest_root
-
         if not files:
             return files
-        used = {r for f in files if (r := _nearest_root(f.rel_path, roots)) is not None}
+        used = {r for f in files if (r := nearest_root(f.rel_path, roots)) is not None}
         if len(used) >= MIN_BUILD_ROOTS:
             out = []
             for f in files:
-                root = _nearest_root(f.rel_path, roots)
+                root = nearest_root(f.rel_path, roots)
                 module = f"{self.spec.prefix}:{root or 'root'}" if root is not None else self.module_of(f.rel_path, f.language)
                 out.append(replace(f, module=module))
             return out

@@ -23,11 +23,11 @@ def test_sources_and_archunit_found_in_one_walk(tmp_path: Path, monkeypatch: pyt
     calls = []
     real_walk = os.walk
     monkeypatch.setattr(os, "walk", lambda *a, **k: (calls.append(1), real_walk(*a, **k))[1])
-    archunit: list[Path] = []
-    sources = discover_source_files(tmp_path, archunit_out=archunit)
+    configs: dict[str, list[Path]] = {}
+    sources = discover_source_files(tmp_path, config_out=configs)
     assert len(calls) == 1
     assert [s.rel_path for s in sources] == ["src/main/java/a/A.java"]
-    assert [p.name for p in archunit] == ["ModuleArchitectureTest.java"]
+    assert [p.name for p in configs["archunit"]] == ["ModuleArchitectureTest.java"]
 
 
 def test_stats_on_missing_db_fails_without_creating_it(tmp_path: Path) -> None:

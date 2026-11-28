@@ -38,6 +38,8 @@ class LanguageSupport(Protocol):
 
     def is_excluded(self, rel_path: str, filename: str) -> bool: ...
 
+    # optional: `rule_file_kind(filename) -> str | None` names files holding declared rules (see filters.config_kind)
+
     def module_of(self, rel_path: str, language: str) -> str: ...
 
     def layer_of(self, rel_path: str, language: str) -> str: ...
@@ -47,6 +49,19 @@ class LanguageSupport(Protocol):
     def parse(self, sf: SourceFile, raw: bytes, text: str) -> ParsedFile: ...
 
     def resolver(self, parsed_files: list[ParsedFile]) -> Resolver: ...
+
+
+MIN_BUILD_ROOTS = 3  # build units needed before they, not the folders, name the modules
+
+
+def nearest_root(rel_path: str, roots: set[str]) -> str | None:
+    """The deepest build-unit folder in `roots` that holds the file (or the repo root, if it is one)."""
+    parts = rel_path.split("/")[:-1]
+    for i in range(len(parts), -1, -1):
+        candidate = "/".join(parts[:i])
+        if candidate in roots:
+            return candidate
+    return None
 
 
 def marker_matches(marker: str, filename: str) -> bool:

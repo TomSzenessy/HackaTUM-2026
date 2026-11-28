@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 
 from tree_sitter import Node
 
-from engine.languages.base import ResolvedImport
+from engine.languages.base import MIN_BUILD_ROOTS, ResolvedImport
 
 from engine.core.code import (
     ClassInfo, MethodInfo, ParsedFile, SourceFile, _collect_identifiers, _count_non_blank_loc,
@@ -17,7 +17,6 @@ from engine.core.code import (
 )
 from engine.languages.conventions import infer_layer, infer_module
 
-MIN_BUILD_ROOTS = 3
 
 
 def build_java_index(parsed_files: list[ParsedFile]) -> tuple[dict[str, str], dict[str, list[str]]]:
@@ -105,6 +104,11 @@ class JavaPlugin:
 
     def is_excluded(self, rel_path: str, filename: str) -> bool:
         return False  # the shared rules in engine.core.config cover Java (Test.java, IT.java, ...)
+
+    def rule_file_kind(self, filename: str) -> str | None:
+        """ArchUnit test classes carry declared architecture rules (`IntendedContext.config_files["archunit"]`)."""
+        is_archunit = filename.endswith(".java") and any(w in filename for w in ("Architecture", "ArchUnit", "ArchTest"))
+        return "archunit" if is_archunit else None
 
     def module_of(self, rel_path: str, language: str) -> str:
         return infer_module(rel_path, language)

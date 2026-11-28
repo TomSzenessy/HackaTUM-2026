@@ -313,18 +313,6 @@ class SwiftResolver(_Base):
         return files[:WILDCARD_CAP], bool(files)
 
 
-class PathResolver(_Base):
-    """C/C++ `#include "x.h"`: next to the file, then the shortest path ending in it."""
-
-    def targets(self, pf: ParsedFile, imp: str) -> tuple[list[str], bool]:
-        path = imp[5:] if imp.startswith("path:") else imp
-        here = pf.source.rel_path.rsplit("/", 1)[0] if "/" in pf.source.rel_path else ""
-        candidate = _norm(f"{here}/{path}")
-        if candidate in self.paths:
-            return [candidate], True
-        hit = self._suffix(_norm(path))
-        return ([hit] if hit else []), True
-
 
 _STRATEGIES = {
     "python": PythonResolver,
@@ -335,7 +323,6 @@ _STRATEGIES = {
     "rust": RustResolver,
     "ruby": RubyResolver,
     "swift": SwiftResolver,
-    "path": PathResolver,
 }
 
 

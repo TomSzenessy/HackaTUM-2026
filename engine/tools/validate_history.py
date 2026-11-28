@@ -30,7 +30,7 @@ from engine.history.diff import resolve_commit_before_date
 from engine.analysis.filters import discover_source_files
 from engine.core.models import Finding
 from engine.intended import analyze_architecture, discover_with_context
-from engine.analysis.parser import parse_source_file
+from engine.analysis.parser import parse_source_files
 from engine.run import run_pipeline
 
 CC_DROP = 0.20
@@ -45,7 +45,7 @@ def _git(repo: Path, *args: str) -> str:
 
 def _head_state(repo: Path) -> tuple[set[tuple[str, str]], set[tuple[str, str]], dict[str, int]]:
     sources, context = discover_with_context(repo)
-    parsed = [parse_source_file(sf) for sf in sources]
+    parsed = parse_source_files(sources)
     graph, _, _ = analyze_architecture(repo, parsed, context)
     file_edges = {(e.source_file, e.target_file) for e in graph.edges}
     module_edges = {(e.source_module, e.target_module) for e in graph.edges if e.source_module != e.target_module}
@@ -150,7 +150,7 @@ def validate(repo: Path, before: str, top_k: int = 10, pool: int = 50) -> dict:
                                   use_llm=False, enable_embeddings=False, ai_since=None)
             old_cc = {
                 pf.source.rel_path: sum(m.complexity for m in pf.methods)
-                for pf in (parse_source_file(sf) for sf in discover_source_files(old_root))
+                for pf in parse_source_files(discover_source_files(old_root))
                 if any(r.file == pf.source.rel_path for f in report.findings for r in f.evidence_refs)
             }
             ranked = sorted(report.findings, key=lambda f: (-f.score, f.id))

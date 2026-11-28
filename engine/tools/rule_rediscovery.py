@@ -23,7 +23,7 @@ from pathlib import Path
 
 from engine.analysis.graph import GraphAnalysis
 from engine.intended import analyze_architecture, discover_with_context
-from engine.analysis.parser import parse_source_file
+from engine.analysis.parser import parse_source_files
 from engine.core.code import ParsedFile
 from engine.intended.archunit_rules import ModuleApiRule
 
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
     sources, context = discover_with_context(repo)
-    parsed = [parse_source_file(sf) for sf in sources]
+    parsed = parse_source_files(sources)
     graph, intended, _ = analyze_architecture(repo, parsed, context)
     rules = [r for r in intended.declared_origins() if isinstance(r, ModuleApiRule)]
     result = rediscover(parsed, graph, rules)

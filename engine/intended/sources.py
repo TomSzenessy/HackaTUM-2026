@@ -1,10 +1,12 @@
 """Providers that read the intended architecture from language-specific sources (#39).
 
 A provider is any object with `name`, `languages`, `applies()` and `extract()`; add one by
-passing it in `sources=` or appending it to `DEFAULT_SOURCES`. Neither `graph.py` nor the
+passing it in `sources=` or appending it to `DEFAULT_SOURCES`. Neither `analysis/graph.py` nor the
 comparison needs to change. Java: ArchUnit (`archunit.py`) and the layer convention. TypeScript:
 Biome, ESLint, dependency-cruiser and Nx boundaries (`lint.py`), workspace dependencies
-(`workspace.py`). Python: import-linter and Tach; Go: `internal/` (`ecosystems.py`). All languages:
+(`workspace.py`). Python: import-linter and Tach, architecture tests (PyTestArch, pytest-archon), banned imports
+(ruff, flake8, pylint) and uv/poetry workspaces (`pyrules.py`); Go: `internal/` (`ecosystems.py`). C/C++: CMake targets,
+Bazel visibility and deps, `internal/` folders (`cfamily.py`). All languages:
 Markdown docs (`docs.py`).
 """
 
@@ -17,8 +19,10 @@ from engine.core.config import LAYER_RULES
 from engine.analysis.graph import has_layered_convention
 from engine.intended.adapters import from_archunit_rule, from_layer_rule, from_module_api_rule
 from engine.intended.archunit import extract_generic_archunit_rules
+from engine.intended.cfamily import BazelSource, CMakeSource, CppInternalConvention
 from engine.intended.docs import read_documents, rules_from_docs
 from engine.intended.ecosystems import GoInternalSource, ImportLinterSource, TachSource
+from engine.intended.pyrules import PythonArchTestsSource, PythonBannedImportsSource, PythonWorkspaceSource
 from engine.intended.lint import BiomeSource, DependencyCruiserSource, EslintSource, NxSource
 from engine.intended.workspace import Workspace, WorkspaceDependencySource
 from engine.intended.model import FileFacts, IntendedContext, IntendedRule
@@ -51,7 +55,7 @@ class JavaArchUnitSource:
         return True  # it reads the context's ArchUnit files; none found means no rules
 
     def extract(self, repo_root: Path, parsed_files: list[ParsedFile], context: IntendedContext) -> list[IntendedRule]:
-        files = context.archunit_files
+        files = context.config_files.get("archunit", [])
         return (
             [from_archunit_rule(r, self.name) for r in extract_archunit_rules(files, repo_root)]
             + [from_module_api_rule(r, self.name) for r in extract_module_api_rules(files, repo_root)]
@@ -101,7 +105,13 @@ DEFAULT_SOURCES: tuple[IntendedSource, ...] = (
     NxSource(),
     ImportLinterSource(),
     TachSource(),
+    PythonArchTestsSource(),
+    PythonBannedImportsSource(),
+    PythonWorkspaceSource(),
     WorkspaceDependencySource(),
     GoInternalSource(),
+    CMakeSource(),
+    BazelSource(),
+    CppInternalConvention(),
     DocumentationSource(),
 )

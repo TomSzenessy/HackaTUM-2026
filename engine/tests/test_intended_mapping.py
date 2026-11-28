@@ -55,9 +55,9 @@ MODULES = {
 
 def _analyze(tmp_path: Path):
     _write(tmp_path, MODULES)
-    archunit: list[Path] = []
-    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, archunit_out=archunit)]
-    ctx = IntendedContext(archunit_files=archunit)
+    configs: dict[str, list[Path]] = {}
+    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, config_out=configs)]
+    ctx = IntendedContext(config_files=configs)
     return parsed, ctx, *analyze_architecture(tmp_path, parsed, ctx)
 
 
