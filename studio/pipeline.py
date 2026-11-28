@@ -20,6 +20,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
+from functools import partial
 from math import log1p
 from pathlib import Path
 
@@ -30,8 +31,10 @@ from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.cost import estimate_tokens
 from engine.history.ai_evidence import tools_in_commit
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
-from studio import api, compare, discover, engine_bridge, findings, measure, resolve, source
+from studio import api, compare, discover, engine_bridge, finding_context, findings, measure, resolve, source
+from studio.engine_bridge import Cancelled
 from studio.languages import BY_ID
+from studio.meaning import MIN_EMBEDDED, meaning
 
 HOME = Path(__file__).resolve().parent
 DATA = HOME / "data"
@@ -45,9 +48,7 @@ REMOTE = "https://github.com/{owner}/{name}.git"
 HISTORY_LOCKS = defaultdict(threading.Lock)
 HISTORY_GUARD = threading.Lock()
 GIT_SAFE =["-c", "protocol.file.allow=never", "-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null"]
-NOISE = re.compile(r"^\s*(import\s|package\s|export\s+\*\s+from|\}\s*from\s|from\s+[\w.]+\s+import\s|#include\s|using\s+[\w.]+;|require(_relative)?\s)")
 MIN_FILES = 3           # below this there is no structure to judge
-MIN_EMBEDDED = 20       # below this a meaning map says nothing
 
 STAGES = [
     ("clone", "Fetch"), ("scan", "Filter"), ("parse", "Read code"), ("graph", "Connect"), ("history", "History"),
@@ -55,7 +56,6 @@ STAGES = [
 ]
 
 base = lambda p: p.rsplit("/", 1)[-1]
-stem = lambda p: base(p).split(".")[0]
 pct = lambda a, b: round(100 * a / b, 1) if b else 0.0
 
 
@@ -247,10 +247,6 @@ def resolve_ref(url, ref):
     return {"sha": sha, "date": day, "subject": subject[:120], "label": label}
 
 
-class Cancelled(Exception):
-    pass
-
-
 def clone(url, cfg, progress, cancelled=lambda: False, sha=None):
     """Fetch the newest commit of the default branch, or the full commit `sha`, with `cloneDepth` commits of history
     before it. The working tree is then exactly that commit, so every later HEAD in the analysis means it."""
@@ -328,178 +324,6 @@ def parse_units(files, progress, done=0, total=1):
     return units, failed
 
 
-def file_text(unit, limit):
-    """What a file means: names, comments and code. Path and module are left out on purpose,
-    so that 'similar meaning' is not just 'same folder'."""
-    parsed = unit.parsed
-    raw = parsed.source.abs_path.read_text(encoding="utf-8", errors="replace")
-    raw = re.sub(r"\A\s*/\*(?!\*).*?\*/", "", raw, flags=re.S)
-    body = " ".join(l.strip() for l in raw.splitlines() if l.strip() and not NOISE.match(l))
-    names = " ".join([c.name for c in parsed.classes[:6]] + [m.method_name for m in parsed.methods[:14]])
-    return f"title: {stem(unit.path)} | text: {names}. {body}"[:limit]
-
-
-def meaning(units, paths, module_of, fg, docs, src, cfg, usage, progress):
-    """Everything that needs embeddings: neighbours, map, topics, bridges, misplaced files, method fit, docs."""
-    from sklearn.cluster import KMeans
-    from sklearn.manifold import TSNE
-
-    run, par, emb = cfg["run"], cfg["params"], cfg["embedding"]
-    model, dim = run["embeddingModel"], run["embeddingDim"]
-    boiler = re.compile(cfg["patterns"]["boilerplate"])
-    n = len(paths)
-    chosen = [i for i, p in enumerate(paths)
-              if units[p].parsed.loc >= run["minLoc"] and (not run["embedLanguages"] or units[p].language in run["embedLanguages"])
-              and (run["embedBoilerplate"] or not boiler.match(base(p)))]
-    if len(chosen) > run["maxEmbeddedFiles"]:
-        degree = {i: fg.degree(paths[i]) for i in chosen}
-        chosen = sorted(sorted(chosen, key=lambda i: (-degree[i], i))[:run["maxEmbeddedFiles"]])
-    if len(chosen) < MIN_EMBEDDED:
-        return None
-    m = len(chosen)
-    chunks = measure.doc_chunks(docs, emb["maxDocChunks"], emb["docChars"]) if run["embedDocs"] else []
-    per_class = defaultdict(list)
-    sizes = {(p, c.name): c.loc for p in paths for c in units[p].parsed.classes}
-    for p in paths:
-        for row in units[p].fns:
-            if row["loc"] >= 5 and row["name"] not in ("constructor", "__init__", "initialize", "init", row["cls"]) and (p, row["cls"]) in sizes:
-                per_class[(p, row["cls"])].append(row)
-    classes = sorted((k for k, v in per_class.items() if len(v) >= 6), key=lambda k: (-sizes[k], k))[:par["methodClasses"]]
-    picked = [r for k in classes for r in per_class[k][:30]]
-    method_texts = [f"title: {r['name']} | text: {' '.join(l.strip() for l in src.lines(r['file'])[r['start'] - 1:r['end']])}"[:emb["methodChars"]] for r in picked]
-    file_texts = [file_text(units[paths[i]], emb["fileChars"]) for i in chosen]
-    doc_texts = [f"title: {c['heading']} | text: {c['text']}"[:emb["docChars"]] for c in chunks]
-    total = len(file_texts) + len(method_texts) + len(doc_texts)
-    offset = 0
-    vectors = []
-    for what, texts in (("files", file_texts), ("methods", method_texts), ("doc sections", doc_texts)):
-        vectors.append(api.embed(texts, emb, model, dim, usage,
-                                 lambda done, _, o=offset, w=what: progress("meaning", .85 * (o + done) / max(1, total), f"{o + done:,} / {total:,} · {w}")))
-        offset += len(texts)
-    V, MV, DV = vectors
-
-    progress("meaning", .87, "finding neighbours")
-    k = min(par["neighbours"], m - 1)
-    nn = np.zeros((m, k), dtype=np.int32)
-    ns = np.zeros((m, k), dtype=np.float32)
-    langs = np.array([units[paths[i]].language for i in chosen])
-    by_lang = {lang: np.where(langs == lang)[0] for lang in sorted(set(langs))}
-    typed = [{} for _ in range(m)]
-    for at in range(0, m, 800):
-        S = V[at:at + 800] @ V.T
-        for row in range(S.shape[0]):
-            S[row, at + row] = -2
-        part = np.argpartition(-S, k - 1, axis=1)[:, :k]
-        for row in range(S.shape[0]):
-            best = sorted(part[row], key=lambda j: (-S[row, j], j))
-            nn[at + row] = best
-            ns[at + row] = S[row, best]
-            if len(by_lang) > 1:
-                for lang, members in by_lang.items():
-                    scores = S[row, members]
-                    top = members[np.argsort(-scores, kind="stable")[:4]]
-                    typed[at + row][str(lang)] = [[chosen[j], round(float(S[row, j]), 3)] for j in top if S[row, j] > -1]
-    near = [[] for _ in range(n)]
-    near_type = [{} for _ in range(n)]
-    for local, i in enumerate(chosen):
-        near[i] = [[chosen[j], round(float(s), 3)] for j, s in zip(nn[local], ns[local])]
-        near_type[i] = typed[local]
-    same = np.array([sum(module_of[paths[chosen[j]]] == module_of[paths[i]] for j in nn[local]) / k for local, i in enumerate(chosen)])
-
-    progress("meaning", .9, "drawing the meaning map")
-    xy = TSNE(n_components=2, init="pca", perplexity=min(35, max(5, (m - 1) // 4)), random_state=0, max_iter=750).fit_transform(V)
-    xy = (xy - xy.min(0)) / np.maximum(1e-9, xy.max(0) - xy.min(0))
-    K = min(14, max(3, m // 300), m // 3)
-    km = KMeans(n_clusters=K, random_state=0, n_init=4).fit(V)
-    word = re.compile(r"[A-Z]?[a-z]{3,}")
-    generic = re.compile(config()["patterns"]["genericWords"])
-    file_words = [{w for w in (x.lower() for x in word.findall(stem(paths[i]))) if not generic.fullmatch(w)} for i in chosen]
-    all_words = Counter(w for ws in file_words for w in ws)
-    topic_names = []
-    for c in range(K):
-        inside = Counter(w for local, ws in enumerate(file_words) if km.labels_[local] == c for w in ws)
-        top = sorted(inside, key=lambda w: (-inside[w] * inside[w] / (all_words[w] + 5), w))[:2]
-        topic_names.append(" · ".join(top) or f"topic {c + 1}")
-    xs, ys, cluster = [None] * n, [None] * n, [-1] * n
-    for local, i in enumerate(chosen):
-        xs[i], ys[i], cluster[i] = round(float(xy[local, 0]), 4), round(float(xy[local, 1]), 4), int(km.labels_[local])
-
-    progress("meaning", .95, "bridges and misplaced files")
-    misplaced, bridges = [], []
-    seen = set()
-    web = {"typescript", "tsx", "javascript", "vue", "svelte"}
-    for local, i in enumerate(chosen):
-        p, own = paths[i], module_of[paths[i]]
-        other, hits = Counter(module_of[paths[chosen[j]]] for j in nn[local]).most_common(1)[0]
-        if not boiler.match(base(p)) and other != own and hits >= par["misplacedVotes"] and same[local] <= 0.1:
-            links = [module_of[t] for t in fg.successors(p)] + [module_of[s] for s in fg.predecessors(p)]
-            if links.count(other) > links.count(own):
-                misplaced.append({"file": i, "to": other, "similar": int(hits), "links": [links.count(other), links.count(own)],
-                                  "near": [chosen[j] for j in nn[local]]})
-        for j, s in zip(nn[local], ns[local]):
-            o = chosen[j]
-            q = paths[o]
-            pair = (min(i, o), max(i, o))
-            kinds = {units[p].language, units[q].language}
-            cross_lang = len(kinds) > 1 and not kinds <= web
-            threshold = par["bridgeSimilarity"] - (0.12 if cross_lang else 0)
-            if pair not in seen and s >= threshold and own != module_of[q] and not fg.has_edge(p, q) and not fg.has_edge(q, p) \
-                    and not boiler.match(base(p)) and not boiler.match(base(q)) and units[p].parsed.loc >= 20 and units[q].parsed.loc >= 20:
-                seen.add(pair)
-                kind = "Same idea, two languages" if cross_lang else "Near copy" if s >= par["twinSimilarity"] else "Related across modules"
-                bridges.append({"a": pair[0], "b": pair[1], "sim": round(float(s), 3), "kind": kind})
-    misplaced.sort(key=lambda x: (-(x["links"][0] - x["links"][1]), x["file"]))
-    bridges.sort(key=lambda b: (-b["sim"], b["a"], b["b"]))
-    capped, count = [], Counter()
-    for b in bridges:
-        if count[b["kind"]] < 60:
-            count[b["kind"]] += 1
-            capped.append(b)
-
-    outliers, checked = [], 0
-    groups = defaultdict(list)
-    for row, vec in zip(picked, MV):
-        groups[(row["file"], row["cls"])].append((row, vec))
-    centres = {}
-    for key, items in groups.items():
-        total_vector = np.stack([v for _, v in items]).sum(0)
-        centres[key] = total_vector / max(1e-9, np.linalg.norm(total_vector))
-    for key, items in sorted(groups.items()):
-        M = np.stack([v for _, v in items])
-        dist = []
-        for i in range(len(items)):
-            centre = (M.sum(0) - M[i]) / (len(items) - 1)
-            dist.append(1 - float(M[i] @ centre / max(1e-9, np.linalg.norm(centre))))
-        checked += len(items)
-        mean, sd = float(np.mean(dist)), float(np.std(dist))
-        for (row, vec), d in zip(items, dist):
-            if sd and d > mean + par["outlierSigma"] * sd and d > par["outlierDistance"]:
-                others = [(float(vec @ c), k_) for k_, c in centres.items() if k_ != key]
-                best = max(others, default=None)
-                outliers.append({"file": row["file"], "cls": row["cls"], "name": row["name"], "start": row["start"], "end": row["end"],
-                                 "dist": round(d, 3), "typical": round(mean, 3), "siblings": len(items) - 1,
-                                 "closest": [best[1][0], best[1][1]] if best and best[0] > 1 - d + 0.03 else None})
-    outliers.sort(key=lambda o: (-(o["dist"] - o["typical"]), o["file"], o["start"]))
-
-    progress("meaning", .98, "matching documentation")
-    related = [[] for _ in range(n)]
-    mention = defaultdict(list)
-    for c, chunk in enumerate(chunks):
-        for w in set(re.findall(r"[A-Za-z][A-Za-z0-9_-]{5,}", chunk["text"] + " " + chunk["heading"])):
-            if len(mention[w]) < 6:
-                mention[w].append(c)
-    if len(chunks):
-        S = V @ DV.T
-        for local, i in enumerate(chosen):
-            named = mention.get(stem(paths[i]), [])
-            best = np.argsort(-S[local], kind="stable")[:3]
-            order = list(dict.fromkeys([*named[:2], *[int(b) for b in best]]))[:4]
-            related[i] = [[c, round(float(S[local, c]), 3), int(c in named)] for c in order]
-    return {"near": near, "nearType": near_type, "same": {i: float(same[local]) for local, i in enumerate(chosen)}, "x": xs, "y": ys, "cluster": cluster,
-            "topicNames": topic_names, "misplaced": misplaced, "bridges": capped, "outliers": outliers, "checked": checked,
-            "chunks": chunks, "related": related, "embedded": m, "embeddedMethods": len(picked), "vectors": (chosen, V)}
-
-
 def module_labels(modules):
     """Short names people recognise; the language is added only when two modules would look the same."""
     kinds = {"java": "Java", "web": "web", "py": "Python", "go": "Go", "rs": "Rust", "cs": "C#", "php": "PHP", "rb": "Ruby",
@@ -531,6 +355,223 @@ def top_types(units):
         else:
             merged[name] |= files
     return merged
+
+
+def _file_graph(paths, graph):
+    """File-to-file imports (no self-imports) and the first line that states each one."""
+    fg = nx.DiGraph()
+    fg.add_nodes_from(paths)
+    line_of = {}
+    for e in graph.edges:
+        if e.source_file != e.target_file:
+            fg.add_edge(e.source_file, e.target_file)
+            line_of.setdefault((e.source_file, e.target_file), e.import_line)
+    return fg, line_of
+
+
+def _dependents(fg, paths, idx):
+    """How many files reach each file through imports, directly or not (one bit set per file, over the condensation)."""
+    cond = nx.condensation(fg)
+    reach = {}
+    for c in nx.topological_sort(cond):
+        bits = 0
+        for pred in cond.predecessors(c):
+            bits |= reach[pred]
+        for member in cond.nodes[c]["members"]:
+            bits |= 1 << idx[member]
+        reach[c] = bits
+    return {p: reach[cond.graph["mapping"][p]].bit_count() - 1 for p in paths}
+
+
+def _module_edges(graph, free):
+    """(source module, target module) -> imports (w), rule-breaking ones (bad) and one example import (ex)."""
+    medges = {}
+    for e in graph.edges:
+        if e.source_module != e.target_module:
+            example = ((e.source_file, e.target_file) in free, e.source_file, e.import_line, e.target_file)
+            x = medges.setdefault((e.source_module, e.target_module), {"w": 0, "bad": 0, "ex": example})
+            x["w"] += 1
+            x["bad"] += int(bool(e.is_layer_violation or e.is_archunit_violation))
+            x["ex"] = min(x["ex"], example)                   # prefer a line that really imports
+    return medges
+
+
+def _loop_through(g, a, b):
+    """The circle that the edge a -> b closes in `g`, as [a, b, ..., a], or None."""
+    try:
+        return [a] + nx.shortest_path(g, b, a)
+    except (nx.NetworkXNoPath, nx.NodeNotFound):
+        return None
+
+
+def _hops(loop, level, *, medges, line_of, src, idx):
+    """Each step of a circle with the import line that makes it."""
+    out = []
+    for a, b in zip(loop, loop[1:]):
+        if level == "module":
+            _, f, line, t = medges[(a, b)]["ex"]
+            weight = medges[(a, b)]["w"]
+        else:
+            f, line, t, weight = a, line_of[(a, b)], b, 1
+        text = src.lines(f)
+        out.append({"from": a, "to": b, "n": weight, "file": idx[f], "line": line, "target": idx[t],
+                    "code": text[line - 1].strip()[:140] if line <= len(text) else ""})
+    return out
+
+
+def _loop_of_cut(g, level, a, b, hops):
+    path = _loop_through(g, a, b) if g.has_edge(a, b) else None
+    # "cut" names the import the finding asks to remove, so the map can draw it dashed (#71)
+    return {"level": level, "hops": hops(path, level), "cut": [a, b]} if path else None
+
+
+def _cycle_after(pairs, *, paths, lg, module_of, n):
+    """(% of files in a circle, modules in a circle) once these imports are gone."""
+    gone = set(pairs)
+    g = nx.DiGraph()
+    g.add_nodes_from(paths)
+    g.add_edges_from(e for e in lg.edges if e not in gone)
+    files = sum(len(c) for c in nx.strongly_connected_components(g) if len(c) > 1)
+    h = nx.DiGraph()
+    h.add_edges_from((module_of[a], module_of[b]) for a, b in g.edges if module_of[a] != module_of[b])
+    return pct(files, n), sum(len(c) for c in nx.strongly_connected_components(h) if len(c) > 1)
+
+
+def _recompute(moves, *, module_of, ug, fg, has_edges, q_best):
+    """Cohesion and modularity if files moved to other modules."""
+    assigned = {**module_of, **moves}
+    groups = defaultdict(set)
+    for p, m in assigned.items():
+        groups[m].add(p)
+    q = nx.community.modularity(ug, list(groups.values())) if has_edges else 0
+    stay = sum(1 for a, b in fg.edges if assigned[a] == assigned[b])
+    return {"modularity": max(0, round(100 * q / q_best)) if q_best > 0 else None, "cohesion": pct(stay, fg.number_of_edges())}
+
+
+def _module_loop_examples(msccs, medges, lmg, hops, limit=10):
+    """Up to `limit` short circles (3 to 6 modules) inside the tangled module groups, the weakest link first."""
+    examples, seen = [], set()
+    for scc in msccs:
+        inside = sorted(((k, v) for k, v in medges.items() if lmg.has_edge(*k) and k[0] in scc and k[1] in scc), key=lambda kv: (kv[1]["w"], kv[0]))
+        for (a, b), _ in inside:
+            loop = _loop_through(lmg, a, b)
+            if loop and 3 <= len(loop) - 1 <= 6 and frozenset(loop) not in seen:
+                seen.add(frozenset(loop))
+                examples.append(hops(loop, "module"))
+            if len(examples) >= limit:
+                return examples
+    return examples
+
+
+def _loop_examples(msccs, medges, lmg, lg, sccs, hops):
+    """Circles to show: short module circles, then module pairs that import each other, else circles between files."""
+    examples = _module_loop_examples(msccs, medges, lmg, hops)
+    for a, b in sorted((a, b) for (a, b) in lmg.edges if a < b and lmg.has_edge(b, a))[: max(0, 12 - len(examples))]:
+        examples.append(hops([a, b, a], "module"))
+    if examples:
+        return examples
+    for scc in sccs[:8]:                              # one module only: show circles between files
+        a = scc[0]
+        b = next((t for t in sorted(lg.successors(a)) if t in scc), None)
+        found_loop = _loop_through(lg, a, b) if b else None
+        if found_loop and len(found_loop) <= 8:
+            examples.append(hops(found_loop, "file"))
+    return examples
+
+
+def _commit_rows(history):
+    """Per file its commits ([day, subject], newest first) and what changed with it; commits per month."""
+    months = {}
+    commits, together = defaultdict(list), defaultdict(list)
+    for _, path, h, stamp, message, others in history.commit_rows:
+        months[h] = stamp[:7]
+        commits[path].append([stamp[:10], message[:120]])
+        together[path].append((stamp[:10], message[:120], set(others)))
+    for rows in commits.values():
+        rows.sort(reverse=True)
+    for rows in together.values():
+        rows.sort(key=lambda r: r[:2], reverse=True)
+    return commits, together, sorted(Counter(months.values()).items())
+
+
+def _evolution(root, run, window, idx, notes, progress):
+    """The before/after comparison against `baselineDate`, or None (a note says why when the commit is too old)."""
+    baseline = run.get("baselineDate")
+    if not baseline:
+        return None
+    head_day = try_git(root, "log", "-1", "--format=%cs", "HEAD")
+    if head_day and head_day <= baseline:
+        notes.append(f"The analysed commit is from {head_day}, not after the baseline date {baseline}, so there is no before/after comparison.")
+        return None
+    if window["commits"] < 5:
+        return None
+    progress("history", .65, f"comparing against {baseline}")
+    return engine_bridge.extract_snapshot_evolution(
+        root, baseline, idx, run["maxCommits"],
+        # progress() raises Cancelled when the user cancelled the run
+        cancelled=lambda: progress("history", .7, f"analysing {baseline} and HEAD the same way") or False)
+
+
+def _test_reach(test_units, units, paths, root):
+    """Which tests import each file (directly, through re-exports, a C header, or tests inside the file itself), and how much of it each uses."""
+    tests = {u.path: u for u in test_units}
+    tested_by = defaultdict(set)
+    if tests:
+        test_result = resolve.resolve(list(tests.values()), list(units.values()), root)
+        extra = resolve.through_reexports(test_result.edges, list(tests.values()), list(units.values()), root)
+        for a, b in [*test_result.edges, *extra]:
+            if a in tests:
+                tested_by[b].add(a)
+        stems = defaultdict(list)
+        for p in paths:
+            stems[p.rsplit(".", 1)[0]].append(p)
+        for header, users in list(tested_by.items()):      # a C test includes the header, the code sits beside it
+            if units[header].language in ("c", "cpp") and header.rsplit(".", 1)[-1].startswith("h"):
+                for sibling in stems[header.rsplit(".", 1)[0]]:
+                    tested_by[sibling] |= users
+    for p, u in units.items():
+        if u.inline_tests:
+            tested_by[p].add(p)
+    tested_by = {p: sorted(v) for p, v in tested_by.items()}
+    test_names = {t: {} for t in tests}                       # how much of each file a test mentions
+    for p, users in tested_by.items():
+        for t in users:
+            if t in tests:
+                test_names[t][p] = len(compare.used_names(tests[t], units[p]))
+    return tests, tested_by, test_names
+
+
+def _rule_flows(comparison, label, units):
+    """Rule-breaking imports grouped by rule and direction: declared rules between modules first, then layer conventions."""
+    flows = []
+    by_flow = defaultdict(list)
+    for v in comparison.violations:
+        r, e = v.rule, v.edge
+        # a declared rule is about modules; a layering convention is about layers
+        a = label[e.source_module] if v.declared else units[e.source_file].parsed.source.layer
+        b = label[e.target_module] if v.declared else units[e.target_file].parsed.source.layer
+        by_flow[(r.name, r.message, bool(v.declared), a, b)].append(e)
+    for (name, message, is_declared, a, b), edges in sorted(by_flow.items(), key=lambda kv: (not kv[0][2], -len(kv[1]), kv[0])):
+        flows.append({"rule": name, "message": message, "declared": is_declared, "from": a, "to": b,
+                      "edges": sorted(edges, key=lambda e: (e.source_file, e.import_line))})
+    return flows
+
+
+def _module_row(m, ps, *, module_of, fg, units, label, mcyc, tested_by, about, too_hard, churn, dup_lines, same, idx):
+    """One module's size, links, circle, test and comment coverage, hard files, churn, copies and (with embeddings) likeness."""
+    inside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] == m)
+    outside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] != m) + sum(1 for p in ps for s in fg.predecessors(p) if module_of[s] != m)
+    loc = sum(units[p].parsed.loc for p in ps)
+    testable = [p for p in ps if units[p].fns]
+    declaring = [p for p in ps if units[p].decls]
+    row = {"id": m, "name": label[m], "loc": loc, "files": len(ps), "cycle": mcyc.get(m, 0), "inside": inside, "outside": outside,
+           "cohesion": pct(inside, inside + outside), "tested": pct(sum(p in tested_by for p in testable), len(testable)),
+           "docs": pct(sum(bool(about[p]) for p in declaring), len(declaring)), "complex": pct(sum(too_hard(p) for p in ps), len(ps)),
+           "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc)}
+    if same is not None:
+        embedded = [idx[p] for p in ps if idx[p] in same]
+        row["alike"] = pct(sum(same[i] for i in embedded), len(embedded)) if embedded else None
+    return row
 
 
 def analyse(root, cfg, progress, usage, on_metrics=None):
@@ -576,14 +617,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     rules = IntendedContext(config_files=found["rules"], doc_files=[p for _, p in docs])
     intended = build_intended_graph(root, parsed, rules, actual=graph)
     comparison = compare_architectures(intended, graph)
-    fg = nx.DiGraph()
-    fg.add_nodes_from(paths)
-    line_of = {}
-    for e in graph.edges:
-        if e.source_file != e.target_file:
-            fg.add_edge(e.source_file, e.target_file)
-            line_of.setdefault((e.source_file, e.target_file), e.import_line)
-    module_of = {p: units[p].parsed.source.module for p in paths}
+    fg, line_of = _file_graph(paths, graph)
+    module_of ={p: units[p].parsed.source.module for p in paths}
     modules = sorted(set(module_of.values()))
     midx = {m: i for i, m in enumerate(modules)}
     label = module_labels(modules)
@@ -599,105 +634,23 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     community_of = {p: i for i, c in enumerate(communities) for p in c}
     progress("graph", .65, "ripple effects and circles")
     rank = nx.pagerank(fg, alpha=0.85)
-    cond = nx.condensation(fg)
-    reach = {}
-    for c in nx.topological_sort(cond):
-        bits = 0
-        for pred in cond.predecessors(c):
-            bits |= reach[pred]
-        for member in cond.nodes[c]["members"]:
-            bits |= 1 << idx[member]
-        reach[c] = bits
-    dependents = {p: reach[cond.graph["mapping"][p]].bit_count() - 1 for p in paths}
+    dependents = _dependents(fg, paths, idx)
     stated = resolved.stated()                        # circles only count where an import states the dependency
     loop_graph = resolve.analysis(list(units.values()), stated)
     lg = loop_graph.file_graph
     sccs = sorted((sorted(c) for c in nx.strongly_connected_components(lg) if len(c) > 1), key=lambda c: (-len(c), c))
     in_cycle = {p: i + 1 for i, c in enumerate(sccs) for p in c}
-    medges = {}
-    for e in graph.edges:
-        if e.source_module != e.target_module:
-            example = ((e.source_file, e.target_file) in resolved.free, e.source_file, e.import_line, e.target_file)
-            x = medges.setdefault((e.source_module, e.target_module), {"w": 0, "bad": 0, "ex": example})
-            x["w"] += 1
-            x["bad"] += int(bool(e.is_layer_violation or e.is_archunit_violation))
-            x["ex"] = min(x["ex"], example)                   # prefer a line that really imports
-    mg = nx.DiGraph()
-    mg.add_nodes_from(modules)
-    mg.add_edges_from(medges)
+    medges = _module_edges(graph, resolved.free)
     lmg = loop_graph.module_graph
     msccs = sorted((sorted(c) for c in nx.strongly_connected_components(lmg) if len(c) > 1), key=lambda c: (-len(c), c))
     mcyc = {m: i + 1 for i, c in enumerate(msccs) for m in c}
 
-    def loop_through(g, a, b):
-        try:
-            return [a] + nx.shortest_path(g, b, a)
-        except (nx.NetworkXNoPath, nx.NodeNotFound):
-            return None
-
-    def hops(loop, level):
-        out = []
-        for a, b in zip(loop, loop[1:]):
-            if level == "module":
-                _, f, line, t = medges[(a, b)]["ex"]
-                weight = medges[(a, b)]["w"]
-            else:
-                f, line, t, weight = a, line_of[(a, b)], b, 1
-            text = src.lines(f)
-            out.append({"from": a, "to": b, "n": weight, "file": idx[f], "line": line, "target": idx[t],
-                        "code": text[line - 1].strip()[:140] if line <= len(text) else ""})
-        return out
-
-    def make_loop(level, a, b):
-        g = lmg if level == "module" else lg
-        path = loop_through(g, a, b) if g.has_edge(a, b) else None
-        # "cut" names the import the finding asks to remove, so the map can draw it dashed (#71)
-        return {"level": level, "hops": hops(path, level), "cut": [a, b]} if path else None
-
-    def cycle_after(pairs):
-        """(% of files in a circle, modules in a circle) once these imports are gone."""
-        gone = set(pairs)
-        g = nx.DiGraph()
-        g.add_nodes_from(paths)
-        g.add_edges_from(e for e in lg.edges if e not in gone)
-        files = sum(len(c) for c in nx.strongly_connected_components(g) if len(c) > 1)
-        h = nx.DiGraph()
-        h.add_edges_from((module_of[a], module_of[b]) for a, b in g.edges if module_of[a] != module_of[b])
-        return pct(files, n), sum(len(c) for c in nx.strongly_connected_components(h) if len(c) > 1)
-
+    hops = partial(_hops, medges=medges, line_of=line_of, src=src, idx=idx)
+    make_loop = lambda level, a, b: _loop_of_cut(lmg if level == "module" else lg, level, a, b, hops)
+    cycle_after = partial(_cycle_after, paths=paths, lg=lg, module_of=module_of, n=n)
     inner = sum(1 for a, b in fg.edges if module_of[a] == module_of[b])
-
-    def recompute(moves):
-        """Cohesion and modularity if files moved to other modules."""
-        assigned = {**module_of, **moves}
-        groups = defaultdict(set)
-        for p, m in assigned.items():
-            groups[m].add(p)
-        q = nx.community.modularity(ug, list(groups.values())) if has_edges else 0
-        stay = sum(1 for a, b in fg.edges if assigned[a] == assigned[b])
-        return {"modularity": max(0, round(100 * q / q_best)) if q_best > 0 else None, "cohesion": pct(stay, fg.number_of_edges())}
-
-    examples, seen = [], set()
-    for scc in msccs:
-        for (a, b), x in sorted(((k, v) for k, v in medges.items() if lmg.has_edge(*k) and k[0] in scc and k[1] in scc),
-                                key=lambda kv: (kv[1]["w"], kv[0])):
-            loop = loop_through(lmg, a, b)
-            if loop and 3 <= len(loop) - 1 <= 6 and frozenset(loop) not in seen:
-                seen.add(frozenset(loop))
-                examples.append(hops(loop, "module"))
-            if len(examples) >= 10:
-                break
-        if len(examples) >= 10:
-            break
-    for a, b in sorted((a, b) for (a, b) in lmg.edges if a < b and lmg.has_edge(b, a))[: max(0, 12 - len(examples))]:
-        examples.append(hops([a, b, a], "module"))
-    if not examples:                                  # one module only: show circles between files
-        for scc in sccs[:8]:
-            a = scc[0]
-            b = next((t for t in sorted(lg.successors(a)) if t in scc), None)
-            found_loop = loop_through(lg, a, b) if b else None
-            if found_loop and len(found_loop) <= 8:
-                examples.append(hops(found_loop, "file"))
+    recompute = partial(_recompute, module_of=module_of, ug=ug, fg=fg, has_edges=has_edges, q_best=q_best)
+    examples = _loop_examples(msccs, medges, lmg, lg, sccs, hops)
     emit(imports=fg.number_of_edges(), modules=len(modules), rules=len(provenance["rules"]), cycles=len(sccs))
     progress("graph", 1, f"{fg.number_of_edges():,} imports, {len(sccs)} circles")
 
@@ -708,56 +661,14 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     linked = lambda c: fg.has_edge(c.file_a, c.file_b) or fg.has_edge(c.file_b, c.file_a)
     pairs = sorted(history.cochange_pairs, key=lambda c: (-c.shared_commits * c.confidence, c.file_a, c.file_b))
     hidden = [c for c in pairs if not linked(c) and module_of[c.file_a] != module_of[c.file_b]]
-    months = {}
-    commits, together = defaultdict(list), defaultdict(list)
-    for _, path, h, stamp, message, others in history.commit_rows:
-        months[h] = stamp[:7]
-        commits[path].append([stamp[:10], message[:120]])
-        together[path].append((stamp[:10], message[:120], set(others)))
-    for rows in commits.values():
-        rows.sort(reverse=True)
-    for rows in together.values():
-        rows.sort(key=lambda r: r[:2], reverse=True)
-    monthly = sorted(Counter(months.values()).items())
+    commits, together, monthly = _commit_rows(history)
     ai_evidence = engine_bridge.extract_ai_evidence(root, run.get("aiSince", ""), paths, idx) if window["commits"] else None
-    evolution = None
-    head_day = try_git(root, "log", "-1", "--format=%cs", "HEAD")
-    if run.get("baselineDate") and head_day and head_day <= run["baselineDate"]:
-        notes.append(f"The analysed commit is from {head_day}, not after the baseline date {run['baselineDate']}, so there is no before/after comparison.")
-    elif run.get("baselineDate") and window["commits"] >= 5:
-        progress("history", .65, f"comparing against {run['baselineDate']}")
-        evolution = engine_bridge.extract_snapshot_evolution(
-            root, run["baselineDate"], idx, run["maxCommits"],
-            # progress() raises Cancelled when the user cancelled the run
-            cancelled=lambda: progress("history", .7, f"analysing {run['baselineDate']} and HEAD the same way") or False)
+    evolution = _evolution(root, run, window, idx, notes, progress)
     emit(commits=window["commits"], aiCommits=ai_evidence["aiCommits"] if ai_evidence else 0)
     progress("history", 1, f"{window['commits']:,} commits over {window['span']}")
 
     progress("safety", .05, "following test imports")
-    tests = {u.path: u for u in test_units}
-    tested_by = defaultdict(set)
-    if tests:
-        test_result = resolve.resolve(list(tests.values()), list(units.values()), root)
-        extra = resolve.through_reexports(test_result.edges, list(tests.values()), list(units.values()), root)
-        for a, b in [*test_result.edges, *extra]:
-            if a in tests:
-                tested_by[b].add(a)
-        stems = defaultdict(list)
-        for p in paths:
-            stems[p.rsplit(".", 1)[0]].append(p)
-        for header, users in list(tested_by.items()):      # a C test includes the header, the code sits beside it
-            if units[header].language in ("c", "cpp") and header.rsplit(".", 1)[-1].startswith("h"):
-                for sibling in stems[header.rsplit(".", 1)[0]]:
-                    tested_by[sibling] |= users
-    for p, u in units.items():
-        if u.inline_tests:
-            tested_by[p].add(p)
-    tested_by = {p: sorted(v) for p, v in tested_by.items()}
-    test_names = {t: {} for t in tests}                       # how much of each file a test mentions
-    for p, users in tested_by.items():
-        for t in users:
-            if t in tests:
-                test_names[t][p] = len(compare.used_names(tests[t], units[p]))
+    tests, tested_by, test_names = _test_reach(test_units, units, paths, root)
     about = {p: units[p].about for p in paths}
     progress("safety", 1, f"{len(tests):,} test files, {len(docs):,} documents")
 
@@ -792,35 +703,12 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     long_files = [p for p in paths if units[p].parsed.loc > par["longFile"]]
     long_methods = sum(m["loc"] > par["longMethod"] for m in methods)
     risky = [p for p in paths if churn.get(p, 0) >= par["hotChurn"] and worst_cog[p] > limit]
-    flows = []
     stated_rules = [r for r in intended.rules if r.enforced and r.active and r.declared]
-    by_flow = defaultdict(list)
-    for v in comparison.violations:
-        r, e = v.rule, v.edge
-        # a declared rule is about modules; a layering convention is about layers
-        a = label[e.source_module] if v.declared else units[e.source_file].parsed.source.layer
-        b = label[e.target_module] if v.declared else units[e.target_file].parsed.source.layer
-        by_flow[(r.name, r.message, bool(v.declared), a, b)].append(e)
-    for (name, message, is_declared, a, b), edges in sorted(by_flow.items(), key=lambda kv: (not kv[0][2], -len(kv[1]), kv[0])):
-        flows.append({"rule": name, "message": message, "declared": is_declared, "from": a, "to": b,
-                      "edges": sorted(edges, key=lambda e: (e.source_file, e.import_line))})
+    flows = _rule_flows(comparison, label, units)
 
-    mods = []
-    for m in modules:
-        ps = [p for p in paths if module_of[p] == m]
-        inside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] == m)
-        outside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] != m) + sum(1 for p in ps for s in fg.predecessors(p) if module_of[s] != m)
-        loc = sum(units[p].parsed.loc for p in ps)
-        testable = [p for p in ps if units[p].fns]
-        declaring = [p for p in ps if units[p].decls]
-        row = {"id": m, "name": label[m], "loc": loc, "files": len(ps), "cycle": mcyc.get(m, 0), "inside": inside, "outside": outside,
-               "cohesion": pct(inside, inside + outside), "tested": pct(sum(p in tested_by for p in testable), len(testable)),
-               "docs": pct(sum(bool(about[p]) for p in declaring), len(declaring)), "complex": pct(sum(worst_cog[p] > limit for p in ps), len(ps)),
-               "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc)}
-        if sem:
-            embedded = [idx[p] for p in ps if idx[p] in sem["same"]]
-            row["alike"] = pct(sum(sem["same"][i] for i in embedded), len(embedded)) if embedded else None
-        mods.append(row)
+    mods = [_module_row(m, [p for p in paths if module_of[p] == m], module_of=module_of, fg=fg, units=units, label=label, mcyc=mcyc,
+                        tested_by=tested_by, about=about, too_hard=lambda p: worst_cog[p] > limit, churn=churn, dup_lines=dup_lines,
+                        same=sem["same"] if sem else None, idx=idx) for m in modules]
     loose = sorted((m for m in mods if m["files"] >= 5 and m["inside"] + m["outside"] >= 8 and m["cohesion"] < 60), key=lambda m: (m["cohesion"], m["id"]))
 
     def bins(values, edges):
@@ -915,7 +803,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         put("churn", None, reason)
         put("hidden", None, reason)
 
-    context = findings.Context(
+    context = finding_context.Context(
         units=units, fg=fg, line_of=line_of, module_of=module_of, label=label, dependents=dependents, churn=churn,
         lines_changed=lines_changed, window=window, commits=commits, together=together, src=src, methods=methods, params=par,
         criteria=criteria, graph=loop_graph, rank=rank, flows=flows, tested_by=tested_by, test_names=test_names, clones=groups, repeated=repeated,

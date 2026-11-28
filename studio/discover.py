@@ -37,6 +37,13 @@ BUILD_FILES = re.compile(r"(^|/)(Package(@[\w.-]+)?\.swift|[\w.-]+\.config\.[cm]
                          r"(build|settings)\.gradle\.kts|[\w.-]+\.gradle\.kts|setup\.py|conf\.py|gulpfile\.[jt]s|Gruntfile\.js|Rakefile)$")
 
 
+def never_read(folders):
+    """Whether a file in these repository-relative folders is a dependency, build output or hidden tool state.
+
+    The one rule for what the analysis never reads; resolving imports skips manifests there too."""
+    return any(p in NEVER or p.startswith(".") for p in folders)
+
+
 def tracked_files(root):
     """Repository-relative paths of everything Git tracks (or everything on disk for a plain folder)."""
     result = subprocess.run(["git", "-C", str(root), "ls-files", "-z"], capture_output=True)
@@ -91,7 +98,7 @@ def discover(root, exclude=(), max_docs=3000):
             if language_of(rel) or name.lower().endswith(DOC_NAMES):
                 skipped["generated documentation"] += 1
             continue
-        if any(p in NEVER or p.startswith(".") for p in folders):
+        if never_read(folders):
             if language_of(rel):
                 skipped["dependencies or build output"] += 1
             continue

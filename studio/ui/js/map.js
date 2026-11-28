@@ -119,6 +119,92 @@
     return { pos, groups };
   };
 
+  /* Drawing helpers of the map canvas, one frame at zoom `k`: curved lines, arrow heads, labels, dots, links and circles. */
+  const pen = (ctx, k) => ({
+    line(a, b, color, width, alpha, bend = 0.12, dashed = false) {
+      const mx = (a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(mx, my, b[0], b[1]);
+      ctx.strokeStyle = color; ctx.lineWidth = width / k; ctx.globalAlpha = alpha; ctx.setLineDash(dashed ? [6 / k, 4 / k] : []); ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
+      return [mx, my];
+    },
+    arrow(from, to, color, size) {
+      const a = Math.atan2(to[1] - from[1], to[0] - from[0]), s_ = size / k;
+      ctx.beginPath(); ctx.moveTo(to[0], to[1]); ctx.lineTo(to[0] - s_ * Math.cos(a - 0.45), to[1] - s_ * Math.sin(a - 0.45)); ctx.lineTo(to[0] - s_ * Math.cos(a + 0.45), to[1] - s_ * Math.sin(a + 0.45)); ctx.fillStyle = color; ctx.fill();
+    },
+  });
+
+  /* A label is drawn only when it fits inside the frame and overlaps neither an overlay nor an earlier label of this frame. */
+  const labeller = (ctx, view, frame, overlays, font, tone) => {
+    const placed = [];
+    return (text, x, y, size) => {
+      ctx.font = `600 ${size / view.k}px ${font}`;
+      const w = ctx.measureText(text).width * view.k;
+      const cx = frame.left + x * view.k + view.x, cy = frame.top + y * view.k + view.y;
+      const box = { left: cx - w / 2 - 3, right: cx + w / 2 + 3, top: cy - size / 2 - 3, bottom: cy + size / 2 + 3 };
+      if (box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom) return;
+      const intersects = (other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
+      if (overlays.some(intersects) || placed.some(intersects)) return;
+      placed.push(box);
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4 / view.k; ctx.lineJoin = "round"; ctx.strokeStyle = tone("--panel"); ctx.strokeText(text, x, y);
+      ctx.fillStyle = tone("--ink"); ctx.fillText(text, x, y);
+    };
+  };
+
+  /* Module view: the intended rules as arrows (forbidden ones dashed red) and the strongest actual links between modules. */
+  const drawModuleLinks = (repo, state, groups, tone, p) => {
+    const by = new Map(groups.map((g) => [g.g, g]));
+    if (state.intended && repo.intendedEdges?.length) {
+      for (const [a, b, kind] of repo.intendedEdges) {
+        const A = by.get(a), B = by.get(b);
+        if (!A || !B) continue;
+        const forbidden = kind === "forbidden" || kind === "restricted";
+        const mid = p.line([A.x, A.y], [B.x, B.y], tone(forbidden ? "--bad" : "--good"), forbidden ? 2.6 : 2, forbidden ? 0.72 : 0.55, 0.16, forbidden);
+        p.arrow(mid, [B.x, B.y], tone(forbidden ? "--bad" : "--good"), 10);
+      }
+    }
+    if (!state.links) return;
+    const strong = [...repo.medges].sort((a, b) => b[2] - a[2]).slice(0, 140);
+    const max = strong[0]?.[2] || 1;
+    for (const [a, b, w, bad] of strong) {
+      const A = by.get(a), B = by.get(b);
+      if (A && B) p.line([A.x, A.y], [B.x, B.y], tone(bad ? "--bad" : "--muted"), 0.6 + 5 * Math.sqrt(w / max), bad ? 0.75 : (state.intended ? 0.08 : 0.16));
+    }
+  };
+
+  /* Every file as a dot; with a focus (`lit`) the files outside it fade and the ones inside grow a little. */
+  const drawDots = (ctx, current, n, lit, colourOf, tone) => {
+    for (let i = 0; i < n; i++) {
+      const x = current[i * 3], y = current[i * 3 + 1], r = current[i * 3 + 2];
+      if (r <= 0) continue;
+      const on = !lit || lit.set.has(i);
+      ctx.beginPath(); ctx.arc(x, y, Math.max(0.8, r * (on && lit ? 1.12 : 1)), 0, 7);
+      ctx.fillStyle = tone(on && lit?.color ? lit.color(i) : colourOf(i));
+      ctx.globalAlpha = on ? 0.92 : 0.08; ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  };
+
+  /* The selected file: arrows to what it imports, lines from what imports it (at most 300), and a ring around it. */
+  const drawSelection = (ctx, repo, selected, at, placed, radius, k, tone, p) => {
+    const me = at(selected);
+    for (const [j] of repo.out[selected].filter(([j]) => placed(j))) { p.line(me, at(j), tone("--accent"), 1.4, 0.7); p.arrow(me, at(j), tone("--accent"), 7); }
+    for (const [j] of repo.in[selected].filter(([j]) => placed(j)).slice(0, 300)) p.line(at(j), me, tone("--watch-fill"), 1.1, repo.in[selected].length > 60 ? 0.25 : 0.65);
+    ctx.beginPath(); ctx.arc(me[0], me[1], radius + 4 / k, 0, 7); ctx.strokeStyle = tone("--ink"); ctx.lineWidth = 2.5 / k; ctx.stroke();
+  };
+
+  /* A circle of a finding: an arrow per hop, the import to cut dashed red, and a label at every stop. */
+  const drawLoop = (loop, findingId, centre, tone, p, label) => {
+    const points = loop.hops.map((x) => centre(x.from));
+    loop.hops.forEach((x, k) => {
+      const a = points[k], b = points[(k + 1) % points.length];
+      const cut = loop.cut ? x.from === loop.cut[0] && x.to === loop.cut[1] : findingId === `cycles:${x.from}>${x.to}`;
+      const mid = p.line(a, b, tone(cut ? "--bad" : "--accent"), cut ? 4.5 : 3, 0.95, 0.2, cut);
+      p.arrow(mid, b, tone(cut ? "--bad" : "--accent"), 14);
+    });
+    loop.hops.forEach((x, k) => label(loop.level === "module" ? CG.moduleById(x.from) : base(x.from), points[k][0], points[k][1], 13));
+  };
+
   CG.views.map = (arg) => {
     const repo = CG.state.repo, f = repo.files, n = f.path.length;
     const state = { layout: "module", color: "module", size: "loc", links: true, intended: false, selected: null, blast: false, isolate: null, query: "", finding: null, hover: null, hits: null };
@@ -187,6 +273,9 @@
       return null;
     };
 
+    /* files without a vector sit off the meaning map at -999: draw no line to them */
+    const placed = (i) => current[i * 3] > -900;
+
     const draw = () => {
       const ctx = canvas.getContext("2d"), ratio = window.devicePixelRatio || 1;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -194,75 +283,19 @@
       ctx.translate(view.x, view.y);
       ctx.scale(view.k, view.k);
       const tokens = new Map(), tone = (name) => tokens.get(name) || tokens.set(name, css(name)).get(name);
-      const frame = canvas.getBoundingClientRect();
       const overlays = [legend, side].map((el) => el.getBoundingClientRect()).filter((box) => box.width && box.height);
-      const placed = [];
-      const font = css("--sans");
-      const label = (text, x, y, size) => {
-        ctx.font = `600 ${size / view.k}px ${font}`;
-        const w = ctx.measureText(text).width * view.k;
-        const cx = frame.left + x * view.k + view.x, cy = frame.top + y * view.k + view.y;
-        const box = { left: cx - w / 2 - 3, right: cx + w / 2 + 3, top: cy - size / 2 - 3, bottom: cy + size / 2 + 3 };
-        if (box.left < frame.left || box.right > frame.right || box.top < frame.top || box.bottom > frame.bottom) return;
-        const intersects = (other) => box.left < other.right && other.left < box.right && box.top < other.bottom && other.top < box.bottom;
-        if (overlays.some(intersects) || placed.some(intersects)) return;
-        placed.push(box);
-        ctx.textAlign = "center"; ctx.textBaseline = "middle";
-        ctx.lineWidth = 4 / view.k; ctx.lineJoin = "round"; ctx.strokeStyle = tone("--panel"); ctx.strokeText(text, x, y);
-        ctx.fillStyle = tone("--ink"); ctx.fillText(text, x, y);
-      };
+      const label = labeller(ctx, view, canvas.getBoundingClientRect(), overlays, css("--sans"), tone);
+      const p = pen(ctx, view.k);
       const grouped = state.layout !== "meaning";
-      const lit = focus();
       for (const g of layout.groups) {
         if (g.r <= 0) continue;
         ctx.beginPath(); ctx.arc(g.x, g.y, g.r + 2, 0, 7);
         ctx.fillStyle = tone("--soft"); ctx.globalAlpha = grouped ? 0.55 : 0.24; ctx.fill(); ctx.globalAlpha = 1;
       }
-      const line = (a, b, color, width, alpha, bend = 0.12, dashed = false) => {
-        const mx = (a[0] + b[0]) / 2 - (b[1] - a[1]) * bend, my = (a[1] + b[1]) / 2 + (b[0] - a[0]) * bend;
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo(mx, my, b[0], b[1]);
-        ctx.strokeStyle = color; ctx.lineWidth = width / view.k; ctx.globalAlpha = alpha; ctx.setLineDash(dashed ? [6 / view.k, 4 / view.k] : []); ctx.stroke(); ctx.globalAlpha = 1; ctx.setLineDash([]);
-        return [mx, my];
-      };
-      const arrow = (from, to, color, size) => {
-        const a = Math.atan2(to[1] - from[1], to[0] - from[0]), s_ = size / view.k;
-        ctx.beginPath(); ctx.moveTo(to[0], to[1]); ctx.lineTo(to[0] - s_ * Math.cos(a - 0.45), to[1] - s_ * Math.sin(a - 0.45)); ctx.lineTo(to[0] - s_ * Math.cos(a + 0.45), to[1] - s_ * Math.sin(a + 0.45)); ctx.fillStyle = color; ctx.fill();
-      };
-      if (grouped && state.layout === "module" && state.selected === null && !state.finding) {
-        const by = new Map(layout.groups.map((g) => [g.g, g]));
-        if (state.intended && repo.intendedEdges?.length) {
-          for (const [a, b, kind] of repo.intendedEdges) {
-            const A = by.get(a), B = by.get(b);
-            if (!A || !B) continue;
-            const forbidden = kind === "forbidden" || kind === "restricted";
-            const mid = line([A.x, A.y], [B.x, B.y], tone(forbidden ? "--bad" : "--good"), forbidden ? 2.6 : 2, forbidden ? 0.72 : 0.55, 0.16, forbidden);
-            arrow(mid, [B.x, B.y], tone(forbidden ? "--bad" : "--good"), 10);
-          }
-        }
-        if (state.links) {
-          const strong = [...repo.medges].sort((a, b) => b[2] - a[2]).slice(0, 140);
-          const max = strong[0]?.[2] || 1;
-          for (const [a, b, w, bad] of strong) { const A = by.get(a), B = by.get(b); if (A && B) line([A.x, A.y], [B.x, B.y], tone(bad ? "--bad" : "--muted"), 0.6 + 5 * Math.sqrt(w / max), bad ? 0.75 : (state.intended ? 0.08 : 0.16)); }
-        }
-      }
-      for (let i = 0; i < n; i++) {
-        const x = current[i * 3], y = current[i * 3 + 1], r = current[i * 3 + 2];
-        if (r <= 0) continue;
-        const on = !lit || lit.set.has(i);
-        ctx.beginPath(); ctx.arc(x, y, Math.max(0.8, r * (on && lit ? 1.12 : 1)), 0, 7);
-        ctx.fillStyle = tone(on && lit?.color ? lit.color(i) : colour[state.color].of(i));
-        ctx.globalAlpha = on ? 0.92 : 0.08; ctx.fill();
-      }
-      ctx.globalAlpha = 1;
+      if (grouped && state.layout === "module" && state.selected === null && !state.finding) drawModuleLinks(repo, state, layout.groups, tone, p);
+      drawDots(ctx, current, n, focus(), (i) => colour[state.color].of(i), tone);
       const at = (i) => [current[i * 3], current[i * 3 + 1]];
-      /* files without a vector sit off the meaning map at -999: draw no line to them */
-      const placed_ = (i) => current[i * 3] > -900;
-      if (state.selected !== null && placed_(state.selected)) {
-        const me = at(state.selected);
-        for (const [j] of repo.out[state.selected].filter(([j]) => placed_(j))) { line(me, at(j), tone("--accent"), 1.4, 0.7); arrow(me, at(j), tone("--accent"), 7); }
-        for (const [j] of repo.in[state.selected].filter(([j]) => placed_(j)).slice(0, 300)) line(at(j), me, tone("--watch-fill"), 1.1, repo.in[state.selected].length > 60 ? 0.25 : 0.65);
-        ctx.beginPath(); ctx.arc(me[0], me[1], current[state.selected * 3 + 2] + 4 / view.k, 0, 7); ctx.strokeStyle = tone("--ink"); ctx.lineWidth = 2.5 / view.k; ctx.stroke();
-      }
+      if (state.selected !== null && placed(state.selected)) drawSelection(ctx, repo, state.selected, at, placed, current[state.selected * 3 + 2], view.k, tone, p);
       const loop = state.finding?.loop;
       if (loop) {
         const centre = (id) => {
@@ -270,17 +303,11 @@
           const ids = d3.range(n).filter((i) => repo.modules[f.mod[i]].id === id);
           return [d3.mean(ids, (i) => current[i * 3]), d3.mean(ids, (i) => current[i * 3 + 1])];
         };
-        const points = loop.hops.map((x) => centre(x.from));
-        loop.hops.forEach((x, k) => {
-          const a = points[k], b = points[(k + 1) % points.length], cut = loop.cut ? x.from === loop.cut[0] && x.to === loop.cut[1] : state.finding.id === `cycles:${x.from}>${x.to}`;
-          const mid = line(a, b, tone(cut ? "--bad" : "--accent"), cut ? 4.5 : 3, 0.95, 0.2, cut);
-          arrow(mid, b, tone(cut ? "--bad" : "--accent"), 14);
-        });
-        loop.hops.forEach((x, k) => label(loop.level === "module" ? CG.moduleById(x.from) : base(x.from), points[k][0], points[k][1], 13));
+        drawLoop(loop, state.finding.id, centre, tone, p, label);
       }
       if (state.finding?.pair) {
         const [a, b] = state.finding.pair;
-        line(at(a), at(b), tone("--watch-fill"), 3, 1, 0.2, true);
+        p.line(at(a), at(b), tone("--watch-fill"), 3, 1, 0.2, true);
         for (const i of [a, b]) label(base(f.path[i]), current[i * 3], current[i * 3 + 1], 12);
       }
       if (state.selected !== null) label(base(f.path[state.selected]), current[state.selected * 3], current[state.selected * 3 + 1] - current[state.selected * 3 + 2] - 12 / view.k, 13);
@@ -291,7 +318,6 @@
         }
       }
     };
-
     const moveTo = (target) => {
       cancelAnimationFrame(anim); clearTimeout(settle);
       const from = Float32Array.from(current), start = performance.now(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;

@@ -10,7 +10,7 @@ import networkx as nx
 import pytest
 
 from engine.core.code import SourceFile
-from studio import compare, discover, findings, handoff, measure, pipeline, server, source
+from studio import compare, discover, finding_context, findings, handoff, measure, pipeline, resolve, server, source
 
 OFFLINE = {"ai": False, "meaning": False}
 
@@ -150,7 +150,7 @@ def test_a_renamed_import_still_shows_where_it_is_used(tmp_path):
     ("src/main/java/OrderService.java", "OrderServiceRender.java"),
 ])
 def test_a_suggested_file_name_follows_the_style_next_to_it(path, expected):
-    assert findings.beside(path, "Render") == expected
+    assert finding_context.beside(path, "Render") == expected
 
 
 def test_files_that_change_together_without_an_import_are_counted_as_a_share(workspace, shop):
@@ -218,6 +218,30 @@ def test_files_of_one_go_package_are_not_reported_as_a_circle(workspace, tmp_pat
     assert "_" not in unit.refs and "_" not in {d.name for d in unit.decls}
 
 
+def test_manifests_in_folders_the_analysis_never_reads_name_no_module(tmp_path):
+    for folder in ("", "vendor/example.com/lib", "node_modules/tool", ".cache/mod", "build/gen"):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+        (tmp_path / folder / "go.mod").write_text(f"module example.com/{folder.replace('/', '-') or 'service'}\n")
+    assert resolve._go_modules(tmp_path) == {"example.com/service": ""}
+
+
+def test_an_extraction_step_names_the_lines_values_and_score_the_method_record_gives(tmp_path):
+    body = "".join(f"        if row.{name}:\n            for item in row.{name}:\n                if item:\n                    total += item\n"
+                   for name in ("a", "b", "c", "d", "e"))
+    code = f"def total(rows):\n    total = 0\n    for row in rows:\n{body}    return total\n"
+    (tmp_path / "sums.py").write_text(code)
+    method, = source.parse(SourceFile("sums.py", tmp_path / "sums.py", "python", "", "")).fns
+    assert method["cog"] > 15 and method["blocks"] and method["conditions"]
+    x = SimpleNamespace(params={"cognitiveLimit": 15}, name=lambda path: path)
+    steps, marks, left = findings.extraction(x, method)
+    block = method["blocks"][0]
+    assert steps[0].startswith(f"Move lines {block['start']}–{block['end']} of sums.py into a new method")
+    assert f"takes {block['score']} points out of total()" in steps[0] and f"new method scores {block['alone']}" in steps[0]
+    assert marks[0][:2] == [block["start"], block["end"]] and left < method["cog"]
+    lines = code.split("\n")
+    assert all(lines[start - 1].strip() for start, _, _ in marks)
+
+
 def repository(tmp_path, files):
     repo = tmp_path / "sample"
     for rel, text in files.items():
@@ -255,7 +279,7 @@ def test_a_file_is_not_moved_when_that_would_add_a_dependency_or_nothing_imports
 
 def test_files_with_the_same_name_are_told_apart():
     units = dict.fromkeys(["examples/auth/index.js", "examples/blog/index.js", "lib/view.js"])
-    x = findings.Context(units=units, churn={}, methods=[], params={"perCriterion": 3}, fg=nx.DiGraph([(p, p) for p in units]))
+    x = finding_context.Context(units=units, churn={}, methods=[], params={"perCriterion": 3}, fg=nx.DiGraph([(p, p) for p in units]))
     assert x.name("examples/auth/index.js") == "auth/index.js" and x.name("lib/view.js") == "view.js"
 
 

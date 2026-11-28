@@ -1,5 +1,5 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/handoff.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs studio/tests/export.cjs -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/meaning.py studio/finding_context.py studio/source.py studio/imports.py studio/complexity.py studio/syntax.py studio/handoff.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs studio/tests/export.cjs -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -143,9 +143,10 @@ repositories are cloned, read and measured; none of their code is executed.
 | Part | Job |
 |---|---|
 | `discover.py`, `languages.py` | which files are sources, tests, documents; what was left out and why |
-| `source.py`, `resolve.py` | classes, methods, difficulty and imports for each language |
-| `pipeline.py`, `engine_bridge.py` | stages of a run, engine integration (plugins, commit topics, AI evidence, snapshot diff, DuckDB), and `studio/data/` export |
-| `findings.py`, `measure.py`, `compare.py` | what to change, with code excerpts and file comparison |
+| `source.py`, `imports.py`, `resolve.py` | classes, methods and imports for each language, and where each import points |
+| `complexity.py`, `syntax.py` | how hard each method is to read and which blocks to move out; shared node helpers |
+| `pipeline.py`, `meaning.py`, `engine_bridge.py` | stages of a run, everything learned from embeddings, engine integration (plugins, commit topics, AI evidence, snapshot diff, DuckDB), and `studio/data/` export |
+| `findings.py`, `finding_context.py`, `measure.py`, `compare.py` | what to change, with code excerpts and file comparison; what every finding builder reads |
 | `config.json` | the scores, their plain-language texts, thresholds and defaults |
 | `server.py`, `ui/` | the page and its local interface |
 

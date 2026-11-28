@@ -313,6 +313,63 @@
   };
 
   /* Live run view: polls /api/runs/<id> and drives the animated flowchart in real time. */
+  /* Counts for the live run view. An older server sends no `job.metrics`: then they come from the finished report
+     (metricsFromRepo) or from the numbers in the stage details (metricsFromStages). Counts already streamed win. */
+  const firstNum = (text) => { const match = String(text || "").match(/([\d,]+)/); return match ? Number(match[1].replace(/,/g, "")) : undefined; };
+  const metricsFromRepo = (m, loaded) => {
+    const rm = loaded.meta || {};
+    m.trackedFiles ??= rm.trackedFiles ?? rm.files;
+    m.sourceFiles ??= rm.files;
+    m.loc ??= rm.loc;
+    m.vectors ??= (rm.embedded || 0) + (rm.embeddedMethods || 0) + (rm.docSections || 0);
+    m.imports ??= rm.imports;
+    m.commits ??= rm.commits;
+    m.criteriaMeasured ??= CG.criteria(loaded).filter((c) => c.score !== null).length;
+    m.findings ??= CG.findings(loaded).top.length;
+    m.sourceTokens ??= rm.sourceTokens || Math.round((rm.loc || 0) * 14);
+  };
+  const metricsFromStages = (m, done) => {
+    m.sourceFiles ??= firstNum(done.scan?.detail);
+    m.imports ??= firstNum(done.graph?.detail);
+    m.commits ??= firstNum(done.history?.detail);
+    m.vectors ??= firstNum(done.meaning?.detail);
+    m.findings ??= firstNum(done.score?.detail);
+  };
+  /* The number each pipeline node shows: a count once it is known, else what the stage says. */
+  const stageValues = (m, done, llmTok) => ({
+    clone: m.trackedFiles !== undefined ? short(m.trackedFiles) : done.clone ? "ready" : "…",
+    scan: m.sourceFiles !== undefined ? short(m.sourceFiles) : "–",
+    parse: m.loc !== undefined ? short(m.loc) : "–",
+    meaning: m.vectors !== undefined ? short(m.vectors) : (done.meaning && done.meaning.detail === "skipped" ? "off" : "–"),
+    graph: m.imports !== undefined ? short(m.imports) : "–",
+    history: m.commits !== undefined ? short(m.commits) : "–",
+    score: m.criteriaMeasured !== undefined ? short(m.criteriaMeasured) : "–",
+    ai: llmTok ? short(llmTok) : (done.ai ? "0" : "–"),
+    save: m.findings !== undefined ? short(m.findings) : "–",
+  });
+  /* Status and progress of every node, the active one, and the summed progress for the bar. */
+  const stageNodes = (job, values) => {
+    const nodes = {};
+    /* "safety" (safe-move checks) runs after "graph" has finished: show it under Dependencies */
+    const stageNode = { safety: "graph" }[job.stage] || job.stage;
+    const activeId = job.state === "running" && BY_ID[stageNode] ? stageNode : "clone";
+    let doneWeight = 0;
+    for (const n of NODES) {
+      const isDone = Boolean(job.done[n.id]) || job.state === "done";
+      const skipped = isDone && String(job.done[n.id]?.detail || "").startsWith("skipped");
+      const isActive = !isDone && job.state === "running" && stageNode === n.id;
+      const prog = isDone ? 1 : isActive ? Math.max(0.15, job.fraction || 0.2) : 0;
+      doneWeight += prog;
+      nodes[n.id] = { status: skipped ? "skipped" : isDone ? "done" : isActive ? "active" : "idle", progress: prog, value: values[n.id], detail: job.done[n.id]?.detail || (isActive ? job.detail : ""), at: job.done[n.id]?.at };
+    }
+    return { nodes, activeId, doneWeight };
+  };
+  const runTitle = (job, activeId) => {
+    if (job.state === "running") return `${BY_ID[activeId]?.label || "Working"}…`;
+    if (job.state === "done") return `${job.slug || "Repository"} is ready`;
+    return job.state === "cancelled" ? "Cancelled" : "The run failed";
+  };
+
   const liveProgress = (id) => {
     const bar = h("i", { style: "width:0%" }), title = h("h1", {}, "Starting analysis…");
     const detail = h("p", { class: "small muted" }), spent = h("span", { class: "chip ai" }, "AI cost $0"), clock = h("span", { class: "chip" }, "0 s");
@@ -332,58 +389,19 @@
       catch (e) { if (!alive) return; title.textContent = "This run is not available"; detail.textContent = e.message; CG.replace(actions, h("a", { class: "btn sm", href: "#/new" }, "Start a new one")); return; }
       if (!alive) return;
       const m = { ...(job.metrics || {}) };
-      /* Fallback if an older server process is running without `job.metrics`: parse counts from stage details or final repo. */
-      const firstNum = (text) => { const match = String(text || "").match(/([\d,]+)/); return match ? Number(match[1].replace(/,/g, "")) : undefined; };
       if (job.state === "done" && job.slug) {
         delete CG.state.repos[job.slug]; delete CG.state.detail[job.slug]; delete CG.state.code[job.slug];
         try {
           const loaded = await CG.loadRepo(job.slug);
           if (!alive) return;
-          const rm = loaded.meta || {};
-          m.trackedFiles ??= rm.trackedFiles ?? rm.files;
-          m.sourceFiles ??= rm.files;
-          m.loc ??= rm.loc;
-          m.vectors ??= (rm.embedded || 0) + (rm.embeddedMethods || 0) + (rm.docSections || 0);
-          m.imports ??= rm.imports;
-          m.commits ??= rm.commits;
-          m.criteriaMeasured ??= CG.criteria(loaded).filter((c) => c.score !== null).length;
-          m.findings ??= CG.findings(loaded).top.length;
-          m.sourceTokens ??= rm.sourceTokens || Math.round((rm.loc || 0) * 14);
+          metricsFromRepo(m, loaded);
         } catch { /* keep streamed metrics */ }
-      } else {
-        m.sourceFiles ??= firstNum(job.done.scan?.detail);
-        m.imports ??= firstNum(job.done.graph?.detail);
-        m.commits ??= firstNum(job.done.history?.detail);
-        m.vectors ??= firstNum(job.done.meaning?.detail);
-        m.findings ??= firstNum(job.done.score?.detail);
-      }
+      } else metricsFromStages(m, job.done);
       const llmTok = m.llmTokens ?? sum((job.usage?.rows || []).filter((r) => !r.model.includes("embed")).map((r) => r.input + r.reused + r.output + r.reusedOutput));
-      const values = {
-        clone: m.trackedFiles !== undefined ? short(m.trackedFiles) : job.done.clone ? "ready" : "…",
-        scan: m.sourceFiles !== undefined ? short(m.sourceFiles) : "–",
-        parse: m.loc !== undefined ? short(m.loc) : "–",
-        meaning: m.vectors !== undefined ? short(m.vectors) : (job.done.meaning && job.done.meaning.detail === "skipped" ? "off" : "–"),
-        graph: m.imports !== undefined ? short(m.imports) : "–",
-        history: m.commits !== undefined ? short(m.commits) : "–",
-        score: m.criteriaMeasured !== undefined ? short(m.criteriaMeasured) : "–",
-        ai: llmTok ? short(llmTok) : (job.done.ai ? "0" : "–"),
-        save: m.findings !== undefined ? short(m.findings) : "–",
-      };
-      const nodes = {};
-      /* "safety" (safe-move checks) runs after "graph" has finished: show it under Dependencies */
-      const stageNode = { safety: "graph" }[job.stage] || job.stage;
-      let activeId = job.state === "running" && BY_ID[stageNode] ? stageNode : "clone", doneWeight = 0;
-      for (const n of NODES) {
-        const isDone = Boolean(job.done[n.id]) || job.state === "done";
-        const skipped = isDone && String(job.done[n.id]?.detail || "").startsWith("skipped");
-        const isActive = !isDone && job.state === "running" && stageNode === n.id;
-        const prog = isDone ? 1 : isActive ? Math.max(0.15, job.fraction || 0.2) : 0;
-        doneWeight += prog;
-        nodes[n.id] = { status: skipped ? "skipped" : isDone ? "done" : isActive ? "active" : "idle", progress: prog, value: values[n.id], detail: job.done[n.id]?.detail || (isActive ? job.detail : ""), at: job.done[n.id]?.at };
-      }
+      const { nodes, activeId, doneWeight } = stageNodes(job, stageValues(m, job.done, llmTok));
       const share = job.state === "done" ? 100 : Math.round((100 * doneWeight) / NODES.length);
       bar.style.width = share + "%";
-      title.textContent = job.state === "running" ? `${BY_ID[activeId]?.label || "Working"}…` : job.state === "done" ? `${job.slug || "Repository"} is ready` : job.state === "cancelled" ? "Cancelled" : "The run failed";
+      title.textContent = runTitle(job, activeId);
       detail.textContent = job.state === "failed" ? job.error : `${job.url}${job.ref ? ` @ ${job.ref}` : ""}${job.detail && job.state === "running" ? " · " + job.detail : ""}`;
       clock.textContent = job.elapsed + " s";
       if (job.usage) spent.textContent = `AI cost ${money(job.usage.usd)}${job.usage.fullUsd > job.usage.usd * 1.01 ? ` (${money(job.usage.fullUsd)} uncached)` : ""}`;

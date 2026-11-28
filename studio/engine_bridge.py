@@ -30,6 +30,10 @@ from engine.languages import plugin_for
 from studio import api
 
 
+class Cancelled(Exception):
+    """The user stopped the run. Raised wherever a step checks `cancelled()`; a fallback must re-raise it, not swallow it."""
+
+
 def link_parsed(units: dict) -> None:
     """Run engine language-plugin cross-file linking (Python package roots, C++ out-of-line classes)."""
     parsed = [u.parsed for u in units.values()]
@@ -164,7 +168,6 @@ def extract_commit_topics(
                     "commits": entries,
                 }
             except Exception as error:
-                from studio.pipeline import Cancelled  # late import: pipeline imports this module
                 if isinstance(error, Cancelled):
                     raise  # a cancelled run must stop, not fall back (#70)
                 # fall through to deterministic local-tfidf below
@@ -269,7 +272,6 @@ def extract_snapshot_evolution(
     if baseline_sha == head_full:
         return None
 
-    from studio.pipeline import Cancelled  # late import: pipeline imports this module
     snapshots = {}
     for name, sha in (("base", baseline_sha), ("head", head_full)):
         if cancelled():
