@@ -203,3 +203,12 @@ def test_java_same_package_reference_creates_edge(tmp_path: Path) -> None:
     graph = build_dependency_graph([a, b])
     edges = [(e.source_file, e.target_file, e.import_line) for e in graph.edges]
     assert ("src/main/java/org/acme/x/A.java", "src/main/java/org/acme/x/B.java", 3) in edges
+
+
+def test_lowercase_ts_constants_module_is_constants(tmp_path: Path) -> None:
+    path = tmp_path / "packages/lib/constants.ts"
+    path.parent.mkdir(parents=True)
+    path.write_text("export const A = 1;\nexport const B = 2;\n", encoding="utf-8")
+    pf = parse_source_file(SourceFile(rel_path="packages/lib/constants.ts", abs_path=path, language="typescript",
+                                      module="web:packages/lib", layer="shared"))
+    assert classify_role(pf) == "constants"

@@ -76,7 +76,7 @@ def classify_role(pf: ParsedFile) -> str:
     if "dto" in parts or _DTO_NAME.search(stem) or (_RECORD.search(header) and not pf.methods):
         return "dto"
     behaviour = [m for m in pf.methods if not is_accessor(m) and not is_constructor(m)]
-    if stem.endswith(("Constants", "Constant", "Keys")) or (pf.classes and len(behaviour) <= 1 and pf.loc >= 50
+    if stem.lower().rstrip("s").endswith(("constant", "key")) or stem.lower() in ("enums", "types") or (pf.classes and len(behaviour) <= 1 and pf.loc >= 50
                                                            and "static final" in header and not pf.imports):
         return "constants"
     if _CONFIG.search(header) or "config" in parts or "configuration" in parts:
