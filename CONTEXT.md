@@ -73,7 +73,7 @@ implied by folder hierarchy, layer conventions (`web`, `service`, `repository`,
 `domain`, `client`, `shared`), and existing `ArchUnit` rules. In code it is an
 `IntendedArchitecture` (`engine/intended/`): rules plus an intended graph in the
 shape of the actual one, mapped onto the actual modules (`resolved_module_graph`),
-compared with it by `compare_architectures` per file edge and per module edge.
+checked against it per file edge by `compare_architectures`.
 
 **Intended-architecture provider**: an `IntendedSource` that reads one kind of
 declaration (ArchUnit tests, the layer convention, later TypeScript boundary

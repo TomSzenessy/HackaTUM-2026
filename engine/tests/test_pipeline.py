@@ -183,10 +183,6 @@ def test_end_to_end_cli_and_determinism(tmp_path: Path) -> None:
     assert conn.execute("SELECT COUNT(*) FROM commit_history").fetchone()[0] >= 8
     modules = conn.execute("SELECT COUNT(DISTINCT source_module) + 0 FROM dependency_edges").fetchone()[0]
     assert modules >= 1
-    cross = conn.execute(
-        "SELECT COUNT(DISTINCT (source_module, target_module)) FROM dependency_edges WHERE source_module <> target_module"
-    ).fetchone()[0]
-    assert conn.execute("SELECT COUNT(*) FROM architecture_comparison").fetchone()[0] == cross
     assert conn.execute(
         "SELECT COUNT(*) FROM files_and_methods WHERE method_name IS NOT NULL AND complexity < 1"
     ).fetchone()[0] == 0

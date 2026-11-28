@@ -1,8 +1,7 @@
 """Single embedded DuckDB storage (analysis.duckdb).
 
 The 4 core tables (files_and_methods, dependency_edges, commit_history, vectors) plus the
-intended-architecture tables (#39): intended_rules, intended_module_edges and
-architecture_comparison.
+intended-architecture tables (#39): intended_rules and intended_module_edges.
 """
 
 from __future__ import annotations
@@ -89,18 +88,6 @@ CREATE TABLE IF NOT EXISTS intended_module_edges (
     constraint_kind VARCHAR NOT NULL,      -- forbidden | restricted
     rules VARCHAR NOT NULL                 -- JSON array of rule names
 );
-
-CREATE TABLE IF NOT EXISTS architecture_comparison (
-    snapshot VARCHAR NOT NULL,
-    source_module VARCHAR NOT NULL,
-    target_module VARCHAR NOT NULL,
-    actual_edges INTEGER NOT NULL,
-    violating_edges INTEGER NOT NULL,
-    intended_constraint VARCHAR,           -- forbidden | restricted | NULL (no rule covers the pair)
-    rules VARCHAR NOT NULL,                -- JSON array of rule names
-    status VARCHAR NOT NULL,               -- violates | conforms | unconstrained
-    bypasses_api BOOLEAN NOT NULL
-);
 """
 
 # Columns added after a table first shipped; older databases gain them on open.
@@ -119,7 +106,6 @@ TABLES: tuple[str, ...] = (
     "vectors",
     "intended_rules",
     "intended_module_edges",
-    "architecture_comparison",
 )
 
 
@@ -184,14 +170,6 @@ class AnalysisDB:
         self._bulk_insert(
             "intended_module_edges",
             ("snapshot", "source_module", "target_module", "constraint_kind", "rules"),
-            rows,
-        )
-
-    def insert_architecture_comparison(self, rows: list[tuple[Any, ...]]) -> None:
-        self._bulk_insert(
-            "architecture_comparison",
-            ("snapshot", "source_module", "target_module", "actual_edges", "violating_edges",
-             "intended_constraint", "rules", "status", "bypasses_api"),
             rows,
         )
 

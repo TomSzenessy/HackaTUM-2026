@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from dataclasses import dataclass, field
-from typing import Literal
+from dataclasses import dataclass
 
 from engine.graph import GraphAnalysis, ResolvedEdge
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedRule
@@ -23,43 +21,12 @@ class EdgeViolation:
         return self.declared or self.convention  # type: ignore[return-value]
 
 
-ModuleEdgeStatus = Literal["violates", "conforms", "unconstrained"]
-
-
-@dataclass(frozen=True)
-class ModuleEdgeComparison:
-    """One actual cross-module dependency `source -> target` against the intended graph on modules.
-
-    - `violates`: at least one of its file edges breaks a rule
-    - `conforms`: the intended graph constrains the pair and no file edge breaks a rule
-    - `unconstrained`: no rule speaks about the pair, so there is nothing to compare against
-
-    `bypasses_api`: the pair is `restricted` (module-API rule on `target`) and every file edge
-    goes to internals; the dependency exists but never through the declared API.
-    """
-
-    source_module: str
-    target_module: str
-    actual_edges: int
-    violating_edges: int
-    intended_constraint: str | None  # "forbidden" | "restricted" | None
-    rules: tuple[str, ...]
-    status: ModuleEdgeStatus
-    bypasses_api: bool = False
-
-
 @dataclass
 class ArchitectureComparison:
     violations: list[EdgeViolation]
     layer_violations: list[ResolvedEdge]
     archunit_violations: list[ResolvedEdge]
     unconstrained_modules: list[str]  # actual modules no active rule selects
-    # Structural comparison on the shared module nodes (#39):
-    # module pairs that depend on each other only through internals of a module-API target
-    missing_expected_dependencies: list[tuple[str, str]] = field(default_factory=list)
-    # actual module edges the intended graph forbids or restricts and that are broken
-    unexpected_module_edges: list[tuple[str, str]] = field(default_factory=list)
-    module_edges: list[ModuleEdgeComparison] = field(default_factory=list)
 
 
 def _decides(rule: IntendedRule, src: FileFacts, tgt: FileFacts) -> bool | None:
@@ -129,46 +96,4 @@ def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis)
         and any(r.target.matches(facts) or (r.kind == "forbidden" and r.source.matches(facts)) for r in active)
     }
     unconstrained = sorted(str(m) for m in actual.module_graph.nodes if m not in constrained)
-    module_edges = compare_module_graphs(intended, actual, violations)
-    return ArchitectureComparison(
-        violations,
-        layer_violations,
-        archunit_violations,
-        unconstrained,
-        missing_expected_dependencies=[(m.source_module, m.target_module) for m in module_edges if m.bypasses_api],
-        unexpected_module_edges=[(m.source_module, m.target_module) for m in module_edges if m.status == "violates"],
-        module_edges=module_edges,
-    )
-
-
-def compare_module_graphs(
-    intended: IntendedArchitecture, actual: GraphAnalysis, violations: list[EdgeViolation]
-) -> list[ModuleEdgeComparison]:
-    """Lay the intended graph on modules over the actual module graph, one row per actual module edge."""
-    edge_counts: Counter[tuple[str, str]] = Counter()
-    for e in actual.edges:
-        if e.source_module != e.target_module:
-            edge_counts[(e.source_module, e.target_module)] += 1
-    violating: Counter[tuple[str, str]] = Counter(
-        (v.edge.source_module, v.edge.target_module) for v in violations if v.edge.source_module != v.edge.target_module
-    )
-    resolved = intended.resolved_module_graph
-    rows: list[ModuleEdgeComparison] = []
-    for pair in sorted(edge_counts):
-        total, bad = edge_counts[pair], violating[pair]
-        data = resolved.edges[pair] if resolved.has_edge(*pair) else None
-        constraint = data["constraint"] if data else None
-        status: ModuleEdgeStatus = "violates" if bad else ("conforms" if data else "unconstrained")
-        rows.append(
-            ModuleEdgeComparison(
-                source_module=pair[0],
-                target_module=pair[1],
-                actual_edges=total,
-                violating_edges=bad,
-                intended_constraint=constraint,
-                rules=tuple(data["rules"]) if data else (),
-                status=status,
-                bypasses_api=constraint == "restricted" and bad == total,
-            )
-        )
-    return rows
+    return ArchitectureComparison(violations, layer_violations, archunit_violations, unconstrained)

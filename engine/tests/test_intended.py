@@ -188,8 +188,7 @@ def test_comparison_without_rules_marks_everything_unconstrained(tmp_path: Path)
     parsed, ctx = _repo(tmp_path, "java_unlayered")
     graph, _, comparison = analyze_architecture(tmp_path, parsed, ctx)
     assert comparison.unconstrained_modules == sorted(graph.module_graph.nodes)
-    assert comparison.missing_expected_dependencies == [] and comparison.unexpected_module_edges == []
-    assert {m.status for m in comparison.module_edges} == {"unconstrained"}
+    assert comparison.violations == []
 
 
 def test_comparison_is_idempotent_and_deterministic(tmp_path: Path) -> None:

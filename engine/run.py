@@ -33,7 +33,6 @@ from engine.models import ArchitectureReport, ReportMeta
 from engine.graph import build_dependency_graph
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
 from engine.intended.storage import (
-    comparison_rows,
     edge_rule_names,
     intended_module_edge_rows,
     intended_rule_rows,
@@ -85,7 +84,7 @@ def run_pipeline(
     parsed_files = [parse_source_file(sf) for sf in source_files]
 
     # Stage 3: actual dependency graph (Fan-In/Out, Tarjan SCC cycles), intended architecture
-    # (ArchUnit, module API, layering) mapped onto the actual modules, and their comparison (#39)
+    # (ArchUnit, module API, layering) mapped onto the actual modules, and the per-edge rule check (#39)
     graph = build_dependency_graph(parsed_files)  # actual: imports only
     intended = build_intended_graph(  # intended: rules from providers, mapped onto the actual modules
         repo_root, parsed_files, IntendedContext(archunit_files=archunit_files), actual=graph
@@ -179,10 +178,9 @@ def run_pipeline(
             for e in graph.edges
         ]
         db.insert_dependency_edges(edge_rows)
-        # Intended architecture, mapped onto the actual modules, and its comparison with the actual graph (#39)
+        # Intended architecture: its rules and its graph mapped onto the actual modules (#39)
         db.insert_intended_rules(intended_rule_rows(snapshot, intended))
         db.insert_intended_module_edges(intended_module_edge_rows(snapshot, intended))
-        db.insert_architecture_comparison(comparison_rows(snapshot, comparison))
         db.insert_commit_history(git_data.commit_rows)
 
         if enable_embeddings:

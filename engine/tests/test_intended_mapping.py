@@ -1,4 +1,4 @@
-"""Intended architecture mapped onto actual modules, module-level comparison, and its DB rows (#39)."""
+"""Intended architecture mapped onto actual modules, and its DB rows (#39)."""
 
 from __future__ import annotations
 
@@ -17,7 +17,6 @@ from engine.intended import (
 )
 from engine.intended.model import FileFacts
 from engine.intended.storage import (
-    comparison_rows,
     edge_rule_names,
     intended_module_edge_rows,
     intended_rule_rows,
@@ -60,10 +59,6 @@ def _analyze(tmp_path: Path):
     parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, archunit_out=archunit)]
     ctx = IntendedContext(archunit_files=archunit)
     return parsed, ctx, *analyze_architecture(tmp_path, parsed, ctx)
-
-
-def _row(comparison, src: str, tgt: str):
-    return next(m for m in comparison.module_edges if (m.source_module, m.target_module) == (src, tgt))
 
 
 # --- mapping ----------------------------------------------------------------------------------
@@ -134,36 +129,24 @@ def test_metrics_can_target_the_graph_on_actual_modules(tmp_path: Path) -> None:
     assert intended.resolved_module_graph.nodes["java:exam"]["metrics"] == {"weight": 1.0}
 
 
-# --- module-level comparison ------------------------------------------------------------------
+# --- per-edge rule check on the module fixture --------------------------------------------------
 
 
-def test_module_edges_are_compared_against_the_intended_graph(tmp_path: Path) -> None:
-    _, _, _, _, comparison = _analyze(tmp_path)
-    quiz = _row(comparison, "java:quiz", "java:exam")
-    assert (quiz.status, quiz.actual_edges, quiz.violating_edges, quiz.bypasses_api) == ("violates", 1, 1, True)
-    lecture = _row(comparison, "java:lecture", "java:exam")
-    assert (lecture.status, lecture.actual_edges, lecture.violating_edges, lecture.bypasses_api) == ("violates", 2, 1, False)
-    grading = _row(comparison, "java:grading", "java:exam")
-    assert (grading.status, grading.intended_constraint, grading.rules) == ("conforms", "restricted", ("archunit:module-api(exam)",))
-    util = _row(comparison, "java:grading", "java:util")
-    assert (util.status, util.intended_constraint, util.rules) == ("unconstrained", None, ())
-
-
-def test_structural_findings_name_unexpected_edges_and_missing_api_use(tmp_path: Path) -> None:
-    _, _, _, _, comparison = _analyze(tmp_path)
-    assert comparison.unexpected_module_edges == [("java:lecture", "java:exam"), ("java:quiz", "java:exam")]
-    assert comparison.missing_expected_dependencies == [("java:quiz", "java:exam")]
+def test_module_api_rule_flags_only_edges_into_internals(tmp_path: Path) -> None:
+    _, _, graph, _, comparison = _analyze(tmp_path)
+    flagged = sorted((e.source_module, e.target_file.rsplit("/", 1)[-1]) for e in graph.edges if e.is_archunit_violation)
+    assert flagged == [("java:lecture", "ExamService.java"), ("java:quiz", "ExamService.java")]
+    assert len(comparison.violations) == 2
 
 
 # --- storage ----------------------------------------------------------------------------------
 
 
 def test_storage_rows_round_trip_through_duckdb(tmp_path: Path) -> None:
-    _, _, _, intended, comparison = _analyze(tmp_path / "repo")
+    _, _, _, intended, _ = _analyze(tmp_path / "repo")
     db = AnalysisDB(tmp_path / "a.duckdb")
     db.insert_intended_rules(intended_rule_rows("s", intended))
     db.insert_intended_module_edges(intended_module_edge_rows("s", intended))
-    db.insert_architecture_comparison(comparison_rows("s", comparison))
 
     rule = db.conn.execute(
         "SELECT rule_name, kind, declared, target_selector, allowed_subpackages, source_modules, target_modules "
@@ -173,16 +156,10 @@ def test_storage_rows_round_trip_through_duckdb(tmp_path: Path) -> None:
         "archunit:module-api(exam)", "allowed_only", True, "pkg:org.acme.app.exam", '["api", "domain", "dto"]',
         json.dumps(["java:grading", "java:lecture", "java:quiz", "java:util"]), '["java:exam"]',
     )]
-    assert db.conn.execute(
-        "SELECT status, COUNT(*) FROM architecture_comparison GROUP BY status ORDER BY status"
-    ).fetchall() == [("conforms", 1), ("unconstrained", 1), ("violates", 2)]
-    assert db.conn.execute(
-        "SELECT source_module FROM architecture_comparison WHERE bypasses_api"
-    ).fetchall() == [("java:quiz",)]
     assert db.conn.execute("SELECT COUNT(*) FROM intended_module_edges").fetchone()[0] == 4
 
     db.clear_snapshot("s")
-    for table in ("intended_rules", "intended_module_edges", "architecture_comparison"):
+    for table in ("intended_rules", "intended_module_edges"):
         assert db.conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
 
 

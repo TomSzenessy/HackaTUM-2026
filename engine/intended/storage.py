@@ -1,7 +1,7 @@
 """Rows for the intended-architecture tables of `engine.db.AnalysisDB` (#39).
 
-Pure functions from the intended graph and its comparison to DuckDB rows, so the pipeline
-only inserts them and tests can check them without a database.
+Pure functions from the intended architecture and the per-edge rule check to DuckDB rows, so
+the pipeline only inserts them and tests can check them without a database.
 """
 
 from __future__ import annotations
@@ -65,21 +65,4 @@ def intended_module_edge_rows(snapshot: str, intended: IntendedArchitecture) -> 
     return [
         (snapshot, src, tgt, data["constraint"], json.dumps(data["rules"]))
         for src, tgt, data in sorted(graph.edges(data=True), key=lambda e: (e[0], e[1]))
-    ]
-
-
-def comparison_rows(snapshot: str, comparison: ArchitectureComparison) -> list[tuple]:
-    return [
-        (
-            snapshot,
-            m.source_module,
-            m.target_module,
-            m.actual_edges,
-            m.violating_edges,
-            m.intended_constraint,
-            json.dumps(list(m.rules)),
-            m.status,
-            m.bypasses_api,
-        )
-        for m in comparison.module_edges
     ]
