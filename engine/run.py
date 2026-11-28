@@ -19,6 +19,7 @@ from engine.db import AnalysisDB
 from engine.envfile import get_setting
 from engine.diff import compute_snapshot_diff, resolve_commit_before_date
 from engine.embeddings import (
+    DEFAULT_TRUNCATE_DIM,
     detect_divergent_change_clusters,
     detect_misplaced_methods,
 )
@@ -286,7 +287,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--embedding-model", default=None, help="Embedding model name (e.g. google/embeddinggemma-2)")
     parser.add_argument("--embedding-url", default=None, help="Embedding server URL (e.g. http://localhost:11434)")
     parser.add_argument("--embedding-backend", default=None, choices=["local-st", "ollama", "openai", "local-tfidf"], help="Embedding backend")
-    parser.add_argument("--embedding-dim", type=int, default=None, help="Optional Matryoshka truncation dimension (128, 256, 512, 768)")
+    parser.add_argument("--embedding-dim", type=int, default=DEFAULT_TRUNCATE_DIM, help="Matryoshka truncation dimension (128, 256, 512, 768); default matches embeddings_cli")
     parser.add_argument("--baseline", default=None, help="Historical git SHA/tag for snapshot diff")
     parser.add_argument("--baseline-date", default=None, help="Historical ISO date (e.g. 2025-02-28) for snapshot diff")
     parser.add_argument("--ai-since", default="2025-03-01", help="Count git-declared AI-assisted commits since this date ('' to skip)")

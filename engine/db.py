@@ -232,7 +232,7 @@ class AnalysisDB:
             FROM commit_history ch
             JOIN top_files tf ON ch.file_path = tf.file_path
             WHERE ch.snapshot = ?
-            ORDER BY ch.file_path ASC, ch.timestamp DESC
+            ORDER BY ch.file_path ASC, ch.timestamp DESC, ch.commit_hash ASC
             """,
             [snapshot, min_commits, limit_files, snapshot],
         ).fetchall()

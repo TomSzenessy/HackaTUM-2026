@@ -16,7 +16,9 @@ import json
 import math
 import os
 import re
+import sys
 import time
+from functools import lru_cache
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass
@@ -77,6 +79,18 @@ _STOPWORDS = frozenset(
         "on",
         "a",
         "an",
+        # prompt scaffolding words must not shape local-tfidf vectors (#23)
+        "title",
+        "text",
+        "module",
+        "layer",
+        "task",
+        "query",
+        "clustering",
+        "retrieval",
+        "fields",
+        "methods",
+        "identifiers",
     }
 )
 
@@ -255,6 +269,10 @@ def _embed_via_openai(
     return all_vectors
 
 
+def _warn_fallback(backend: str, exc: Exception) -> None:
+    print(f"[checkgpt] embeddings: {backend} backend failed ({type(exc).__name__}); falling back", file=sys.stderr)
+
+
 def embed_texts_detailed(
     texts: list[str],
     model: str | None = None,
@@ -282,13 +300,16 @@ def embed_texts_detailed(
             vecs = _embed_via_sentence_transformers(texts, hf_model, truncate_dim=truncate_dim)
             ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return EmbeddingBatchResult(vecs, "local-st", hf_model, len(vecs[0]), ms)
-        except Exception:
+        except Exception as exc:
             if strict:
                 raise
+            _warn_fallback("local-st", exc)
 
-    # Ollama native `/api/embed`
+    # Ollama native `/api/embed` (an explicit backend always wins over URL heuristics, #23)
     if resolved_backend == "ollama" or (
-        resolved_url and ("11434" in resolved_url or not resolved_url.rstrip("/").endswith("/v1"))
+        resolved_backend is None
+        and resolved_url
+        and ("11434" in resolved_url or not resolved_url.rstrip("/").endswith("/v1"))
     ):
         o_model = resolved_model or DEFAULT_OLLAMA_MODEL
         o_url = resolved_url or DEFAULT_OLLAMA_URL
@@ -298,9 +319,10 @@ def embed_texts_detailed(
                 vecs = [_normalize(v[:truncate_dim]) for v in vecs]
             ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return EmbeddingBatchResult(vecs, "ollama", o_model, len(vecs[0]), ms)
-        except Exception:
+        except Exception as exc:
             if strict:
                 raise
+            _warn_fallback("ollama", exc)
 
     # OpenAI-compatible `/v1/embeddings`
     if resolved_backend == "openai" or resolved_url or (
@@ -317,12 +339,15 @@ def embed_texts_detailed(
                 vecs = [_normalize(v[:truncate_dim]) for v in vecs]
             ms = round((time.perf_counter() - t0) * 1000.0, 2)
             return EmbeddingBatchResult(vecs, "openai", resolved_model or DEFAULT_OLLAMA_MODEL, len(vecs[0]), ms)
-        except Exception:
+        except Exception as exc:
             if strict:
                 raise
+            _warn_fallback("openai", exc)
 
-    # Deterministic offline TF-IDF fallback
+    # Deterministic offline TF-IDF fallback (honours truncate_dim like the neural backends, #23)
     vecs = _local_tfidf_embeddings(texts)
+    if truncate_dim and vecs and len(vecs[0]) > truncate_dim:
+        vecs = [_normalize(v[:truncate_dim]) for v in vecs]
     ms = round((time.perf_counter() - t0) * 1000.0, 2)
     return EmbeddingBatchResult(vecs, "local-tfidf", "tfidf-128", len(vecs[0]), ms)
 
@@ -340,10 +365,19 @@ def embed_texts(
     ).vectors
 
 
-def _read_code_window(pf: ParsedFile, start_line: int, end_line: int, max_chars: int = 900) -> str:
+@lru_cache(maxsize=512)
+def _file_lines(path: str) -> tuple[str, ...]:
+    """Each suspicious file is read once, not once per method (#23)."""
     try:
-        lines = pf.source.abs_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return tuple(handle.read().splitlines())
     except OSError:
+        return ()
+
+
+def _read_code_window(pf: ParsedFile, start_line: int, end_line: int, max_chars: int = 900) -> str:
+    lines = _file_lines(str(pf.source.abs_path))
+    if not lines:
         return ""
     snippet = "\n".join(lines[max(0, start_line - 1) : min(len(lines), end_line)])
     return snippet[:max_chars]
@@ -374,6 +408,46 @@ def _commit_doc(message: str) -> str:
     return f"task: clustering | query: {message}"
 
 
+MAX_CANDIDATE_CLASSES = 250
+
+
+def candidate_classes(
+    suspicious_pairs: list[tuple[ParsedFile, ClassInfo]],
+    parsed_files: list[ParsedFile],
+    graph: GraphAnalysis,
+) -> list[tuple[ParsedFile, ClassInfo]]:
+    """Classes worth comparing a suspicious class's methods against (#23): the suspicious classes,
+    classes in files they import or are imported by, then the rest of their modules, capped at
+    MAX_CANDIDATE_CLASSES (was: every class in the repository)."""
+    by_path = {pf.source.rel_path: pf for pf in parsed_files}
+    suspicious_paths = {pf.source.rel_path for pf, _ in suspicious_pairs}
+    modules = {pf.source.module for pf, _ in suspicious_pairs}
+    neighbours: set[str] = set()
+    for e in graph.edges:
+        if e.source_file in suspicious_paths:
+            neighbours.add(e.target_file)
+        if e.target_file in suspicious_paths:
+            neighbours.add(e.source_file)
+    tiers = [
+        sorted(suspicious_paths),
+        sorted(neighbours - suspicious_paths),
+        sorted(pf.source.rel_path for pf in parsed_files if pf.source.module in modules) ,
+    ]
+    picked: list[tuple[ParsedFile, ClassInfo]] = []
+    seen: set[tuple[str, str]] = set()
+    for tier in tiers:
+        for path in tier:
+            pf = by_path.get(path)
+            for cls in pf.classes if pf else []:
+                key = (path, cls.name)
+                if len(cls.methods) >= 2 and key not in seen:
+                    seen.add(key)
+                    picked.append((pf, cls))
+                    if len(picked) >= MAX_CANDIDATE_CLASSES:
+                        return picked
+    return picked
+
+
 def detect_misplaced_methods(
     db: AnalysisDB,
     parsed_files: list[ParsedFile],
@@ -401,18 +475,6 @@ def detect_misplaced_methods(
 
     by_path = {pf.source.rel_path: pf for pf in parsed_files}
 
-    all_classes: list[tuple[ParsedFile, ClassInfo]] = []
-    for pf in parsed_files:
-        for cls in pf.classes:
-            if len(cls.methods) >= 2:
-                all_classes.append((pf, cls))
-
-    if len(all_classes) < 2:
-        return []
-
-    class_keys = [f"{pf.source.rel_path}::{cls.name}" for pf, cls in all_classes]
-    class_docs = [_class_doc(pf, cls) for pf, cls in all_classes]
-
     suspicious_pairs: list[tuple[ParsedFile, ClassInfo]] = []
     for path, cname, *_ in suspicious[:12]:
         pf = by_path.get(path)
@@ -424,6 +486,13 @@ def detect_misplaced_methods(
 
     if not suspicious_pairs:
         return []
+
+    all_classes = candidate_classes(suspicious_pairs, parsed_files, graph)
+    if len(all_classes) < 2:
+        return []
+
+    class_keys = [f"{pf.source.rel_path}::{cls.name}" for pf, cls in all_classes]
+    class_docs = [_class_doc(pf, cls) for pf, cls in all_classes]
 
     method_records: list[tuple[ParsedFile, ClassInfo, int]] = []
     method_docs: list[str] = []
@@ -486,17 +555,16 @@ def detect_misplaced_methods(
             # Apples-to-apples distance against own class document vs. nearest foreign class document
             dist_own_class = cosine_distance(mvec, own_class_vec) if own_class_vec else dist_loo
 
-            # Native DuckDB SQL cosine similarity search
-            neighbors = db.query_nearest_neighbors(
-                snapshot=snapshot,
-                entity_type="class",
-                query_embedding=mvec,
-                top_k=1,
-                exclude_id=ckey,
+            # Nearest foreign class among the (<= MAX_CANDIDATE_CLASSES) embedded candidates, in memory:
+            # one pass instead of one DuckDB scan per method (#23). Vectors are L2-normalised.
+            best = max(
+                ((k, cosine_similarity(mvec, v)) for k, v in class_vecs.items() if k != ckey),
+                key=lambda kv: (kv[1], kv[0]),
+                default=None,
             )
-            if not neighbors:
+            if best is None or not math.isfinite(best[1]):
                 continue
-            best_target_key, best_target_sim = neighbors[0]
+            best_target_key, best_target_sim = best[0], round(best[1], 6)
             best_target_dist = round(1.0 - float(best_target_sim), 4)
 
             margin = round(dist_own_class - best_target_dist, 4)

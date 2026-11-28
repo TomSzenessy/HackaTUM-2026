@@ -54,6 +54,9 @@ def _cmd_search(
     url: str | None,
     truncate_dim: int | None,
 ) -> int:
+    if not db_path.is_file():
+        print(f"error: no DuckDB database at {db_path}", file=sys.stderr)
+        return 2
     res = embed_texts_detailed(
         [f"task: code retrieval | query: {query}"],
         model=model,
@@ -64,6 +67,14 @@ def _cmd_search(
     )
     db = AnalysisDB(db_path)
     try:
+        stored = {row["max_dim"] for row in db.vector_stats(snapshot) if row["entity_type"] == entity_type}
+        if stored and res.dimensions not in stored:
+            print(
+                f"error: query vector has {res.dimensions}d but stored {entity_type} vectors are "
+                f"{sorted(stored)}d; pass --truncate-dim to match",
+                file=sys.stderr,
+            )
+            return 3
         hits = db.query_nearest_neighbors(
             snapshot=snapshot,
             entity_type=entity_type,
