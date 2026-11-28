@@ -8,7 +8,8 @@ from types import SimpleNamespace
 from engine.core.code import SourceFile
 from engine.analysis.parser import parse_source_file
 from engine.analysis.roles import classify_role
-from engine.evaluation.scoring import DeterministicFinding, apply_precision_gate, module_cycle_cuts
+from engine.evaluation.cycle_cuts import module_cycle_cuts
+from engine.evaluation.ranking import DeterministicFinding, apply_precision_gate
 from engine.core.models import EvidenceRef, ScoreBreakdown
 
 
@@ -156,7 +157,7 @@ def test_module_api_rule_is_read_from_archunit_hierarchy(tmp_path: Path) -> None
 
 
 def test_select_top_findings_caps_categories_and_normalises() -> None:
-    from engine.evaluation.scoring import select_top_findings
+    from engine.evaluation.ranking import select_top_findings
 
     findings = [_finding("hotspot", f"H{i}.java", f"h{i}") for i in range(6)] + [
         _finding("cycle", "C.java", "c0"), _finding("layer_violation", "L.java", "l0")
@@ -224,7 +225,7 @@ def test_lowercase_ts_constants_module_is_constants(tmp_path: Path) -> None:
 def test_flat_long_class_is_not_a_hotspot_but_branchy_one_is(tmp_path: Path) -> None:
     from types import SimpleNamespace
 
-    from engine.evaluation.scoring import rank_top_findings
+    from engine.evaluation.ranking import rank_top_findings
 
     flat = _parse(tmp_path, "src/main/java/a/Flat.java", "package a;\nclass Flat {\n" + "\n".join(
         f"  void m{i}() {{ int x{i} = {i}; x{i}++; x{i}++; x{i}++; }}" for i in range(80)) + "\n}\n")
@@ -267,7 +268,8 @@ def test_rule_rediscovery_agreement_and_candidates(tmp_path: Path) -> None:
 
 
 def test_file_cycle_cuts_minimal_with_import_lines(tmp_path: Path) -> None:
-    from engine.evaluation.scoring import file_cycle_cuts, rank_top_findings
+    from engine.evaluation.cycle_cuts import file_cycle_cuts
+    from engine.evaluation.ranking import rank_top_findings
 
     edges = [
         SimpleNamespace(source_module="java:auth", target_module="java:auth", source_file="a/A.java", target_file="a/B.java", import_line=4),
@@ -310,7 +312,7 @@ def test_file_cycle_cuts_minimal_with_import_lines(tmp_path: Path) -> None:
 
 def test_generic_layer_rules_gated_by_convention_and_downweighted_with_declared_rules(tmp_path: Path) -> None:
     from engine.analysis.graph import build_dependency_graph, has_layered_convention
-    from engine.evaluation.scoring import rank_top_findings
+    from engine.evaluation.ranking import rank_top_findings
 
     # 60-file repo with domain + service + web, but NO repository layer (like Keycloak) -> convention False
     unlayered = []

@@ -7,7 +7,8 @@ import re
 import subprocess
 from pathlib import Path
 
-from engine.evaluation.embeddings import assign_commit_topics, commit_topic_threshold, embed_texts_detailed
+from engine.evaluation.embedding_backends import embed_texts_detailed
+from engine.evaluation.embeddings import assign_commit_topics, commit_topic_threshold
 from engine.analysis.git_forensics import GitForensics, get_head_sha
 from engine.core.models import CommitTopicEntry, CommitTopicFile, CommitTopics
 

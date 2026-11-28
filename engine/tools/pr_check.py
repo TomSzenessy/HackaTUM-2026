@@ -22,7 +22,7 @@ from engine.analysis.graph import GraphAnalysis
 from engine.intended import analyze_architecture, discover_with_context
 from engine.analysis.parser import parse_source_files
 from engine.analysis.roles import classify_roles
-from engine.evaluation.scoring import module_cycle_cuts
+from engine.evaluation.cycle_cuts import module_cycle_cuts
 
 
 @dataclass

@@ -6,7 +6,7 @@ from pathlib import Path
 
 from engine.history import commit_topics
 from engine.core.config import COCHANGE_MAX_FILES_PER_COMMIT
-from engine.evaluation.embeddings import EmbeddingBatchResult
+from engine.evaluation.embedding_backends import EmbeddingBatchResult
 from engine.analysis.git_forensics import GitForensics, HistoryCommit
 from engine.run import run_pipeline
 from engine.export.ui_export import main as export_ui

@@ -13,7 +13,7 @@ from engine.core.config import JUDGE_MAX_TOKENS, JUDGE_TIMEOUT_SECONDS
 from engine.core.envfile import get_setting
 from engine.evaluation.judge import run_llm_judge
 from engine.core.models import EvidenceRef, ScoreBreakdown
-from engine.evaluation.scoring import DeterministicFinding
+from engine.evaluation.ranking import DeterministicFinding
 
 
 def _finding(fid: str) -> DeterministicFinding:

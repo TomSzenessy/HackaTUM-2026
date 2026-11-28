@@ -19,7 +19,7 @@ from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from engine.evaluation.embeddings import DEFAULT_HF_EMBEDDING_MODEL, DEFAULT_TRUNCATE_DIM, embed_texts_detailed
+from engine.evaluation.embedding_backends import DEFAULT_HF_EMBEDDING_MODEL, DEFAULT_TRUNCATE_DIM, embed_texts_detailed
 from engine.core.envfile import get_setting
 
 CONCEPT_QUERIES: dict[str, list[tuple[str, str]]] = {

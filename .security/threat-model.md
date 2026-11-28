@@ -38,7 +38,7 @@ kept in the version history of this file (1.x); its controls still apply.
 | `engine/core/db.py` | Embedded DuckDB storage and cosine search (parameterised SQL) | Medium | Local file, `--db` |
 | `engine/evaluation/judge.py` | Optional LLM judge over the top findings (OpenAI-compatible client) | High | Network, `OPENAI_API_KEY` |
 | `engine/core/envfile.py` | Reads the gitignored `.env` as plain data (never sourced) | High | Local file |
-| `engine/evaluation/embeddings.py`, `engine/tools/embeddings_cli.py` | Embeddings: local SentenceTransformers, Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, or local TF-IDF | Medium/High | Network when configured |
+| `engine/evaluation/embedding_backends.py`, `engine/tools/embeddings_cli.py` | Embeddings: local SentenceTransformers, Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, or local TF-IDF | Medium/High | Network when configured |
 | `engine/export/exporter.py`, `engine/export/ui_export.py` | Writes `report.json` and `code_snippets.json` into `web/public/data/` | High | Local files, source text |
 | `web/src/lib/data.ts` | Same-origin `fetch` of the static JSON bundle | Low | Browser |
 | `web/src/components/CodeViewer.tsx` | Renders snippet text from the bundle | Medium | Browser DOM |
