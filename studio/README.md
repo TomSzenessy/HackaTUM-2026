@@ -1,5 +1,5 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/handoff.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/handoff.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs studio/tests/export.cjs -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -17,6 +17,7 @@ evidence, and Pre-/Post-March 2025 snapshot diff, plus adds broad multi-language
 | Map | Which modules exist, how they connect, and an **Intended rules** vs. **Actual links** overlay |
 | Similarity | Topics, hidden bridges, documentation gaps, misplaced files, search, and two whole files compared |
 | History | Pre-/Post-March 2025 evolution diff (baseline and HEAD analysed the same way in clean worktrees), AI-declared commits, commit topics (divergent change), risk hotspots, and hidden co-change links |
+| Export | Every ranked finding as one bundle for an AI coding agent: **AI Prompt** (Markdown, tells the agent to confirm each finding against the code, skip false positives and fix the rest idiomatically, then run tests and report), **JSON**, **XML** or **TXT**. Choose the findings (all, Top 15, without Good criteria, one group), include or leave out code excerpts, AI review notes and the scorecard, and read count, files, size and estimated tokens before you copy or download `<slug>-findings-*`. Works in a static copy too |
 | Pipeline (`+ Analyse` / replay) | Real-time animated branching flowchart with live node counters and `checkGPT` vs. whole-repo LLM token contrast |
 
 Every criterion page explains what is counted, labels `Good` / `Watch` thresholds with their exact unit,

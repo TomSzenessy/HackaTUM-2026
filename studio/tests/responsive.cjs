@@ -67,7 +67,7 @@ async function run() {
           const repo = CG.state.repo;
           const longestSource = repo.files.path.reduce((best, path, i) => path.length > repo.files.path[best].length ? i : best, 0);
           return [
-            ...["overview", "fix", "files", "similar", "history", "pipeline"].map((route) => CG.href(route)),
+            ...["overview", "fix", "files", "similar", "history", "export", "pipeline"].map((route) => CG.href(route)),
             CG.href("c", "cohesion"),
             CG.fileHref(repo.out[longestSource][0]?.[0] ?? longestSource),
             CG.href("map", "file:0"),

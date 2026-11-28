@@ -1,5 +1,8 @@
 import json
+import re
+import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -686,3 +689,40 @@ def test_handoff_prompt_keeps_the_order_files_and_steps_of_the_chosen_actions():
     assert "Confirm this before acting" in text and "abc1234def"[:12] in text
     with pytest.raises(ValueError):
         handoff.generate(report, ["unknown"], cfg, use_model=False)
+
+
+def _closed_fences(markdown):
+    """True when every fenced block opened in the Markdown is closed again."""
+    width = None
+    for line in markdown.split("\n"):
+        if width is None and re.match(r"^`{3,}\S*$", line):
+            width = len(line) - len(line.lstrip("`"))
+        elif width is not None and re.fullmatch("`{%d,}" % width, line):
+            width = None
+    return width is None
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_every_export_format_is_valid_and_holds_every_finding():
+    """Export tab: JSON parses, XML is well formed, prompt fences close, nothing escapes, empty reports still export."""
+    run = subprocess.run(["node", str(Path(__file__).with_name("export.cjs"))], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    cases = json.loads(run.stdout)
+    assert {"edge/default", "empty/default", "edge/lean"} <= set(cases)
+    for name, case in cases.items():
+        data = json.loads(case["json"])
+        root = ET.fromstring(case["xml"].encode("utf-8"))
+        assert root.tag == "checkgpt-report" and root.find("repository") is not None and root.find("findings") is not None
+        assert _closed_fences(case["prompt"]), name
+        assert "skip" in case["prompt"].lower() and "confirm against the real code" in case["prompt"]
+        if name.endswith("/default"):
+            assert len(data["findings"]) == case["total"] == len(root.find("findings"))
+            assert all(isinstance(f["path"], str) for item in data["findings"] for f in item["files"])
+    edge = cases["edge/default"]
+    finding = json.loads(edge["json"])["findings"][0]
+    assert finding["files"][0] == {"path": "src/<a>&b.ts", "module": "src & co"}
+    assert finding["structure"]["pair"] == ["src/<a>&b.ts", "lib/ü.py"] and finding["structure"]["move"] == {"from": "src & co", "to": "lib"}
+    assert "<script>" not in edge["xml"] and "&lt;script&gt;" in edge["xml"]
+    assert "`````typescript" in edge["prompt"]  # longer than the ```` inside the excerpt
+    assert "code" not in json.loads(cases["edge/lean"]["json"])["findings"][0]
+    assert "No findings in this scope." in cases["empty/default"]["txt"]

@@ -238,6 +238,7 @@ details > summary { cursor: pointer; }
 .legend i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
 .chip.effort { background: none; border: 1px solid var(--line); color: var(--muted); }
 .effect { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; background: var(--good-soft); border-radius: 12px; padding: 10px 14px; font-size: 13px; }
+textarea.export-preview { width: 100%; min-height: 55vh; resize: vertical; font: 11.5px/1.6 var(--mono); white-space: pre; overflow: auto; background: var(--soft); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; tab-size: 4; }
 textarea.handoff { width: 100%; resize: vertical; border: 0; color: var(--ink); min-height: 220px; }
 pre.draft, textarea.draft { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border-radius: 10px; padding: 10px 12px; }
 ul.plain { padding-left: 18px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
