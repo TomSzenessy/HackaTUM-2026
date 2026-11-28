@@ -109,7 +109,7 @@ def _collect_identifiers(node: Node, src: bytes, out: set[str]) -> None:
 _DECISION_NODES = frozenset({
     "if_statement", "for_statement", "enhanced_for_statement", "for_in_statement", "while_statement",
     "do_statement", "catch_clause", "conditional_expression", "ternary_expression", "switch_label",
-    "switch_case", "case_clause", "switch_rule",
+    "switch_case", "case_clause",
 })
 
 _BOOLEAN_OPERATORS = frozenset({"&&", "||", "??"})

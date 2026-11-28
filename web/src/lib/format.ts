@@ -1,14 +1,5 @@
 import type { DiffClassification, FindingCategory, Layer, Severity } from '../types'
 
-export const categoryLabels: Record<FindingCategory, string> = {
-  cycle: 'Dependency cycle',
-  layer_violation: 'Layer violation',
-  hotspot: 'Hotspot',
-  divergent_change: 'Divergent change',
-  misplaced_method: 'Misplaced method',
-  docs_drift: 'Docs drift',
-}
-
 export const categoryShort: Record<FindingCategory, string> = {
   cycle: 'Cycle',
   layer_violation: 'Layer break',
@@ -115,10 +106,6 @@ export function healthTone(score: number): 'good' | 'watch' | 'risk' {
 
 export function pluralize(count: number, singular: string, plural = `${singular}s`): string {
   return `${count} ${count === 1 ? singular : plural}`
-}
-
-export function pathParts(path: string): string[] {
-  return path.split('/')
 }
 
 export function clamp(value: number, min: number, max: number): number {

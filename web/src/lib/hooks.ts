@@ -30,22 +30,6 @@ export function useElementSize<T extends HTMLElement>(): [React.RefObject<T | nu
   return [ref, size]
 }
 
-export function useMediaQuery(query: string): boolean {
-  const [matches, setMatches] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia(query).matches : false
-  )
-
-  useLayoutEffect(() => {
-    const media = window.matchMedia(query)
-    const update = () => setMatches(media.matches)
-    update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
-  }, [query])
-
-  return matches
-}
-
 export function useKeydown(
   handler: (event: KeyboardEvent) => void,
   deps: React.DependencyList = []

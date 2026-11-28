@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { GraphEdge, GraphFile, GraphModule } from '../types'
-import { basename, cn, dirname, formatNumber, healthTone } from '../lib/format'
+import { basename, cn, dirname, formatNumber } from '../lib/format'
 import { useElementSize } from '../lib/hooks'
 
 interface ModuleFileMapProps {
@@ -73,6 +73,7 @@ export function ModuleFileMap({
     })
   }, [moduleFiles, size.width, size.height])
 
+  const layoutIndex = useMemo(() => new Map(layout.map((box, index) => [box, index])), [layout])
   const boxById = useMemo(() => new Map(layout.map((box) => [box.file.id, box])), [layout])
 
   const fileEdges = useMemo(() => {
@@ -235,7 +236,7 @@ export function ModuleFileMap({
               onClick={() => onSelectFile(file.id)}
             >
               <span className="file-card__index">
-                File {String(layout.indexOf(box) + 1).padStart(2, '0')}
+                File {String((layoutIndex.get(box) ?? 0) + 1).padStart(2, '0')}
               </span>
               <span className="file-card__top">
                 <span className="file-card__name" title={file.path}>

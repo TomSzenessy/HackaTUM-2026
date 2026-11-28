@@ -41,12 +41,17 @@ def build_intended_graph(
 
     graph = nx.DiGraph()
     for rule in rules:
+        if not rule.active:
+            continue
         for src, tgt, constraint in rule.edges():
             for node in (src, tgt):
                 if not graph.has_node(node):
                     graph.add_node(node, metrics={})
             if graph.has_edge(src, tgt):
-                graph[src][tgt]["rules"].append(rule.name)
+                edge = graph[src][tgt]
+                edge["rules"].append(rule.name)
+                if constraint == "forbidden":
+                    edge["constraint"] = constraint
             else:
                 graph.add_edge(src, tgt, constraint=constraint, rules=[rule.name], metrics={})
 

@@ -118,22 +118,6 @@ export function CloseIcon(props: IconProps) {
   )
 }
 
-export function PlusIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M12 5v14M5 12h14" />
-    </svg>
-  )
-}
-
-export function MinusIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M5 12h14" />
-    </svg>
-  )
-}
-
 export function InfoIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
@@ -160,31 +144,11 @@ export function CheckIcon(props: IconProps) {
   )
 }
 
-export function ExternalIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M13.5 5H19v5.5M19 5l-8.5 8.5" />
-      <path d="M17 13.5V18a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1h4.5" />
-    </svg>
-  )
-}
-
 export function FileIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
       <path d="M6 3.5h8l4 4V20.5H6z" />
       <path d="M14 3.5v4h4" />
-    </svg>
-  )
-}
-
-export function BranchIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <circle cx="6" cy="5" r="2" />
-      <circle cx="6" cy="19" r="2" />
-      <circle cx="18" cy="9" r="2" />
-      <path d="M6 7v10M6 13c0-4 4-2 8-4 2.5-1.2 4-1 4 0" />
     </svg>
   )
 }
@@ -211,14 +175,6 @@ export function SparkIcon(props: IconProps) {
   return (
     <svg {...base(props)}>
       <path d="M12 3.5v5M12 15.5v5M3.5 12h5M15.5 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3" />
-    </svg>
-  )
-}
-
-export function CommandIcon(props: IconProps) {
-  return (
-    <svg {...base(props)}>
-      <path d="M9 6.5a2.5 2.5 0 1 0-2.5 2.5H9V6.5ZM15 9V6.5A2.5 2.5 0 1 1 17.5 9H15ZM9 15v2.5A2.5 2.5 0 1 1 6.5 15H9ZM15 15h2.5a2.5 2.5 0 1 1-2.5 2.5V15ZM9 9h6v6H9z" />
     </svg>
   )
 }

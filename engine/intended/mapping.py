@@ -37,30 +37,34 @@ class ModuleResolver:
 
     def __init__(self, files: dict[str, FileFacts]) -> None:
         self.facts = [files[path] for path in sorted(files)]
-        self.matched: dict[str, set[str]] = {}
+        self.package_facts = [f for f in self.facts if f.package]
+        self.matched: dict[tuple[str, bool], set[str]] = {}
 
-    def modules_of(self, selector: Selector) -> set[str]:
-        label = selector.label()
-        if label not in self.matched:
-            self.matched[label] = {f.module for f in self.facts if f.module and selector.matches(f)}
-        return self.matched[label]
+    def modules_of(self, selector: Selector, requires_package: bool = False) -> set[str]:
+        key = (selector.label(), requires_package)
+        if key not in self.matched:
+            facts = self.package_facts if requires_package else self.facts
+            self.matched[key] = {f.module for f in facts if f.module and selector.matches(f)}
+        return self.matched[key]
 
-    def _outside(self, inside: Selector, rule: IntendedRule) -> set[str]:
+    def _outside(self, inside: Selector, rule: IntendedRule, facts: list[FileFacts]) -> set[str]:
         return {
-            f.module for f in self.facts
+            f.module for f in facts
             if f.module and not inside.matches(f) and not any(e.matches(f) for e in rule.exceptions)
         }
 
     def resolve(self, rule: IntendedRule) -> tuple[set[str], set[str], str]:
         """(source modules, target modules, constraint kind) the rule constrains."""
+        packages_only = rule.requires_package
+        facts = self.package_facts if packages_only else self.facts
         if rule.kind in ("forbidden", "allowed"):
-            return self.modules_of(rule.source), self.modules_of(rule.target), rule.kind
+            return self.modules_of(rule.source, packages_only), self.modules_of(rule.target, packages_only), rule.kind
         if rule.kind == "only_depends_on":
-            return self.modules_of(rule.source), self._outside(rule.source, rule), "forbidden"
+            return self.modules_of(rule.source, packages_only), self._outside(rule.source, rule, facts), "forbidden"
         if rule.kind == "only_accessed_by":
-            return self._outside(rule.target, rule), self.modules_of(rule.target), "forbidden"
-        sources = {f.module for f in self.facts if f.module and rule.source.matches(f) and not rule.target.matches(f)}
-        return sources, self.modules_of(rule.target), "restricted"
+            return self._outside(rule.target, rule, facts), self.modules_of(rule.target, packages_only), "forbidden"
+        sources = {f.module for f in facts if f.module and rule.source.matches(f) and not rule.target.matches(f)}
+        return sources, self.modules_of(rule.target, packages_only), "restricted"
 
 
 def map_rules_to_modules(
@@ -91,4 +95,7 @@ def map_rules_to_modules(
                 else:
                     graph.add_edge(src, tgt, constraint=constraint, rules=[rule.name], metrics={})
 
-    return graph, {label: sorted(mods) for label, mods in sorted(resolver.matched.items())}
+    selector_modules: dict[str, set[str]] = {}
+    for (label, _), modules in resolver.matched.items():
+        selector_modules.setdefault(label, set()).update(modules)
+    return graph, {label: sorted(mods) for label, mods in sorted(selector_modules.items())}

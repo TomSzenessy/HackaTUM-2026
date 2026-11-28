@@ -10,7 +10,10 @@ working without a forwarding file per module, this finder answers for the old na
   `python -m engine.tools.pr_check`.
 
 New code should import the new paths; this table only exists for compatibility.
+Nothing in this repository uses the old names any more (#79).
 """
+# DEPRECATED(remove-by=2027-01-31, use=engine.<subpackage>.<module>): drop this finder and the
+# install() call in engine/__init__.py once external scripts have moved to the new paths.
 
 from __future__ import annotations
 
@@ -60,8 +63,9 @@ class _LegacyFinder(importlib.abc.MetaPathFinder):
             return None
         new = f"engine.{MOVED[name]}"
         real = importlib.util.find_spec(new)
-        spec = importlib.util.spec_from_loader(fullname, _AliasLoader(new), origin=real.origin if real else None)
-        return spec
+        if real is None:  # a missing target is a normal ImportError, not a crash in get_code (#79)
+            return None
+        return importlib.util.spec_from_loader(fullname, _AliasLoader(new), origin=real.origin)
 
 
 def install() -> None:

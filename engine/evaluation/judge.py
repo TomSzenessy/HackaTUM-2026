@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -115,8 +114,9 @@ def parse_judgments(content: str) -> dict[str, dict[str, str]]:
 
 
 def default_cache_dir() -> Path:
-    """Judge answers are cached outside git (#7): CHECKGPT_CACHE_DIR or <project>/.cache/checkgpt/judge."""
-    override = os.environ.get("CHECKGPT_CACHE_DIR")
+    """Judge answers are cached outside git (#7): CHECKGPT_CACHE_DIR (environment or `.env`, #75) or
+    <project>/.cache/checkgpt/judge."""
+    override = get_setting("CHECKGPT_CACHE_DIR")
     return Path(override) if override else Path(__file__).resolve().parents[2] / ".cache" / "checkgpt" / "judge"
 
 

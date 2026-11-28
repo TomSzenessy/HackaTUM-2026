@@ -68,3 +68,29 @@ state looks designed; touch targets at least 44 pt; nothing clipped at phone wid
 both intentional.
 
 Verdict: pass
+
+## Review 20261128T202954Z
+
+<!-- review: web=2bd186df649287ab studio=c15c7e67f7458f7d -->
+
+Screenshots in `.agent/reviews/20261128T202954Z/` (local); look at every one:
+
+- web-home-default-phone-light.png
+- web-home-default-phone-dark.png
+- web-home-default-desktop-light.png
+- web-home-default-desktop-dark.png
+- studio-home-default-phone-light.png
+- studio-home-default-phone-dark.png
+- studio-home-default-desktop-light.png
+- studio-home-default-desktop-dark.png
+
+Findings (screenshot, region, problem, fix):
+
+- Studio: reviewed the fresh offline analysis of the integrated repository at 390 px and 1440 px in both themes. The score, findings, and evidence cards remain legible. On phones, the navigation strip scrolls to reveal History.
+- Legacy web: reviewed the bundled Artemis snapshot at both widths and both color preferences. The surface keeps its existing single theme. At phone width, the overview map scrolls horizontally and some module labels are shortened. The full Atlas remains reachable.
+
+Bar: hierarchy, spacing rhythm, type scale, and contrast hold up next to the references; every
+state looks designed; touch targets at least 44 pt; nothing clipped at phone width; light and dark
+both intentional.
+
+Verdict: pass

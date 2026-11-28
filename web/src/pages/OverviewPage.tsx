@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import type { RepoBundle, RepoSummary, Route, SemanticInsights } from '../types'
+import type { RepoBundle, Route, SemanticInsights } from '../types'
 import { ArchitectureMap } from '../components/ArchitectureMap'
 import {
   ArrowRightIcon,
@@ -29,7 +29,6 @@ import {
 
 interface OverviewPageProps {
   bundle: RepoBundle
-  repositories: RepoSummary[]
   navigate: (route: Route) => void
 }
 
@@ -66,7 +65,6 @@ export function OverviewPage({ bundle, navigate }: OverviewPageProps) {
   const markedEdges = moduleEdges.filter(
     (edge) => edge.is_cycle || edge.is_layer_violation || edge.edge_type === 'co_change_hidden'
   )
-  const cycles = findings.filter((finding) => finding.category === 'cycle').length
   const topFindings = findings.slice(0, 4)
   const score = health_scores.overall_score
   const ledger = metricDefinitions.map((definition) => ({

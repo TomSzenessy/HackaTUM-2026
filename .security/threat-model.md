@@ -18,7 +18,15 @@ surfaces:
   single embedded DuckDB file (`analysis.duckdb`), and writes
   `report.json` and `code_snippets.json`. Two optional network features exist:
   an OpenAI-compatible LLM judge and optional embedding endpoints.
-- **`web/`** — a static React + Vite app. It fetches
+- **`studio/`** — checkGPT Studio, the primary UI (#62). `studio/server.py` is a
+  local HTTP server bound to `127.0.0.1` (default port 4177) that clones public
+  GitHub repositories (`https://github.com/<owner>/<name>` only), runs the
+  analysis in a worker thread, serves the static page plus `studio/data/*.json`,
+  and answers `/api/file`, `/api/compare` and `/api/search` for files of an
+  analysed repository. Optional OpenAI-compatible embedding and chat calls use
+  the operator's `.env`. `engine/tools/embedding_lab.py --serve` is a second
+  localhost-only server (`127.0.0.1:8787`) for the embedding explorer.
+- **`web/`** — deprecated (#62); a static React + Vite app. It fetches
   `web/public/data/<slug>/report.json` and `code_snippets.json` from the same
   origin and renders source text and snippets. It has no backend, no
   authentication, no database and no secrets.
@@ -40,6 +48,10 @@ kept in the version history of this file (1.x); its controls still apply.
 | `engine/core/envfile.py` | Reads the gitignored `.env` as plain data (never sourced) | High | Local file |
 | `engine/evaluation/embeddings.py`, `engine/tools/embeddings_cli.py` | Embeddings: local SentenceTransformers, Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, or local TF-IDF | Medium/High | Network when configured |
 | `engine/export/exporter.py`, `engine/export/ui_export.py` | Writes `report.json` and `code_snippets.json` into `web/public/data/` | High | Local files, source text |
+| `studio/server.py` | Local HTTP server: runs, status, file/compare/search APIs, static page and reports | High | `127.0.0.1` socket, browser requests |
+| `studio/pipeline.py` | Clones a GitHub link (`git clone --depth`), analyses it, writes `studio/data/` | High | Subprocess, untrusted repo content |
+| `studio/api.py` | Optional OpenAI-compatible embeddings and chat, cached in `studio/cache/` | High | Network, `OPENAI_API_KEY` |
+| `engine/tools/embedding_lab.py --serve` | Localhost explorer with live semantic search | Medium | `127.0.0.1:8787` socket |
 | `web/src/lib/data.ts` | Same-origin `fetch` of the static JSON bundle | Low | Browser |
 | `web/src/components/CodeViewer.tsx` | Renders snippet text from the bundle | Medium | Browser DOM |
 | `web/public/data/` | Committed analysis output, including source excerpts | Medium | Repository and static hosting |
@@ -211,6 +223,35 @@ itself, and no remote calls. It displays data from the bundle.
   the standard static-hosting risks (TLS, headers and cache) was identified;
   those belong to the hosting platform.
 
+### Studio: local HTTP server
+
+- **T16 — Cross-site requests to the local server.** A web page the operator
+  visits could try to start runs or read files through `127.0.0.1:4177`.
+  *Mitigations:* the server binds to `127.0.0.1` only; every request must carry
+  a `Host` of `127.0.0.1`/`localhost` on its port and, when present, a matching
+  `Origin` (blocks DNS rebinding and cross-origin reads); the file APIs
+  (`GET /api/file`, `/api/compare`, `/api/search`) also require the custom
+  `X-CheckGPT: 1` header, and `POST /api/runs` and `/cancel` require it plus
+  `Content-Type: application/json`. A cross-origin page cannot send either
+  without a CORS preflight, and the server answers `OPTIONS` with 501 and no CORS headers.
+- **T17 — Reading files outside an analysis.** `/api/file` and `/api/compare`
+  return source text. *Mitigations:* only paths that are files of a stored
+  analysis are served (`test_server_reads_only_files_of_the_analysis`); data
+  files must match `^/data/[a-z0-9-]+\.json$`.
+- **T18 — Arbitrary clone targets and resource exhaustion.** *Mitigations:* run
+  URLs must name a GitHub repository (`https://github.com/<owner>/<name>` or the bare
+  `github.com/<owner>/<name>`; no other hosts, no option-like arguments) and the
+  clone always uses `https://github.com/<owner>/<name>.git`; one run at a time; request bodies are capped at 20 kB;
+  run options are clamped to working ranges and dates validated (#69); finished
+  jobs are capped. *Residual:* a very large public repository still costs disk
+  and CPU on the operator's machine.
+- **T19 — Repository text in the Studio page.** Studio inserts repository text
+  only as text nodes (`studio/ui/js/core.js` `h()`/`CG.add`), never as HTML.
+- **T20 — The embedding lab's `--serve` mode.** `engine/tools/embedding_lab.py`
+  binds to `127.0.0.1:8787` but checks neither `Host` nor `Origin`, so a DNS
+  rebinding page could read search hits (file paths) and spend embedding quota.
+  *Residual:* tracked in #81; run `--serve` only while needed.
+
 ## 4. STRIDE summary
 
 | Category | Main threats | Controls | Open follow-ups |
@@ -237,6 +278,11 @@ itself, and no remote calls. It displays data from the bundle.
    scanner runs in the engine.
 
 ## 6. Changelog
+
+### 2.1.0 — 2026-11-28
+
+- Added checkGPT Studio's local HTTP server and the embedding lab's `--serve`
+  mode (components and threats T16–T20); `web/` marked deprecated (#62, #75).
 
 ### 2.0.0 — 2026-11-28
 

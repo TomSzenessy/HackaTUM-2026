@@ -2,7 +2,7 @@
 (() => {
   const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Similarity"], ["history", "History"]];
   /* pages that belong to a tab without having their own */
-  const UNDER = { c: "overview", pipeline: "overview", file: "files", code: "files", compare: "similar" };
+  const UNDER = { c: "overview", pipeline: "overview", file: "files", code: "files" };
   const bar = document.getElementById("bar"), main = document.getElementById("main");
   let mounted = null, ticket = 0, current = "overview";
 
@@ -10,9 +10,8 @@
     const m = CG.state.repo?.meta;
     if (!m) return null;
     const usage = m.usage;
-    const detail = usage.rows.map((r) => `${r.model}: ${fmt(r.input + r.reused)} tokens in${r.output + r.reusedOutput ? `, ${fmt(r.output + r.reusedOutput)} out` : ""} = ${money(r.fullUsd)}`).join("\n");
     const names = [m.ai ? m.llm : null, m.embedded ? "embeddings" : null].filter(Boolean);
-    return h("button", { class: "chip ai", title: "What this analysis cost", onclick: () => costDialog(detail) }, names.length ? ["✦ ", h("span", { class: "wide" }, `${m.ai ? m.llm : "Embeddings only"} · `), money(usage.fullUsd)] : "No AI · $0");
+    return h("button", { class: "chip ai", title: "What this analysis cost", onclick: () => costDialog() }, names.length ? ["✦ ", h("span", { class: "wide" }, `${m.ai ? m.llm : "Embeddings only"} · `), money(usage.fullUsd)] : "No AI · $0");
   };
   const costDialog = () => {
     const m = CG.state.repo.meta, prices = CG.state.index.prices;

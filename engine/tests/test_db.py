@@ -43,3 +43,15 @@ def test_files_and_methods_carry_layer_and_complexity(tmp_path: Path) -> None:
     db = AnalysisDB(tmp_path / "a.duckdb")
     db.insert_files_and_methods([("s:file:A.java", "s", "A.java", "java:core", "java", "A", None, 1, 9, 9, 0.0, 0, 0, 0, "web", 4)])
     assert db.conn.execute("SELECT layer, complexity FROM files_and_methods").fetchall() == [("web", 4)]
+
+
+def test_gatekeeper_defaults_include_exact_boundaries(tmp_path: Path) -> None:
+    db = AnalysisDB(tmp_path / "gate.duckdb")
+    cases = [("at", 300, 5, 0.7), ("short", 299, 5, 0.7),
+             ("low_fan_in", 300, 4, 0.7), ("cohesive", 300, 5, 0.69)]
+    db.insert_files_and_methods([
+        (name, "s", name, "java:core", "java", name, None, 1, loc, loc, lcom, fan_in, 0, 0, "service", 1)
+        for name, loc, fan_in, lcom in cases
+    ])
+    assert db.query_suspicious_classes("s") == [("at", "at", 300, 5, 0.7, 0)]
+    db.close()

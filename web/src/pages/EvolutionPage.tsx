@@ -271,7 +271,7 @@ export function EvolutionPage({ bundle, navigate }: EvolutionPageProps) {
             icon={<CycleIcon size={14} />}
             tone="positive"
           >
-            {snapshot_diff.resolved_cycles.map((cycle, index) => (
+            {snapshot_diff.resolved_cycles.map((cycle) => (
               <div className="change-row change-row--resolved" key={cycle.title}>
                 <span className="change-row__index">
                   <span className="check-mark">✓</span>

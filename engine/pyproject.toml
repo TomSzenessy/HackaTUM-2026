@@ -18,11 +18,8 @@ dev = [
     "pytest>=8.3.0",
 ]
 embeddings = [
-    "pillow>=10.0.0",
-    "sentence-transformers>=5.0.0",
+    "sentence-transformers>=5.0.0",  # brings transformers; text-only models need no pillow/torchvision
     "torch>=2.4.0",
-    "torchvision>=0.20.0",
-    "transformers>=4.50.0",
 ]
 
 [build-system]

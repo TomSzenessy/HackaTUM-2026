@@ -1,0 +1,5 @@
+{
+  "extends": "./tsconfig.app.json",
+  "include": ["src", "test-env.d.ts"],
+  "exclude": []
+}

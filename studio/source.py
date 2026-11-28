@@ -1,10 +1,11 @@
 """Parse one file into everything the analysis needs: declarations, imports, references and methods.
 
-Java and TypeScript classes and methods come from `engine.analysis.parser` (the tested front end of the project);
+Java, TypeScript/JavaScript, Python and C/C++ come from `engine.analysis.parser` (the engine's language plugins);
 the generic walk here adds what the studio needs on top and covers every other language in `languages.py`.
 """
 import hashlib
 import re
+from functools import lru_cache
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -14,7 +15,18 @@ from engine.analysis.parser import parse_source_file
 from engine.core.code import ClassInfo, MethodInfo, ParsedFile, compute_lcom
 from studio.languages import BY_ID, IDENTIFIERS, LITERALS, STRINGS
 
-ENGINE_LANGUAGES = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp")
+@lru_cache(maxsize=None)
+def _parser(grammar):
+    """One tree-sitter parser per grammar, not one per file (#77); parsing runs on one thread."""
+    return get_parser(grammar)
+
+
+# Every language with an engine plugin: the engine owns its ParsedFile (classes, methods, LOC, LCOM) (#60).
+# Dart has no plugin and keeps the generic parse below.
+ENGINE_LANGUAGES = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp",
+                    "go", "kotlin", "scala", "csharp", "php", "rust", "ruby", "swift")
+# These families resolve imports in the engine; for the rest, Studio's resolvers read `unit.package` from its own walk.
+ENGINE_RESOLVED = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp")
 IF_LIKE = frozenset({"if_statement", "if_expression", "if", "unless"})
 ELIF = frozenset({"elif_clause", "else_if_clause", "elsif"})
 TERNARY = frozenset({"conditional_expression", "ternary_expression", "conditional"})
@@ -102,6 +114,14 @@ def script_only(raw):
     return bytes(out), "typescript" if typed else "javascript"
 
 
+def _has_function_declarator(node):
+    while node is not None:
+        if node.type == "function_declarator":
+            return True
+        node = node.child_by_field_name("declarator") or (node.named_children[-1] if node.named_children else None)
+    return False
+
+
 def name_of(node):
     """(name, owner) of a definition node; name is None for anonymous functions."""
     kind = node.type
@@ -112,6 +132,10 @@ def name_of(node):
         return text_of(named), None
     if kind in ("function_definition", "type_definition", "function_declarator"):
         d = node.child_by_field_name("declarator")
+        if kind == "function_definition" and not _has_function_declarator(d):
+            # `FMT_BEGIN_NAMESPACE namespace fmt {`: tree-sitter reads the macro as a return type and
+            # `namespace` as a function name; a C/C++ function always has a parameter list (#57)
+            return None, None
         while d is not None and d.type not in ("identifier", "field_identifier", "type_identifier", "qualified_identifier", "destructor_name", "operator_name"):
             d = d.child_by_field_name("declarator") or (d.named_children[-1] if d.named_children else None)
         if d is not None:
@@ -697,6 +721,8 @@ def _walk_unit(unit, root, lang):
                         unit.decls.append(Decl(name, "member" if holder else "function", record["start"], record["end"], holder or "", namespace))
                         declarations.append((name, "function", node))
                 in_function = True
+            elif kind != "function_definition" or family != "c":
+                in_function = True  # an anonymous function; a misread C/C++ macro block stays transparent
         elif not in_function and not owner and kind in TOP_VALUES:
             target = node.child_by_field_name("name") or node.child_by_field_name("left")
             value = node.child_by_field_name("value")
@@ -771,9 +797,7 @@ def parse(source):
     grammar = lang.grammar
     if lang.id in ("vue", "svelte"):
         raw, grammar = script_only(raw)
-    elif engine is None and lang.id == "c" and source.rel_path.endswith(".h") and re.search(rb"^\s*(class|namespace|template)\b", raw, re.M):
-        lang, grammar = BY_ID["cpp"], "cpp"
-    tree = get_parser(grammar).parse(raw)
+    tree = _parser(grammar).parse(raw)
     unit = Unit(parsed=engine or ParsedFile(source, None, [], {}, [], [], 0, 0, 0.0))
     _walk_unit(unit, tree.root_node, lang)
     if engine is None:
@@ -784,5 +808,6 @@ def parse(source):
             if imp.kind == "require" and imp.spec not in engine.import_lines:
                 engine.imports.append(imp.spec)
                 engine.import_lines[imp.spec] = imp.line
-        unit.package = engine.package_name or unit.package
+        if source.language in ENGINE_RESOLVED:
+            unit.package = engine.package_name or unit.package
     return unit

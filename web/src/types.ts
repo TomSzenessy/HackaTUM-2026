@@ -225,8 +225,6 @@ export interface FileInspection {
   file_id: string
   imports: FileDependencyRef[]
   imported_by: FileDependencyRef[]
-  module_imports?: ModuleDependencyRef[]
-  module_imported_by?: ModuleDependencyRef[]
   co_changed_with: CoChangePartner[]
   similar_files: SemanticNeighbor[]
   related_docs: RelatedDoc[]

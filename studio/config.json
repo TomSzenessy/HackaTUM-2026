@@ -54,27 +54,22 @@
           },
           "gpt-6-luna": {
               "input": 0.1,
-              "cached": 0.01,
               "output": 0.5
           },
           "gpt-6.1-terra": {
               "input": 1.0,
-              "cached": 0.05,
               "output": 5.0
           },
           "gpt-6.1-sol": {
               "input": 2.0,
-              "cached": 0.1,
               "output": 10.0
           },
           "gpt-5.4-mini": {
               "input": 0.75,
-              "cached": 0.075,
               "output": 4.5
           },
           "gpt-5.4-nano": {
               "input": 0.2,
-              "cached": 0.02,
               "output": 1.25
           }
       }

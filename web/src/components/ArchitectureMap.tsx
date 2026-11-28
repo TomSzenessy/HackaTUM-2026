@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
-import type { Finding, GraphEdge, GraphFile, GraphModule, Layer } from '../types'
+import type { Finding, GraphEdge, GraphModule, Layer } from '../types'
 import {
-  basename,
   cn,
   compactNumber,
   formatNumber,
@@ -22,7 +21,6 @@ export interface ArchitectureMapProps {
   focusNodeIds?: string[]
   focusEdgeIds?: string[]
   showReadout?: boolean
-  files?: GraphFile[]
   id?: string
 }
 
@@ -80,7 +78,6 @@ export function ArchitectureMap({
   focusNodeIds,
   focusEdgeIds,
   showReadout = true,
-  files = [],
   id = 'architecture-map',
 }: ArchitectureMapProps) {
   const [stageRef, size] = useElementSize<HTMLDivElement>()
@@ -349,7 +346,6 @@ export function ArchitectureMap({
     : null
 
   const activeModule = activeNodeId ? moduleById.get(activeNodeId) : null
-  const activeFile = activeNodeId ? files.find((file) => file.id === activeNodeId) : null
 
   const readout = (() => {
     if (hoveredEdge) {
@@ -388,19 +384,6 @@ export function ArchitectureMap({
           <span>{activeModule.fan_in} in · {activeModule.fan_out} out</span>
           <span className="arch-readout__sep">/</span>
           <span>churn {activeModule.avg_churn.toFixed(1)}</span>
-        </>
-      )
-    }
-    if (activeFile) {
-      return (
-        <>
-          <span className="arch-readout__title">{basename(activeFile.path)}</span>
-          <span className="arch-readout__sep">/</span>
-          <span>{formatNumber(activeFile.loc)} LOC</span>
-          <span className="arch-readout__sep">/</span>
-          <span>fan-in {activeFile.fan_in}</span>
-          <span className="arch-readout__sep">/</span>
-          <span>hotspot {activeFile.hotspot_score}</span>
         </>
       )
     }
@@ -666,25 +649,6 @@ export function ArchitectureMap({
           </div>
         </div>
       )}
-    </div>
-  )
-}
-
-export function MiniEdgeLegend() {
-  return (
-    <div className="arch-legend arch-legend--bare" aria-label="Edge legend">
-      <span className="arch-legend__item">
-        <span className="legend-line legend-line--neutral" /> dependency
-      </span>
-      <span className="arch-legend__item">
-        <span className="legend-line legend-line--cycle" /> cycle
-      </span>
-      <span className="arch-legend__item">
-        <span className="legend-line legend-line--layer" /> layer break
-      </span>
-      <span className="arch-legend__item">
-        <span className="legend-line legend-line--cochange" /> hidden co-change
-      </span>
     </div>
   )
 }

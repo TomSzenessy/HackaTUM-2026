@@ -197,7 +197,7 @@ class PythonArchTestsSource:
             counter: dict[str, int] = {}
             for function, base, calls, _line in module.chains:
                 if base == "archrule":
-                    made = self._archon(module, names, rel, function, calls)
+                    made = self._archon(module, names, function, calls)
                 elif base in ("Rule", "LayerRule"):
                     made = self._pytestarch(module, names, variables, base, calls)
                 else:
@@ -211,7 +211,7 @@ class PythonArchTestsSource:
     # pytest-archon: archrule(name).match(...).exclude(...).may_import(...).should_not_import(...)
 
     @staticmethod
-    def _archon(module: _Module, names: _Names, rel: str, function: str, calls: list[_Call]):
+    def _archon(module: _Module, names: _Names, function: str, calls: list[_Call]):
         def patterns(call: str) -> list[str]:
             out: list[str] = []
             for n, args, _ in calls:

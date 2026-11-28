@@ -9,6 +9,7 @@ internal and unresolved, which shows in `import_resolution`.
 from __future__ import annotations
 
 import re
+import tomllib
 from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from typing import TYPE_CHECKING
@@ -122,17 +123,15 @@ class PythonResolver(_Base):
             base = pf.source.rel_path.rsplit("/", 1)[0] if "/" in pf.source.rel_path else ""
             for _ in range(level - 1):
                 base = base.rsplit("/", 1)[0] if "/" in base else ""
-            for n in range(len(rest), -1, -1):
-                hit = self._file("/".join([b for b in (base, *rest[:n]) if b])) if (n or base) else None
-                if hit:
-                    return [hit], True
-            return [], True
-        parts = imp.split(".")
-        for n in range(len(parts), 0, -1):
-            hit = self.index.get(".".join(parts[:n]))
-            if hit:
-                return [hit], True
-        return [], parts[0] in self.top
+            path = "/".join(filter(None, (base, *rest)))
+            parent = "/".join(filter(None, (base, *rest[:-1])))
+            target = (self._file(path) if path else None) or (self._file(parent) if rest and parent else None)
+            return [target] if target else [], True
+        # A from-import may end in a member of the named module, but a missing chain
+        # of modules cannot be resolved by repeatedly falling back to package initializers.
+        parent, _, _ = imp.rpartition(".")
+        target = self.index.get(imp) or self.index.get(parent)
+        return ([target], True) if target else ([], imp.split(".", 1)[0] in self.top)
 
 
 class GoResolver(_Base):
@@ -140,9 +139,10 @@ class GoResolver(_Base):
         super().__init__(spec, parsed_files)
         self.modules: list[tuple[str, str]] = []  # (module path, folder)
         for folder, gomod in _ancestor_files(self.files, "go.mod").items():
-            match = re.search(r"^module\s+(\S+)", gomod.read_text(encoding="utf-8", errors="replace"), re.M)
+            match = re.search(r'^[ \t]*module[ \t]+(?:"([^"\n]+)"|\x60([^\x60\n]+)\x60|([^\s"\x60]+))',
+                              gomod.read_text(encoding="utf-8", errors="replace"), re.M)
             if match:
-                self.modules.append((match.group(1), folder))
+                self.modules.append((next(group for group in match.groups() if group is not None), folder))
         self.modules.sort(key=lambda m: -len(m[0]))
 
     def targets(self, pf: ParsedFile, imp: str) -> tuple[list[str], bool]:
@@ -233,10 +233,14 @@ class RustResolver(_Base):
         self.crates: dict[str, str] = {}  # crate name (underscored) -> crate folder
         self.crate_of: dict[str, str] = {}  # rel path -> crate folder
         for folder, cargo in sorted(_ancestor_files(self.files, "Cargo.toml").items(), key=lambda c: -len(c[0])):
-            text = cargo.read_text(encoding="utf-8", errors="replace")
-            match = re.search(r"\[package\][^\[]*?\bname\s*=\s*\"([^\"]+)\"", text, re.S)
-            if match:
-                self.crates[match.group(1).replace("-", "_")] = folder
+            try:
+                with cargo.open("rb") as manifest:
+                    package = tomllib.load(manifest).get("package")
+            except (OSError, ValueError):
+                continue
+            name = package.get("name") if isinstance(package, dict) else None
+            if isinstance(name, str) and name:
+                self.crates[name.replace("-", "_")] = folder
         folders = sorted(set(self.crates.values()), key=lambda f: -len(f))
         for rel in self.paths:
             self.crate_of[rel] = next((f for f in folders if not f or rel.startswith(f + "/")), "")
@@ -249,10 +253,12 @@ class RustResolver(_Base):
         stem = PurePosixPath(parts[-1]).stem if parts else ""
         return parts[:-1] if stem in ("lib", "main", "mod") else parts[:-1] + [stem]
 
-    def _lookup(self, crate: str, segments: list[str]) -> str | None:
+    def _lookup(self, crate: str, segments: list[str], *, allow_item: bool = False) -> str | None:
         base = "/".join(p for p in (crate, "src") if p)
-        for n in range(len(segments), -1, -1):
-            stem = "/".join(segments[:n])
+        # A use path can import an item from a module, while a mod declaration names a file.
+        module_paths = (segments, segments[:-1]) if allow_item and segments else (segments,)
+        for parts in module_paths:
+            stem = "/".join(parts)
             options = (f"{base}/{stem}.rs", f"{base}/{stem}/mod.rs") if stem else (f"{base}/lib.rs", f"{base}/main.rs")
             for candidate in options:
                 if candidate in self.paths:
@@ -269,15 +275,15 @@ class RustResolver(_Base):
         segs = imp.split("::")
         head = segs[0]
         if head == "crate":
-            hit = self._lookup(crate, segs[1:])
+            hit = self._lookup(crate, segs[1:], allow_item=True)
         elif head in ("self", "super"):
             base = list(here)
             while segs and segs[0] in ("self", "super"):
                 if segs.pop(0) == "super" and base:
                     base.pop()
-            hit = self._lookup(crate, base + segs)
+            hit = self._lookup(crate, base + segs, allow_item=True)
         elif head in self.crates:
-            hit = self._lookup(self.crates[head], segs[1:])
+            hit = self._lookup(self.crates[head], segs[1:], allow_item=True)
         else:
             return [], False
         return ([hit] if hit else []), True

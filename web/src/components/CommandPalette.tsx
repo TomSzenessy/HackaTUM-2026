@@ -56,7 +56,6 @@ export function CommandPalette({
   const [query, setQuery] = useState('')
   const [activeIndex, setActiveIndex] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
-  const listRef = useRef<HTMLDivElement>(null)
   const activeOptionRef = useRef<HTMLButtonElement>(null)
 
   const { report } = bundle
@@ -275,7 +274,7 @@ export function CommandPalette({
           <kbd>esc</kbd>
         </div>
 
-        <div className="palette__body" ref={listRef}>
+        <div className="palette__body">
           {grouped.length === 0 && (
             <div className="palette__empty">
               <span className="eyebrow">No matches</span>

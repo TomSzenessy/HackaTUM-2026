@@ -172,6 +172,11 @@ class IntendedRule:
     # edges inside one module never break it, as such imports are written relative
     cross_module_only: bool = False
 
+    @property
+    def requires_package(self) -> bool:
+        """Package-based rules apply only to file pairs with package information."""
+        return any(s.uses_package for s in (self.source, self.target, *self.exceptions))
+
     def edges(self) -> list[tuple[str, str, str]]:
         """Intended-graph edges `(source, target, constraint)` this rule declares."""
         if self.kind == "forbidden":

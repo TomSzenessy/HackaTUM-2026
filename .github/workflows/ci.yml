@@ -46,7 +46,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          # The web app needs Node >= 20.19 (Vite 7); 22 is the pinned LTS major.
+          # The web app needs Node >= 20.19 (Vite 8); 22 is the pinned LTS major.
           node-version: "22"
           cache: npm
           cache-dependency-path: web/package-lock.json

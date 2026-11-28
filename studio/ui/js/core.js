@@ -195,24 +195,30 @@ CG.api = async (path, body) => {
   if (!r.ok) throw new Error(data.error || `request failed (${r.status})`);
   return data;
 };
-CG.loadRepo = async (slug) => {
-  if (!CG.state.repos[slug]) {
-    const repo = await CG.json(`data/${slug}.json`);
-    const n = repo.files.path.length;
-    repo.out = Array.from({ length: n }, () => []);
-    repo.in = Array.from({ length: n }, () => []);
-    for (const [a, b, line] of repo.edges) { repo.out[a].push([b, line]); repo.in[b].push([a, line]); }
-    repo.byPath = new Map(repo.files.path.map((p, i) => [p, i]));
-    repo.moduleColors = CG.colors(repo.files.mod);
-    CG.state.repos[slug] = repo;
-    CG.loadDetail(slug).catch(() => {});   // so hover cards can say what a file is for
-  }
-  return CG.state.repos[slug];
+/* One request per file and repository: callers that arrive while it loads share the same promise,
+   and a failed request is not remembered, so the next call tries again (#77). */
+const pending = {};
+const cached = (bucket, slug, load) => {
+  if (CG.state[bucket][slug]) return Promise.resolve(CG.state[bucket][slug]);
+  const key = `${bucket}:${slug}`;
+  return (pending[key] ||= load().then((value) => (CG.state[bucket][slug] = value)).finally(() => { delete pending[key]; }));
 };
-CG.loadDetail = async (slug) => (CG.state.detail[slug] ||= await CG.json(`data/${slug}-files.json`));
+CG.loadRepo = (slug) => cached("repos", slug, async () => {
+  const repo = await CG.json(`data/${slug}.json`);
+  const n = repo.files.path.length;
+  repo.out = Array.from({ length: n }, () => []);
+  repo.in = Array.from({ length: n }, () => []);
+  for (const [a, b, line] of repo.edges) { repo.out[a].push([b, line]); repo.in[b].push([a, line]); }
+  repo.byPath = new Map(repo.files.path.map((p, i) => [p, i]));
+  repo.moduleColors = CG.colors(repo.files.mod);
+  CG.loadDetail(slug).catch(() => {});   // so hover cards can say what a file is for
+  return repo;
+});
+CG.loadDetail = (slug) => cached("detail", slug, () => CG.json(`data/${slug}-files.json`));
 
-/* Sources stored with the report, used when no local server can read them. */
-CG.loadCode = async (slug) => (CG.state.code[slug] ||= await CG.json(`data/${slug}-code.json`).catch(() => ({ files: {}, compare: {} })));
+/* Sources stored with the report, used when no local server can read them. A failed fetch gives an
+   empty set for this call only. */
+CG.loadCode = (slug) => cached("code", slug, () => CG.json(`data/${slug}-code.json`)).catch(() => ({ files: {}, compare: {} }));
 const query = (params) => Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
 /* The whole text of a file, or null when this copy of the report does not hold it. */
 CG.fileText = async (path) => {
@@ -381,8 +387,13 @@ CG.responsive = (draw) => {
     const w = Math.round(box.clientWidth);
     if (w && w !== last) { last = w; CG.replace(box, draw(w)); }
   };
-  /* drawing changes the box, so do it after the observer has finished */
-  new ResizeObserver(() => setTimeout(redraw)).observe(box);
+  /* drawing changes the box, so do it after the observer has finished; a box taken out of the
+     page reports a last resize, and then its observer lets go of it (#77) */
+  const observer = new ResizeObserver(() => {
+    if (!box.isConnected) { observer.disconnect(); return; }
+    setTimeout(redraw);
+  });
+  observer.observe(box);
   document.fonts.ready.then(() => { last = 0; redraw(); });
   return box;
 };

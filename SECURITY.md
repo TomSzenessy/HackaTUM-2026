@@ -3,8 +3,10 @@
 <!-- index: design | Vulnerability disclosure and security contact | A vulnerability or security-sensitive change is involved. -->
 
 This policy covers checkGPT (`TomSzenessy/HackaTUM-2026`): an offline Python
-analysis engine (`engine/`) and a static React viewer (`web/`) with no backend
-and no secrets of its own.
+analysis engine (`engine/`), checkGPT Studio (`studio/`, the primary UI, served by a
+local HTTP server bound to `127.0.0.1:4177`), and the deprecated static React viewer
+(`web/`). Neither UI has user accounts or secrets of its own; Studio reads the operator's
+`.env` for optional model calls.
 
 - **Private security contact:** https://github.com/TomSzenessy/HackaTUM-2026/security/advisories/new
 - **Private reporting route:** https://github.com/TomSzenessy/HackaTUM-2026/security/advisories/new (GitHub private vulnerability reporting)

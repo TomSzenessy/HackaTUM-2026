@@ -85,8 +85,8 @@ intended graph but never flag an edge. _Avoid_: rule parser, when the rules are 
 
 **Language plugin**: everything the engine knows about one language (file
 extensions, exclusions, modules and layers, parsing, import resolution) behind
-`LanguageSupport` in `engine/languages/`. Java and TypeScript/JavaScript have
-dedicated plugins; further languages share one tree-sitter plugin driven by a
+`LanguageSupport` in `engine/languages/`. Java, TypeScript/JavaScript, Python
+(`python.py`) and C/C++ (`cfamily.py`) have dedicated plugins; further languages share one tree-sitter plugin driven by a
 `LanguageSpec`. _Avoid_: adding `if language == ...` branches outside a plugin.
 
 **Intended-architecture metric**: an `IntendedMetric` that writes a named number

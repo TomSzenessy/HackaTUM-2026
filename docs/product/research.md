@@ -30,7 +30,8 @@
      for generating thousands of unprioritized warnings ("warning fatigue")
      without system-level architectural storytelling or click-through graph
      traceability.
-5. **Cytoscape.js (Graph Visualization Engine)** —
+5. **Cytoscape.js (Graph Visualization Engine)** — considered for the deprecated `web/` UI;
+   checkGPT Studio (the shipped UI, #62) draws its maps with d3 on SVG and canvas instead —
    https://js.cytoscape.org/
    - Battle-tested directed graph rendering library supporting deterministic
      preset layered layouts, class-based dim/highlight transitions, and smooth
@@ -42,6 +43,6 @@
 |---|---|
 | 500-warning linter dumps with no prioritization | Ruthless deterministic ranking via `Score = Severity × Reach (Fan-In) × Churn` showing only Top 5–10 findings |
 | Hallucinated LLM architecture reviews over raw code | 100% deterministic Stages 1–5 with SHA-256 `determinism_hash`; LLM receives ONLY Top 10 facts + exact line slices |
-| Disconnected graphs and source files | One-click traceability from finding → highlighted Cytoscape subgraph → auto-scrolled `file:start_line-end_line` code drawer |
+| Disconnected graphs and source files | One-click traceability from finding → highlighted files on the Studio map → whole file with the finding's lines marked |
 | Heavy live server setup for demos | Offline DuckDB engine exporting static `report.json` + `code_snippets.json` with zero live backend at demo time |
 | No visibility into post-AI architectural drift | Built-in Pre- vs. Post-March 2025 Snapshot Diff classifying **Healthy Evolution** vs. **AI-Induced Decay** |
