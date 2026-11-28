@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Severity } from '../types'
-import { cn, categoryShort, formatDelta, formatSigned, severityLabels } from '../lib/format'
+import { cn, categoryShort, formatSigned, severityLabels } from '../lib/format'
 
 export function Delta({
   value,
@@ -59,10 +59,6 @@ export function CategoryTag({
   return <span className={cn('category-tag', `category-tag--${tone}`)}>{categoryShort[category]}</span>
 }
 
-export function MetaLabel({ children, className }: { children: ReactNode; className?: string }) {
-  return <span className={cn('eyebrow', className)}>{children}</span>
-}
-
 export function ClassificationStamp({
   classification,
   label,
@@ -86,8 +82,4 @@ export function RankingRule() {
       severity <span>×</span> reach <span>×</span> churn
     </span>
   )
-}
-
-export function formatMetricDelta(value: number): string {
-  return formatDelta(value)
 }

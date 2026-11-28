@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { GraphEdge, GraphFile, GraphModule } from '../types'
-import { basename, cn, dirname, formatNumber, healthTone } from '../lib/format'
+import { basename, cn, dirname, formatNumber } from '../lib/format'
 import { useElementSize } from '../lib/hooks'
 
 interface ModuleFileMapProps {

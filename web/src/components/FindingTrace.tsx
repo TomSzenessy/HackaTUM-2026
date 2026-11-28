@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import type { Finding, GraphEdge, GraphFile, GraphModule } from '../types'
-import { basename, cn, formatNumber, healthTone, lowerFirst } from '../lib/format'
+import { basename, cn, healthTone, lowerFirst } from '../lib/format'
 import { useElementSize } from '../lib/hooks'
 import { ArrowUpRightIcon, CycleIcon, FileIcon } from './Icons'
 
@@ -129,7 +129,6 @@ export function FindingTrace({ finding, modules, files, edges, onOpenAtlas }: Fi
 
   const traceEdges = useMemo<TraceEdge[]>(() => {
     if (!layout.length) return []
-    const boxByGroup = new Map(layout.map((group) => [group.module.id, group]))
     const nodeToGroup = new Map<string, GroupBox>()
     for (const box of layout) {
       nodeToGroup.set(box.module.id, box)

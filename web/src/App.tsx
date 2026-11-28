@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Route } from './types'
 import { CommandPalette } from './components/CommandPalette'
 import { LogoMark } from './components/Icons'
 import { Rail } from './components/Rail'
@@ -109,7 +108,6 @@ export default function App() {
           {route.name === 'overview' && (
             <OverviewPage
               bundle={bundle}
-              repositories={repositories}
               navigate={navigate}
             />
           )}

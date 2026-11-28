@@ -7,7 +7,7 @@ import {
   LayersIcon,
   SparkIcon,
 } from '../components/Icons'
-import { CategoryTag, RankingRule, SeverityMark } from '../components/Primitives'
+import { RankingRule, SeverityMark } from '../components/Primitives'
 import {
   categoryShort,
   cn,
