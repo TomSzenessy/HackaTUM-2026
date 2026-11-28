@@ -295,7 +295,6 @@
       CG.replace(summary, CG.facts([["Findings", st.findings, `of ${fmt(input.ranked.length)}`], ["Files referenced", st.files], ["Size", kb(st.bytes)], ["Tokens (est.)", `~${short(st.tokens)}`, "characters ÷ 4"]]));
       nameTag.textContent = filename(repo.meta.slug, state.format);
       feedback.textContent = "";
-      rewrite.style.display = CG.state.live && state.format === "prompt" ? "" : "none";
       history.replaceState(null, "", CG.href("export", state.format));
     };
 
@@ -314,22 +313,6 @@
       if (ok) { copy.textContent = "Copied"; feedback.textContent = "Copied to the clipboard."; setTimeout(() => { copy.textContent = "Copy"; }, 1600); }
       else { preview.focus(); preview.select(); feedback.textContent = "The clipboard is not available here. The preview is selected: press ⌘C or Ctrl+C."; }
     });
-    /* Optional, live server only: the configured OpenAI model rewrites the top findings of this scope as a shorter prompt. */
-    const rewrite = h("button", { class: "btn ghost", type: "button", title: "The model in .env rewrites the top 12 findings of this scope as one compact prompt" }, "✦ Write with AI");
-    rewrite.addEventListener("click", async () => {
-      const ids = build(input, state).findings.slice(0, 12).map((f) => f.id);
-      if (!ids.length) { feedback.textContent = "No findings in this scope."; return; }
-      rewrite.disabled = true;
-      feedback.textContent = `The model is writing a prompt for ${plural(ids.length, "finding")}…`;
-      try {
-        const r = await CG.api("/api/handoff", { repo: repo.meta.slug, ids, ai: true });
-        if (r.source === "model") {
-          text = r.prompt; preview.value = text;
-          feedback.textContent = `AI version of the top ${r.count} findings · ${r.model} · ${money(r.usd)}. Copy and Download now use it; change any option to go back to the full export.`;
-        } else feedback.textContent = `${r.note || "No model answered."} The full export is unchanged.`;
-      } catch (e) { feedback.textContent = e.message; }
-      rewrite.disabled = false;
-    });
     const download = h("button", { class: "btn ghost", type: "button" }, "Download");
     download.addEventListener("click", () => {
       const name = filename(repo.meta.slug, state.format);
@@ -346,7 +329,7 @@
       h("section", { class: "card stack" },
         h("div", { class: "row between" }, h("div", { class: "row" }, h("label", { class: "row small", style: "gap:6px" }, "Findings", scopePick),
             toggle("code", "Code excerpts"), toggle("ai", "AI review notes"), toggle("scorecard", "Scorecard")),
-          h("div", { class: "row" }, rewrite, download, copy)),
+          h("div", { class: "row" }, download, copy)),
         summary, feedback),
       h("section", { class: "card stack" }, h("div", { class: "row between" }, h("h2", {}, "Preview"), nameTag), preview));
   };
