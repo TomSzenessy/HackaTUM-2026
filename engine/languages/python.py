@@ -40,7 +40,8 @@ from engine.languages.generic import (
     text_of,
 )
 
-_ARCH_TEST = re.compile(r"(test_|)[\w]*(arch|import|layer|depend|bound|struct|modular|contract|convention|rule)[\w]*(_test|)\.py", re.I)
+_ARCH_TEST = re.compile(r"[\w]*(arch|import|layer|depend|bound|struct|modular|contract|convention|rule)[\w]*", re.I)
+_RELATIVE_IMPORT = re.compile(r"\.+(?:[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)?")
 _DOTTED = re.compile(r"[A-Za-z_]\w*(\.[A-Za-z_]\w*)+")
 _IMPORT_CALLS = {"import_module", "importlib.import_module", "__import__"}
 _INCLUDE_CALLS = {"include", "django.urls.include"}
@@ -86,7 +87,7 @@ def _string_import(call: Node, src: bytes) -> list[str]:
     value = string_content(first, src).strip()
     if fn in _INCLUDE_CALLS:
         return [value] if _DOTTED.fullmatch(value) else []
-    relative = value.startswith(".") and _DOTTED.fullmatch(value.lstrip(".") or "x") is not None
+    relative = fn != "__import__" and _RELATIVE_IMPORT.fullmatch(value) is not None
     return [value] if relative or _DOTTED.fullmatch(value) or value.isidentifier() else []
 
 
@@ -99,12 +100,17 @@ def _python_namespace(root: Node, src: bytes, rel_path: str) -> str | None:
 
 def _python_self_fields(cls: Node, src: bytes) -> set[str]:
     out = set()
-    for attr in _all(cls, ("attribute",)):
-        obj = attr.child_by_field_name("object")
-        if obj is not None and text_of(obj, src) in ("self", "cls"):
-            name = attr.child_by_field_name("attribute")
-            if name is not None and attr.parent is not None and attr.parent.type in ("assignment", "augmented_assignment"):
-                out.add(text_of(name, src))
+    for assignment in _all(cls, ("assignment", "augmented_assignment")):
+        target = assignment.child_by_field_name("left")
+        pending = [target] if target is not None else []
+        while pending:
+            node = pending.pop()
+            if node.type in ("pattern_list", "tuple_pattern", "list_pattern", "list_splat_pattern"):
+                pending.extend(node.named_children)
+            elif node.type == "attribute" and text_of(node.child_by_field_name("object"), src) in ("self", "cls"):
+                name = node.child_by_field_name("attribute")
+                if name is not None:
+                    out.add(text_of(name, src))
     return out
 
 
@@ -177,7 +183,9 @@ class PythonPlugin(GenericPlugin):
         """Test files that may hold PyTestArch / pytest-archon rules (`IntendedContext.config_files["pyarch"]`)."""
         if filename == "conftest.py":
             return "pyarch"
-        return "pyarch" if _ARCH_TEST.fullmatch(filename) else None
+        stem = filename.removesuffix(".py")
+        is_test = filename.endswith(".py") and (stem.startswith("test_") or stem.endswith("_test"))
+        return "pyarch" if is_test and _ARCH_TEST.fullmatch(stem) else None
 
     def layer_of(self, rel_path: str, language: str) -> str:
         return python_layer(rel_path)

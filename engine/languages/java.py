@@ -57,17 +57,18 @@ class JavaResolver:
             text = pf.source.abs_path.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return []
-        # Blank comments and strings but keep newlines so match offsets give real line numbers.
+        # Keep line offsets while hiding explicit imports, comments and literals.
         text = re.sub(
-            r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"",
+            r"""//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\bimport\s+[^;]+;""",
             lambda m: re.sub(r"[^\n]", " ", m.group(0)),
             text,
             flags=re.S,
         )
+        explicit = {imp.rsplit(".", 1)[-1] for imp in pf.imports}
         first_line: dict[str, int] = {}
         for match in re.finditer(r"\b([A-Z][A-Za-z0-9_]*)\b", text):
             name = match.group(1)
-            if name in names and name != own and name not in first_line:
+            if name in names and name not in explicit and name != own and name not in first_line:
                 first_line[name] = text.count("\n", 0, match.start()) + 1
         return sorted(f"{names[n]}#{line}" for n, line in first_line.items())
 
@@ -171,7 +172,7 @@ def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
             raw_imp = _node_text(node, raw_bytes).strip()
             # Normalize "import static foo.Bar.baz;" -> "foo.Bar.baz"
             cleaned = re.sub(r"^import\s+(?:static\s+)?", "", raw_imp).rstrip(";").strip()
-            if cleaned:
+            if cleaned and cleaned not in import_lines:
                 imports.append(cleaned)
                 import_lines[cleaned] = node.start_point[0] + 1
             return

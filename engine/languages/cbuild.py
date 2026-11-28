@@ -228,8 +228,14 @@ def _scan_cmake_file(repo_root: Path, rel_file: str, scope: _Scope, project: CMa
             old = [v for v in scope.vars.get(raw[1], "").split(";") if v]
             scope.vars[raw[1]] = ";".join(old + items if raw[0].upper() == "APPEND" else items + old)
         elif name == "file" and len(raw) >= 3 and raw[0].upper() in ("GLOB", "GLOB_RECURSE"):
-            patterns = [p for a in raw[2:] if a.upper() not in ("CONFIGURE_DEPENDS", "RELATIVE", "LIST_DIRECTORIES")
-                        for p in (scope.expand(a) or [])]
+            patterns: list[str] = []
+            arguments = iter(raw[2:])
+            for arg in arguments:
+                option = arg.upper()
+                if option in ("RELATIVE", "LIST_DIRECTORIES"):
+                    next(arguments, None)
+                elif option != "CONFIGURE_DEPENDS":
+                    patterns.extend(scope.expand(arg) or [])
             found: list[str] = []
             for p in patterns:
                 rel = scope.path(p)
@@ -256,47 +262,38 @@ def _scan_cmake_file(repo_root: Path, rel_file: str, scope: _Scope, project: CMa
             t = CMakeTarget(tname, folder, rel_file, kind, line)
             t.sources = [p for v in sources if (p := scope.path(v)) is not None]
             project.targets[tname] = t
-        elif name == "target_sources" and len(raw) >= 2:
-            t = project.targets.get(raw[0])
-            if t is not None:
-                items = [v for a in raw[1:] if a.upper() not in _VISIBILITY | {"FILE_SET", "BASE_DIRS"} for v in (scope.expand(a) or [])]
-                t.sources += [p for v in items if (p := scope.path(v)) is not None]
-        elif name == "target_link_libraries" and len(raw) >= 2:
-            t = project.targets.get(raw[0])
+        elif name in ("target_sources", "target_link_libraries", "target_include_directories") and len(raw) >= 2:
+            target_names = scope.expand(raw[0])
+            t = project.targets.get(target_names[0]) if target_names else None
             if t is None:
                 continue
+            if name == "target_sources":
+                items = [v for a in raw[1:] if a.upper() not in _VISIBILITY | {"FILE_SET", "BASE_DIRS"} for v in (scope.expand(a) or [])]
+                t.sources += [p for v in items if (p := scope.path(v)) is not None]
+                continue
+            includes = name == "target_include_directories"
+            visibility = {v: v for v in _VISIBILITY}
+            modifiers = {"SYSTEM", "BEFORE", "AFTER"} if includes else {"DEBUG", "OPTIMIZED", "GENERAL"}
+            if not includes:
+                visibility.update(LINK_PUBLIC="PUBLIC", LINK_PRIVATE="PRIVATE", LINK_INTERFACE_LIBRARIES="INTERFACE")
             vis = "PUBLIC"
             for a in raw[1:]:
                 up = a.upper()
-                if up in _VISIBILITY:
-                    vis = up
-                elif up in ("LINK_PUBLIC", "LINK_PRIVATE", "LINK_INTERFACE_LIBRARIES"):
-                    vis = "PUBLIC" if up == "LINK_PUBLIC" else "PRIVATE"
-                elif up in ("DEBUG", "OPTIMIZED", "GENERAL"):
+                if up in visibility:
+                    vis = visibility[up]
+                elif up in modifiers:
                     continue
                 else:
                     values = scope.expand(a)
                     if values is None:
                         t.partial = True
                     for v in values or []:
-                        if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:+-]*", v):
+                        if includes:
+                            p = scope.path(v)
+                            if p is not None:
+                                t.includes.append((p, vis))
+                        elif re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.:+-]*", v):
                             t.links.append((v, vis))
-        elif name == "target_include_directories" and len(raw) >= 2:
-            t = project.targets.get(raw[0])
-            if t is None:
-                continue
-            vis = "PUBLIC"
-            for a in raw[1:]:
-                up = a.upper()
-                if up in _VISIBILITY:
-                    vis = up
-                elif up in ("SYSTEM", "BEFORE", "AFTER"):
-                    continue
-                else:
-                    for v in scope.expand(a) or []:
-                        p = scope.path(v)
-                        if p is not None:
-                            t.includes.append((p, vis))
         elif name == "include_directories":
             for a in raw:
                 if a.upper() in ("SYSTEM", "BEFORE", "AFTER"):
@@ -375,10 +372,10 @@ def scan_compile_commands(repo_root: str) -> CompileCommands:
             it = iter(argv)
             for tok in it:
                 value = None
-                if tok in ("-I", "-isystem", "-iquote", "-idirafter"):
-                    value = next(it, None)
-                elif tok.startswith(("-I", "-isystem", "-iquote")):
-                    value = tok[2:] if tok.startswith("-I") else tok.split("=", 1)[-1][len("-isystem") if tok.startswith("-isystem") else len("-iquote"):]
+                for flag in ("-I", "-isystem", "-iquote", "-idirafter"):
+                    if tok.startswith(flag):
+                        value = next(it, None) if tok == flag else tok[len(flag):].removeprefix("=")
+                        break
                 if value:
                     try:
                         rel = (directory / value).resolve().relative_to(root.resolve()).as_posix()
@@ -433,6 +430,8 @@ def _literal(node: ast.AST, names: dict[str, object], bad: list[bool] | None = N
         return out
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
         a, b = _literal(node.left, names, bad), _literal(node.right, names, bad)
+        if isinstance(a, str) and isinstance(b, str):
+            return a + b
         return (a if isinstance(a, list) else [a]) + (b if isinstance(b, list) else [b])
     if isinstance(node, ast.Name):
         if node.id not in names and bad is not None:
@@ -469,14 +468,17 @@ def _files(items: object, pkg: str, repo_root: Path) -> list[str]:
             p, _, n = it[2:].partition(":")
             out.append(_join(p, n))
         elif isinstance(it, tuple) and it and it[0] == "glob":
+            matches: list[str] = []
             for pattern in it[1] if isinstance(it[1], list) else []:
                 if not isinstance(pattern, str):
                     continue
                 recursive = "**" in pattern
                 name = pattern.replace("**/", "")
-                out += [h for h in _glob(repo_root, pkg, name, recursive)]
+                matches.extend(_glob(repo_root, pkg, name, recursive))
             excluded = [e for e in (it[2] if isinstance(it[2], list) else []) if isinstance(e, str)]
-            out = [f for f in out if not any(fnmatchcase(f[len(pkg) + 1:] if pkg else f, e.replace("**/", "*")) for e in excluded)]
+            out.extend(f for f in matches if not any(
+                fnmatchcase(f[len(pkg) + 1:] if pkg else f, e.replace("**/", "*")) for e in excluded
+            ))
     return out
 
 
