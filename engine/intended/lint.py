@@ -9,7 +9,7 @@ and so are restrictions of single named imports (`importNames`), which are not m
 - `BiomeSource`: `noRestrictedImports` (`paths`, `patterns[].group`), scoped by `overrides[].includes`
 - `EslintSource`: `no-restricted-imports` and `@typescript-eslint/no-restricted-imports`
   (`paths`, `patterns`, `group`), `import/no-restricted-paths` and `import-x/no-restricted-paths`
-  (`zones`), in `.eslintrc*`, `eslint.config.*` and `package.json#eslintConfig`, scoped by `files`
+  (`zones`), and literal cross-type `boundaries/element-types` policies, scoped by `files`
 - `DependencyCruiserSource`: `forbidden` rules (`from`/`to` `path`, `pathNot`); `allowed` rules
   become documented edges
 - `NxSource`: `@nx/enforce-module-boundaries` `depConstraints` over the projects' `tags`
@@ -181,11 +181,82 @@ class BiomeSource:
         return rules
 
 
+def _element_pattern(pattern: str, mode: str) -> str | None:
+    pattern = pattern.removeprefix("./")
+    if not re.fullmatch(r"[\w./*-]+", pattern, re.ASCII) or ".." in pattern.split("/"):
+        return None
+    segments = pattern.split("/")
+    if not all(segments) or segments.count("**") > 1 or any("**" in part and part != "**" for part in segments):
+        return None
+    regex = ""
+    for index, part in enumerate(segments):
+        if part == "**":
+            regex += ".*" if index == len(segments) - 1 else "(?:[^/]+/)*"
+        else:
+            regex += re.escape(part).replace(r"\*", "[^/]*")
+            if index < len(segments) - 1:
+                regex += "/"
+    return ("^" if mode == "full" else r"(?:^|/)") + regex + ("/" if mode == "folder" else "$")
+
+
+def _element_types(settings: dict, ws: Workspace) -> dict[str, Selector]:
+    """Resolve literal, unambiguous legacy element descriptors."""
+    elements = settings.get("boundaries/elements")
+    if not isinstance(elements, list) or any(key.startswith("boundaries/") and key != "boundaries/elements" for key in settings):
+        return {}
+    by_type: dict[str, list[Selector]] = {}
+    for item in elements:
+        if not isinstance(item, dict) or set(item) - {"type", "pattern", "mode", "capture"}:
+            return {}
+        kind, mode = item.get("type"), item.get("mode", "folder")
+        patterns = _as_list(item.get("pattern"))
+        if not isinstance(kind, str) or mode not in ("folder", "file", "full") or not patterns:
+            return {}
+        for pattern in patterns:
+            regex = _element_pattern(pattern, mode) if isinstance(pattern, str) else None
+            if regex is None:
+                return {}
+            by_type.setdefault(kind, []).append(Selector(path_regex=regex))
+    selectors = {kind: Selector(any_of=tuple(patterns)) for kind, patterns in by_type.items()}
+    if any(sum(selector.matches(file) for selector in selectors.values()) > 1 for file in ws.files):
+        return {}  # overlapping descriptors need the plugin's classification order
+    return selectors
+
+
+def _element_type_rules(settings: dict, options: dict, ws: Workspace) -> list[tuple[str, Selector, Selector]]:
+    default = options.get("default")
+    policies = options.get("rules", [])
+    if default not in ("allow", "disallow") or not isinstance(policies, list) or set(options) - {"default", "rules", "message"}:
+        return []
+    selectors = _element_types(settings, ws)
+    overrides = {}
+    for policy in policies:
+        if not isinstance(policy, dict) or set(policy) - {"from", "allow", "disallow", "message"}:
+            return []
+        effects = [effect for effect in ("allow", "disallow") if effect in policy]
+        if len(effects) != 1:
+            return []
+        effect = effects[0]
+        froms, targets = _as_list(policy.get("from")), _as_list(policy[effect])
+        if not froms or not all(isinstance(kind, str) and kind in selectors for kind in [*froms, *targets]):
+            return []
+        for source in froms:
+            for target in targets:
+                overrides[source, target] = effect
+    return [
+        (f"{source} must not import {target}", source_selector, target_selector)
+        for source, source_selector in selectors.items()
+        for target, target_selector in selectors.items()
+        if source != target and overrides.get((source, target), default) == "disallow"
+    ]
+
+
 class EslintSource:
     name = "eslint"
     languages = ("typescript", "tsx")
     _IMPORTS = ("no-restricted-imports", "@typescript-eslint/no-restricted-imports")
     _PATHS = ("import/no-restricted-paths", "import-x/no-restricted-paths")
+    _ELEMENT_TYPES = "boundaries/element-types"
 
     def applies(self, repo_root: Path, parsed_files: list[ParsedFile]) -> bool:
         return True
@@ -200,11 +271,12 @@ class EslintSource:
         rules: list[IntendedRule] = []
         for config in configs:
             text = _read(config)
-            if not any(k in text for k in ("no-restricted-imports", "no-restricted-paths")):
+            if not any(k in text for k in ("no-restricted-imports", "no-restricted-paths", self._ELEMENT_TYPES)):
                 continue
             js, base = JsSource(text), rel_dir(repo_root, config)
             b = _Builder(self.name, rel_file(repo_root, config))
-            for hit in js.find(*self._IMPORTS, *self._PATHS):
+            element_hits = js.find(self._ELEMENT_TYPES)
+            for hit in js.find(*self._IMPORTS, *self._PATHS, self._ELEMENT_TYPES):
                 value = js.value_or_none(hit.value_pos)
                 if not isinstance(value, list) or not value or value[0] in _OFF:
                     continue
@@ -218,6 +290,19 @@ class EslintSource:
                         b.add("forbidden", scope, target, message, line, cross_module_only=by_name)
                     continue
                 options = value[1] if len(value) > 1 and isinstance(value[1], dict) else {}
+                if hit.name == self._ELEMENT_TYPES:
+                    if len(element_hits) != 1 or base:
+                        continue
+                    for block in js.enclosing_objects(hit.obj_open):
+                        settings_pos = js.keys_of(block).get("settings")
+                        if settings_pos is None:
+                            continue
+                        settings = js.value_or_none(settings_pos)
+                        if isinstance(settings, dict):
+                            for message, source, target in _element_type_rules(settings, options, ws):
+                                b.add("forbidden", _both(source, scope), target, message, line)
+                        break
+                    continue
                 zone_base = base
                 if isinstance(options.get("basePath"), str):
                     zone_base = "/".join(p for p in (base, options["basePath"].removeprefix("./").strip("/")) if p and p != ".")
@@ -288,7 +373,7 @@ class DependencyCruiserSource:
             for hit in js.find("forbidden", "allowed"):
                 if len(js.enclosing_objects(hit.obj_open)) > 1:  # only the top-level rule lists
                     continue
-                for rule in _as_list(js.value_or_none(hit.value_pos)):
+                for rule, position in js.list_items(hit.value_pos):
                     if not isinstance(rule, dict) or rule.get("severity") in _OFF:
                         continue
                     to = rule.get("to")
@@ -300,9 +385,9 @@ class DependencyCruiserSource:
                     label = rule.get("name") or ("allowed" if hit.name == "allowed" else "forbidden")
                     message = str(rule.get("comment") or label)
                     if hit.name == "forbidden":
-                        b.add("forbidden", source, target, message, js.line_of(hit.value_pos), name=f"{label}")
+                        b.add("forbidden", source, target, message, js.line_of(position), name=f"{label}")
                     else:
-                        b.add("allowed", source, target, message, js.line_of(hit.value_pos), enforced=False, name=f"{label}")
+                        b.add("allowed", source, target, message, js.line_of(position), enforced=False, name=f"{label}")
             rules += b.rules
         return rules
 

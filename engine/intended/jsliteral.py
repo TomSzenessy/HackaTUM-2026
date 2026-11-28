@@ -162,6 +162,18 @@ class JsSource:
         except NotLiteral:
             return None
 
+    def list_items(self, pos: int) -> list[tuple[object, int]]:
+        """Literal items and their source positions, or an empty list for computed values."""
+        parser = _Parser(self.text)
+        try:
+            start = parser._ws(pos)
+            if self.text[start:start + 1] == "[":
+                return parser._array_items(start + 1)[0]
+            value, _ = parser.parse(start)
+            return [] if value is None else [(value, start)]
+        except NotLiteral:
+            return []
+
 
 class _Parser:
     def __init__(self, text: str) -> None:
@@ -263,15 +275,20 @@ class _Parser:
                 raise NotLiteral("object")
 
     def _array(self, i: int) -> tuple[list, int]:
-        out: list = []
+        items, end = self._array_items(i)
+        return [value for value, _ in items], end
+
+    def _array_items(self, i: int) -> tuple[list[tuple[object, int]], int]:
+        out: list[tuple[object, int]] = []
         while True:
             i = self._ws(i)
             if i < self.n and self.t[i] == "]":
                 return out, i + 1
             if self.t.startswith("...", i):
                 raise NotLiteral("spread")
+            start = i
             val, i = self.parse(i)
-            out.append(val)
+            out.append((val, start))
             i = self._ws(i)
             if i < self.n and self.t[i] == ",":
                 i += 1

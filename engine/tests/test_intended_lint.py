@@ -191,7 +191,7 @@ def test_eslintrc_in_a_package_and_package_json_eslint_config(tmp_path: Path) ->
 
 
 def test_dependency_cruiser_forbidden_and_allowed_rules(tmp_path: Path) -> None:
-    _, _, graph, intended, _ = _analyze(tmp_path, {".dependency-cruiser.cjs": DEPCRUISE})
+    _, _, graph, intended, comparison = _analyze(tmp_path, {".dependency-cruiser.js": DEPCRUISE})
     rules = _rules(intended, "dependency-cruiser")
     names = [(r.name.rsplit("#", 1)[1], r.kind, r.enforced) for r in rules]
     assert names == [("lib-not-features", "forbidden", True), ("api-not-lib", "forbidden", True), ("allowed", "allowed", False)]
@@ -200,6 +200,35 @@ def test_dependency_cruiser_forbidden_and_allowed_rules(tmp_path: Path) -> None:
         ("apps/api/src/main.ts", "packages/lib/src/index.ts"),
         ("packages/lib/src/index.ts", "packages/features/src/index.ts"),
     ]
+    assert {(v.rule.file, v.rule.line) for v in comparison.violations if v.rule.provider == "dependency-cruiser"} == {
+        (".dependency-cruiser.js", 4), (".dependency-cruiser.js", 6),
+    }
+
+
+def test_eslint_boundaries_literal_element_types(tmp_path: Path) -> None:
+    config = json.dumps({
+        "settings": {"boundaries/elements": [
+            {"type": "lib", "pattern": "packages/lib"},
+            {"type": "features", "pattern": "packages/features"},
+            {"type": "types", "pattern": "packages/types"},
+            {"type": "api", "mode": "full", "pattern": "apps/api/**/*.ts"},
+        ]},
+        "rules": {"boundaries/element-types": ["error", {"default": "allow", "rules": [
+            {"from": "lib", "disallow": ["features"]},
+            {"from": ["api"], "disallow": ["lib", "types"]},
+            {"from": "api", "allow": ["types"]},
+        ]}]},
+    }, indent=2)
+    _, _, graph, intended, comparison = _analyze(tmp_path, {".eslintrc.json": config})
+    assert _broken(graph) == [
+        ("apps/api/src/main.ts", "packages/lib/src/index.ts", "eslint"),
+        ("packages/lib/src/index.ts", "packages/features/src/index.ts", "eslint"),
+    ]
+    assert len(_rules(intended, "eslint")) == 2
+    expected_line = next(i for i, line in enumerate(config.splitlines(), 1) if '"boundaries/element-types"' in line)
+    assert {(v.rule.file, v.rule.line) for v in comparison.violations if v.rule.provider == "eslint"} == {
+        (".eslintrc.json", expected_line),
+    }
 
 
 # --- Nx ---------------------------------------------------------------------------------------
