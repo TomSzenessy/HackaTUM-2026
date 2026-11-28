@@ -19,12 +19,9 @@ from engine.evaluation.cost import estimate_tokens
 from engine.core.db import AnalysisDB
 from engine.core.envfile import get_setting
 from engine.history.diff import compute_snapshot_diff, resolve_commit_before_date
-from engine.evaluation.embeddings import (
-    DEFAULT_TRUNCATE_DIM,
-    build_file_inspections,
-    detect_divergent_change_clusters,
-    detect_misplaced_methods,
-)
+from engine.evaluation.embedding_backends import DEFAULT_TRUNCATE_DIM
+from engine.evaluation.embeddings import detect_divergent_change_clusters, detect_misplaced_methods
+from engine.evaluation.file_inspections import build_file_inspections
 from engine.export.exporter import collect_code_snippets, export_static_artifacts
 from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.judge import run_llm_judge
@@ -40,14 +37,8 @@ from engine.intended.storage import (
     intended_rule_rows,
 )
 from engine.analysis.parser import parse_source_files
-from engine.evaluation.scoring import (
-    apply_precision_gate,
-    build_architecture_graph,
-    compute_determinism_hash,
-    compute_health_scores,
-    rank_top_findings,
-    select_top_findings,
-)
+from engine.evaluation.ranking import apply_precision_gate, rank_top_findings, select_top_findings
+from engine.evaluation.scoring import build_architecture_graph, compute_determinism_hash, compute_health_scores
 
 
 def run_pipeline(

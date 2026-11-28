@@ -7,8 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
+import engine.evaluation.embedding_backends as backends
 import engine.evaluation.embeddings as emb
-from engine.evaluation.embeddings import MAX_CANDIDATE_CLASSES, candidate_classes, embed_texts_detailed
+from engine.evaluation.embedding_backends import embed_texts_detailed
+from engine.evaluation.embeddings import MAX_CANDIDATE_CLASSES, candidate_classes
 from engine.tools.embeddings_cli import main as emb_cli
 from engine.core.code import ClassInfo, MethodInfo
 
@@ -47,8 +49,8 @@ def test_each_file_is_read_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 
 def test_explicit_openai_backend_ignores_url_heuristics(monkeypatch: pytest.MonkeyPatch) -> None:
     called = {}
-    monkeypatch.setattr(emb, "_embed_via_openai", lambda texts, model, base_url, api_key: called.setdefault("openai", [[1.0, 0.0]] * len(texts)))
-    monkeypatch.setattr(emb, "_embed_via_ollama", lambda *a, **k: pytest.fail("routed to Ollama"))
+    monkeypatch.setattr(backends, "_embed_via_openai", lambda texts, model, base_url, api_key: called.setdefault("openai", [[1.0, 0.0]] * len(texts)))
+    monkeypatch.setattr(backends, "_embed_via_ollama", lambda *a, **k: pytest.fail("routed to Ollama"))
     res = embed_texts_detailed(["x"], backend="openai", base_url="https://llm.example.test/custom", model="m")
     assert res.backend == "openai" and "openai" in called
 
@@ -56,7 +58,7 @@ def test_explicit_openai_backend_ignores_url_heuristics(monkeypatch: pytest.Monk
 def test_failed_backend_warns_before_tfidf_fallback(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
     def boom(*a, **k):
         raise ConnectionError("down")
-    monkeypatch.setattr(emb, "_embed_via_ollama", boom)
+    monkeypatch.setattr(backends, "_embed_via_ollama", boom)
     res = embed_texts_detailed(["alpha beta"], backend="ollama", truncate_dim=64)
     assert res.backend == "local-tfidf" and res.dimensions == 64
     assert "ollama backend failed (ConnectionError)" in capsys.readouterr().err
@@ -96,7 +98,7 @@ def test_embedding_settings_read_from_dotenv(tmp_path: Path, monkeypatch: pytest
         captured.update(model=model, base_url=base_url, api_key=api_key)
         return [[1.0, 0.0]] * len(texts)
 
-    monkeypatch.setattr(emb, "_embed_via_openai", fake_openai)
+    monkeypatch.setattr(backends, "_embed_via_openai", fake_openai)
     res = embed_texts_detailed(["hello world"])
     assert res.backend == "openai"
     assert captured == {

@@ -37,6 +37,10 @@ packages = [
 [tool.setuptools.package-dir]
 engine = "."
 
+# The Embedding Lab page is a file next to its module, not a string inside it.
+[tool.setuptools.package-data]
+"engine.tools" = ["embedding_lab.html"]
+
 [tool.pytest.ini_options]
 pythonpath = [".."]
 

@@ -18,7 +18,7 @@ from engine.core.config import (
 )
 from engine.core.envfile import get_setting
 from engine.core.models import Finding
-from engine.evaluation.scoring import DeterministicFinding
+from engine.evaluation.ranking import DeterministicFinding
 
 
 @dataclass

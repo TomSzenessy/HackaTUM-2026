@@ -21,7 +21,7 @@ import tempfile
 from pathlib import Path
 
 from engine.core.db import AnalysisDB
-from engine.evaluation.embeddings import (
+from engine.evaluation.embedding_backends import (
     DEFAULT_HF_EMBEDDING_MODEL,
     DEFAULT_TRUNCATE_DIM,
     cosine_similarity,

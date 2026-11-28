@@ -18,6 +18,7 @@ evidence, and Pre-/Post-March 2025 snapshot diff, plus adds broad multi-language
 | Map | Which modules exist, how they connect, and an **Intended rules** vs. **Actual links** overlay |
 | Similarity | Topics, hidden bridges, documentation gaps, misplaced files, search, and two whole files compared |
 | History | Pre-/Post-March 2025 evolution diff (baseline and HEAD analysed the same way in clean worktrees), AI-declared commits, commit topics (divergent change), risk hotspots, and hidden co-change links |
+| Export | Every ranked finding as one bundle for an AI coding agent: **AI Prompt** (Markdown, tells the agent to confirm each finding against the code, skip false positives and fix the rest idiomatically, then run tests and report), **JSON**, **XML** or **TXT**. Choose the findings (all, Top 15, without Good criteria, one group), include or leave out code excerpts, AI review notes and the scorecard, and read count, files, size and estimated tokens before you copy or download `<slug>-findings-*`. Works in a static copy too |
 | Pipeline (`+ Analyse` / replay) | Real-time animated branching flowchart with live node counters and `checkGPT` vs. whole-repo LLM token contrast |
 
 Every criterion page explains what is counted, labels `Good` / `Watch` thresholds with their exact unit,
@@ -81,7 +82,35 @@ The same analysis without the page:
 .venv/bin/python -m studio.pipeline https://github.com/pallets/flask
 ```
 
-`--add PATH` analyses a folder on this computer, `--known` repeats every earlier analysis, and
+### An earlier version
+
+Below the link field, **Version** picks which commit is analysed; choosing nothing analyses the newest
+commit of the default branch. Two ways, both always on screen, and choosing one clears the other:
+
+- **Pick a month** on the timeline (commits per month on the default branch). A purple dot marks months
+  with commits that declare AI assistance (a `Co-authored-by:` trailer naming an AI tool, or an AI agent
+  account, the same rule as the History tab); the line below names the first one. A click analyses the
+  last commit of that month, a second click undoes it.
+- **Type a commit, tag or branch**, such as `3f2c1ab`, `v8.5.0` or `main`. Pasting a link like
+  `https://github.com/owner/name/tree/v8.5.0`, `.../commit/<sha>` or `.../releases/tag/<tag>` fills it in.
+
+The same from the command line:
+
+```bash
+.venv/bin/python -m studio.pipeline https://github.com/pallets/flask --ref 2.0.0
+.venv/bin/python -m studio.pipeline https://github.com/pallets/flask/commit/2f0c62f5
+```
+
+The timeline comes from a copy of the history without file contents (`git clone --bare --filter=tree:0`,
+in `studio/cache/history/`; about 20 MB and 2 s for Artemis), refreshed on each lookup. A commit is
+fetched with `cloneDepth` commits of history before it into a folder of its own, so the history numbers
+end at that commit and the newest report keeps its code view. Its report is a separate entry
+(`<name>-<sha7>`, shown as `name @ <commit> (<date>)` in the repository menu and marked "earlier version"
+on the overview). A commit not newer than `baselineDate` has no before/after comparison. A commit must be
+on a branch or tag of the repository; a folder added with `--add` cannot be pinned.
+
+`--add PATH` analyses a folder on this computer, `--known` repeats every earlier analysis (an earlier
+version at its own commit), and
 `--set ai=false --set meaning=false` makes a run that calls no model and costs nothing.
 Run options are clamped to working ranges (`LIMITS` in `studio/pipeline.py`); `baselineDate` and
 `aiSince` must be ISO dates such as `2025-02-28`, otherwise the run is refused with HTTP 400.
@@ -131,6 +160,12 @@ languages with `engine/languages/resolvers.py`; moving name-based resolution int
 
 ## Models and privacy
 
+**Write with AI** on the Export tab (AI Prompt, local server only) sends the facts the page already shows for the
+top 12 findings of the chosen scope (paths, steps, numbers, at most two code excerpts each, the AI review) to
+`POST /api/handoff`, which asks the configured chat model to write them as one compact Markdown task prompt. If no
+model answers, the full deterministic export stays in place and the page says why. The answer is cached like every
+other model answer.
+
 Embeddings and text come only from the API configured in the root `.env` (`OPENAI_API_KEY`,
 `OPENAI_BASE_URL`, `OPENAI_MODEL`). With either one switched on, excerpts of the analysed source are sent to
 that API. Scores and rankings never come from a model. Answers and vectors are cached in `studio/cache/`, so
@@ -147,9 +182,10 @@ repositories are cloned, read and measured; none of their code is executed.
 | Part | Job |
 |---|---|
 | `discover.py`, `languages.py` | which files are sources, tests, documents; what was left out and why |
-| `source.py`, `resolve.py` | classes, methods, difficulty and imports for each language |
-| `pipeline.py`, `engine_bridge.py` | stages of a run, engine integration (plugins, commit topics, AI evidence, snapshot diff, DuckDB), and `studio/data/` export |
-| `findings.py`, `measure.py`, `compare.py` | what to change, with code excerpts and file comparison |
+| `source.py`, `imports.py`, `resolve.py` | classes, methods and imports for each language, and where each import points |
+| `complexity.py`, `syntax.py` | how hard each method is to read and which blocks to move out; shared node helpers |
+| `pipeline.py`, `meaning.py`, `engine_bridge.py` | stages of a run, everything learned from embeddings, engine integration (plugins, commit topics, AI evidence, snapshot diff, DuckDB), and `studio/data/` export |
+| `findings.py`, `finding_context.py`, `measure.py`, `compare.py` | what to change, with code excerpts and file comparison; what every finding builder reads |
 | `config.json` | the scores, their plain-language texts, thresholds and defaults |
 | `server.py`, `ui/` | the page and its local interface |
 

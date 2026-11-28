@@ -1,5 +1,8 @@
 import json
+import re
+import shutil
 import subprocess
+import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,7 +10,7 @@ import networkx as nx
 import pytest
 
 from engine.core.code import SourceFile
-from studio import compare, discover, findings, measure, pipeline, server, source
+from studio import compare, discover, finding_context, findings, handoff, measure, pipeline, resolve, server, source
 
 OFFLINE = {"ai": False, "meaning": False}
 
@@ -147,7 +150,7 @@ def test_a_renamed_import_still_shows_where_it_is_used(tmp_path):
     ("src/main/java/OrderService.java", "OrderServiceRender.java"),
 ])
 def test_a_suggested_file_name_follows_the_style_next_to_it(path, expected):
-    assert findings.beside(path, "Render") == expected
+    assert finding_context.beside(path, "Render") == expected
 
 
 def test_files_that_change_together_without_an_import_are_counted_as_a_share(workspace, shop):
@@ -215,6 +218,30 @@ def test_files_of_one_go_package_are_not_reported_as_a_circle(workspace, tmp_pat
     assert "_" not in unit.refs and "_" not in {d.name for d in unit.decls}
 
 
+def test_manifests_in_folders_the_analysis_never_reads_name_no_module(tmp_path):
+    for folder in ("", "vendor/example.com/lib", "node_modules/tool", ".cache/mod", "build/gen"):
+        (tmp_path / folder).mkdir(parents=True, exist_ok=True)
+        (tmp_path / folder / "go.mod").write_text(f"module example.com/{folder.replace('/', '-') or 'service'}\n")
+    assert resolve._go_modules(tmp_path) == {"example.com/service": ""}
+
+
+def test_an_extraction_step_names_the_lines_values_and_score_the_method_record_gives(tmp_path):
+    body = "".join(f"        if row.{name}:\n            for item in row.{name}:\n                if item:\n                    total += item\n"
+                   for name in ("a", "b", "c", "d", "e"))
+    code = f"def total(rows):\n    total = 0\n    for row in rows:\n{body}    return total\n"
+    (tmp_path / "sums.py").write_text(code)
+    method, = source.parse(SourceFile("sums.py", tmp_path / "sums.py", "python", "", "")).fns
+    assert method["cog"] > 15 and method["blocks"] and method["conditions"]
+    x = SimpleNamespace(params={"cognitiveLimit": 15}, name=lambda path: path)
+    steps, marks, left = findings.extraction(x, method)
+    block = method["blocks"][0]
+    assert steps[0].startswith(f"Move lines {block['start']}–{block['end']} of sums.py into a new method")
+    assert f"takes {block['score']} points out of total()" in steps[0] and f"new method scores {block['alone']}" in steps[0]
+    assert marks[0][:2] == [block["start"], block["end"]] and left < method["cog"]
+    lines = code.split("\n")
+    assert all(lines[start - 1].strip() for start, _, _ in marks)
+
+
 def repository(tmp_path, files):
     repo = tmp_path / "sample"
     for rel, text in files.items():
@@ -252,7 +279,7 @@ def test_a_file_is_not_moved_when_that_would_add_a_dependency_or_nothing_imports
 
 def test_files_with_the_same_name_are_told_apart():
     units = dict.fromkeys(["examples/auth/index.js", "examples/blog/index.js", "lib/view.js"])
-    x = findings.Context(units=units, churn={}, methods=[], params={"perCriterion": 3}, fg=nx.DiGraph([(p, p) for p in units]))
+    x = finding_context.Context(units=units, churn={}, methods=[], params={"perCriterion": 3}, fg=nx.DiGraph([(p, p) for p in units]))
     assert x.name("examples/auth/index.js") == "auth/index.js" and x.name("lib/view.js") == "view.js"
 
 
@@ -489,7 +516,7 @@ def test_api_survives_a_proxy_that_sends_no_usage(tmp_path, monkeypatch):
         def add(self, model, **counts):
             self.rows.append(counts)
 
-    def fake_client(timeout=None):
+    def fake_client(timeout=None, **_):
         def embeddings_create(model, input, **_):
             return SimpleNamespace(usage=None, data=[SimpleNamespace(index=k, embedding=[1.0, 0.0, 0.0, 0.0]) for k in range(len(input))])
 
@@ -632,7 +659,7 @@ def test_job_snapshots_and_usage_reports_are_safe_while_a_run_writes(monkeypatch
     usage = api.Usage({})
     stop = threading.Event()
 
-    def busy_run(url, overrides, progress, on_usage, on_metrics, cancelled):
+    def busy_run(url, overrides, progress, on_usage, on_metrics, cancelled, ref=None):
         on_usage(usage)
         k = 0
         while not stop.is_set():
@@ -671,6 +698,72 @@ def test_a_failed_model_listing_is_retried_soon(monkeypatch):
     assert calls[0]["timeout"] <= 5 and calls[0]["max_retries"] == 1
     assert server.MODELS["at"] - __import__("time").time() <= 61
 
+
+def test_handoff_prompt_keeps_the_order_files_and_steps_of_the_chosen_actions():
+    report = {"meta": {"name": "shop", "url": "https://github.com/o/shop", "sha": "abc1234def"}, "files": {"path": ["a.py", "b.py"]},
+              "findings": [{"id": "cycles:x", "c": "cycles", "title": "Cut a to b", "files": [0, 1], "why": "A circle.", "steps": ["Move Order to c.py."],
+                            "facts": [["Imports to change", 1, ""]], "code": [], "effort": "Small"},
+                           {"id": "docs:y", "c": "docs", "title": "Explain b", "files": [1], "why": "No comment.", "steps": ["Add a comment."],
+                            "facts": [], "code": [], "effort": "Small", "ai": {"diagnosis": "May be intentional.", "fix": "Ask first."}}]}
+    cfg = {"criteria": [{"key": "cycles", "title": "Circular dependencies"}], "prices": {"usdPerMillion": {}}}
+    out = handoff.generate(report, ["docs:y", "unknown", "cycles:x"], cfg, use_model=False)
+    assert out["source"] == "template" and out["count"] == 2
+    text = out["prompt"]
+    assert text.index("Explain b") < text.index("Cut a to b") and "`a.py`, `b.py`" in text and "Move Order to c.py." in text
+    assert "Confirm this before acting" in text and "abc1234def"[:12] in text
+    with pytest.raises(ValueError):
+        handoff.generate(report, ["unknown"], cfg, use_model=False)
+
+
+def _closed_fences(markdown):
+    """True when every fenced block opened in the Markdown is closed again."""
+    width = None
+    for line in markdown.split("\n"):
+        if width is None and re.match(r"^`{3,}\S*$", line):
+            width = len(line) - len(line.lstrip("`"))
+        elif width is not None and re.fullmatch("`{%d,}" % width, line):
+            width = None
+    return width is None
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_every_export_format_is_valid_and_holds_every_finding():
+    """Export tab: JSON parses, XML is well formed, prompt fences close, nothing escapes, empty reports still export."""
+    run = subprocess.run(["node", str(Path(__file__).with_name("export.cjs"))], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    cases = json.loads(run.stdout)
+    assert {"edge/default", "empty/default", "edge/lean"} <= set(cases)
+    for name, case in cases.items():
+        data = json.loads(case["json"])
+        root = ET.fromstring(case["xml"].encode("utf-8"))
+        assert root.tag == "checkgpt-report" and root.find("repository") is not None and root.find("findings") is not None
+        assert _closed_fences(case["prompt"]), name
+        assert "skip" in case["prompt"].lower() and "confirm against the real code" in case["prompt"]
+        if name.endswith("/default"):
+            assert len(data["findings"]) == case["total"] == len(root.find("findings"))
+            assert all(isinstance(f["path"], str) for item in data["findings"] for f in item["files"])
+    edge = cases["edge/default"]
+    finding = json.loads(edge["json"])["findings"][0]
+    assert finding["files"][0] == {"path": "src/<a>&b.ts", "module": "src & co"}
+    assert finding["structure"]["pair"] == ["src/<a>&b.ts", "lib/ü.py"] and finding["structure"]["move"] == {"from": "src & co", "to": "lib"}
+    assert "<script>" not in edge["xml"] and "&lt;script&gt;" in edge["xml"]
+    assert "`````typescript" in edge["prompt"]  # longer than the ```` inside the excerpt
+    assert "code" not in json.loads(cases["edge/lean"]["json"])["findings"][0]
+    assert "No findings in this scope." in cases["empty/default"]["txt"]
+
+
+def test_handoff_uses_the_prompt_the_model_writes(monkeypatch):
+    """The model's {"prompt": ...} answer reaches the page; an answer without it falls back to the template."""
+    report = {"meta": {"name": "shop"}, "files": {"path": ["a.py"]},
+              "findings": [{"id": "docs:a", "c": "docs", "title": "Explain a", "files": [0], "why": "No comment.", "steps": [], "facts": [], "code": []}]}
+    cfg = {"criteria": [], "prices": {"usdPerMillion": {}}}
+    monkeypatch.setattr(handoff.api, "llm_model", lambda: "gpt-test")
+    monkeypatch.setattr(handoff.api, "ask", lambda *a, **k: {"prompt": "# Goal\nDo it."})
+    out = handoff.generate(report, ["docs:a"], cfg)
+    assert out["source"] == "model" and out["prompt"] == "# Goal\nDo it." and out["model"] == "gpt-test"
+    monkeypatch.setattr(handoff.api, "ask", lambda *a, **k: {"text": "wrong key"})
+    out = handoff.generate(report, ["docs:a"], cfg)
+    assert out["source"] == "template" and "gave no prompt" in out["note"]
 
 def test_every_symbol_records_where_it_ends(analysed):
     """The code view highlights a symbol from its first to its last line (#37)."""

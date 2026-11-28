@@ -82,7 +82,8 @@
           h("h1", {}, bad.length ? `${m.name} needs work in ${plural(bad.length, "area")}` : `${m.name} is in good shape`),
           h("p", { class: "muted" }, bad.length ? `Weakest: ${bad.slice(0, 3).map((c) => c.title.toLowerCase()).join(", ")}. ` : "", good.length ? `Strong: ${good.slice(0, 3).map((c) => c.title.toLowerCase()).join(", ")}.` : ""),
           h("div", { class: "row" }, [`${short(m.files)} files`, `${short(m.loc)} lines`, `${m.modules} modules`, `${short(m.imports)} imports`, `${short(m.commits)} commits`].map((t) => h("span", { class: "chip" }, t)),
-            m.url ? h("a", { class: "chip blue", href: `${m.url}/tree/${m.sha}`, target: "_blank", rel: "noopener" }, `${m.sha.slice(0, 8)} ↗`) : h("span", { class: "chip mono" }, m.sha.slice(0, 8))),
+            m.url ? h("a", { class: "chip blue", href: `${m.url}/tree/${m.sha}`, target: "_blank", rel: "noopener" }, `${m.sha.slice(0, 8)} ↗`) : h("span", { class: "chip mono" }, m.sha.slice(0, 8)),
+            m.pin ? h("span", { class: "chip watch", title: m.pin.subject || "" }, `earlier version: ${m.pin.label} · ${m.pin.date}`) : null),
           m.notes.map((note) => h("p", { class: "note-line" }, note))),
         h("div", { class: "stack" }, groups.map((g) => {
           const v = CG.weighted(g.rows);
@@ -261,7 +262,8 @@
     const bar = h("div", { class: "row" }, [["top", "Top 15"], ["all", `All ${all.length}`], ...groups.map((g) => [g.id, g.title])].map(([key, text]) =>
       h("button", { class: "chip", "aria-pressed": String(key === filter), onclick: (e) => { filter = key; store.set("fixFilter", key); id = undefined; [...e.currentTarget.parentNode.children].forEach((b) => b.setAttribute("aria-pressed", String(b === e.currentTarget))); draw(); } }, text)));
     draw();
-    return h("div", { class: "view" }, h("div", { class: "row between" }, h("div", {}, h("h1", {}, "Fix first"), h("p", { class: "muted" }, "Ranked by how far from target, how many files it reaches and how often they change.")), bar),
+    return h("div", { class: "view" }, h("div", { class: "row between" }, h("div", {}, h("h1", {}, "Fix first"), h("p", { class: "muted" }, "Ranked by how far from target, how many files it reaches and how often they change.")),
+        h("div", { class: "row" }, bar, h("a", { class: "btn sm", href: CG.href("export") }, "Export for an AI agent →"))),
       h("div", { class: "split" }, h("div", { class: "card scroll", style: "padding:8px" }, list), detail));
   };
 })();

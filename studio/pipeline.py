@@ -1,6 +1,9 @@
 """One run, from a GitHub link (or a local clone) to the data the page renders.
 
     python -m studio.pipeline https://github.com/owner/repo     clone and analyse
+    python -m studio.pipeline https://github.com/owner/repo --ref v1.2.0
+                                                                analyse an earlier commit, tag or branch (also: a
+                                                                .../tree/<ref> or .../commit/<sha> link)
     python -m studio.pipeline --add /path/to/clone              analyse an existing local clone
     python -m studio.pipeline --known                           re-analyse every repository already imported
 
@@ -17,6 +20,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
+from functools import partial
 from math import log1p
 from pathlib import Path
 
@@ -25,19 +29,26 @@ import numpy as np
 
 from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.cost import estimate_tokens
+from engine.history.ai_evidence import tools_in_commit
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
-from studio import api, compare, discover, engine_bridge, findings, measure, resolve, source, zones
+from studio import api, compare, discover, engine_bridge, finding_context, findings, measure, resolve, source, zones
+from studio.engine_bridge import Cancelled
 from studio.languages import BY_ID
+from studio.meaning import MIN_EMBEDDED, meaning
 
 HOME = Path(__file__).resolve().parent
 DATA = HOME / "data"
 REPOS = HOME / "repos"
 REGISTRY = api.CACHE / "repos.json"
-GITHUB = re.compile(r"^(?:https://)?github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
-GIT_SAFE = ["-c", "protocol.file.allow=never", "-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null"]
-NOISE = re.compile(r"^\s*(import\s|package\s|export\s+\*\s+from|\}\s*from\s|from\s+[\w.]+\s+import\s|#include\s|using\s+[\w.]+;|require(_relative)?\s)")
+GITHUB = re.compile(r"^(?:https://)?github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?"
+                    r"(?:/(?:tree|commit|releases/tag)/([^\s?#]{1,200}?))?/?(?:[?#]\S*)?$")
+# A commit, tag or branch as a person types it: no leading dash (never read as a git option), no "..", no ref syntax like @{ or ^.
+REF = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/+-]{1,200}$")
+REMOTE = "https://github.com/{owner}/{name}.git"
+HISTORY_LOCKS = defaultdict(threading.Lock)
+HISTORY_GUARD = threading.Lock()
+GIT_SAFE =["-c", "protocol.file.allow=never", "-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null"]
 MIN_FILES = 3           # below this there is no structure to judge
-MIN_EMBEDDED = 20       # below this a meaning map says nothing
 
 STAGES = [
     ("clone", "Fetch"), ("scan", "Filter"), ("parse", "Read code"), ("graph", "Connect"), ("history", "History"),
@@ -45,7 +56,6 @@ STAGES = [
 ]
 
 base = lambda p: p.rsplit("/", 1)[-1]
-stem = lambda p: base(p).split(".")[0]
 pct = lambda a, b: round(100 * a / b, 1) if b else 0.0
 
 
@@ -136,30 +146,126 @@ def slugify(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "repo"
 
 
-def parse_url(url):
+def parse_link(url):
+    """(owner, name, ref) of a GitHub link; ref is set for .../tree/<ref>, .../commit/<sha> and .../releases/tag/<tag>."""
     m = GITHUB.match((url or "").strip())
     if not m or m[2] in (".", ".."):
         raise ValueError("Paste a GitHub repository link such as https://github.com/owner/name")
-    return m[1], m[2]
+    return m[1], m[2], check_ref(m[3]) if m[3] else None
 
 
-class Cancelled(Exception):
-    pass
+def parse_url(url):
+    return parse_link(url)[:2]
 
 
-def clone(url, cfg, progress, cancelled=lambda: False):
+def check_ref(ref):
+    """A commit, tag or branch name that is safe to hand to git, or ValueError."""
+    ref = str(ref or "").strip()
+    if not REF.match(ref) or ref.endswith((".lock", "/")):
+        raise ValueError("Give a commit, tag or branch, such as 3f2c1ab, v1.2.0 or main.")
+    return ref
+
+
+def _git_env():
+    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
+
+
+def history_mirror(url):
+    """A bare clone with every commit, branch and tag of the repository but no file contents (`--filter=tree:0`).
+
+    It is small even for large repositories, answers "which commits exist and when" without the network, and is
+    refreshed on every call. A refresh that fails keeps the copy that is there."""
+    owner, name, _ = parse_link(url)
+    target = api.CACHE / "history" / f"{slugify(owner)}--{slugify(name)}.git"
+    with HISTORY_GUARD:
+        lock = HISTORY_LOCKS[str(target)]
+    with lock:
+        fetch = ["git", *GIT_SAFE, "-C", str(target), "fetch", "--quiet", "--force", "--prune", "--filter=tree:0", "origin",
+                 "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]
+        if (target / "HEAD").is_file():
+            try:
+                subprocess.run(fetch, capture_output=True, env=_git_env(), timeout=900)
+            except subprocess.TimeoutExpired:
+                pass  # offline or slow: the earlier copy still answers
+            return target
+        shutil.rmtree(target, ignore_errors=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            proc = subprocess.run(["git", *GIT_SAFE, "clone", "--quiet", "--bare", "--filter=tree:0", "--", REMOTE.format(owner=owner, name=name),
+                                   str(target)], capture_output=True, text=True, errors="replace", env=_git_env(), timeout=900)
+        except subprocess.TimeoutExpired:
+            proc = subprocess.CompletedProcess([], 1, "", "timed out after 15 minutes")
+        if proc.returncode:
+            shutil.rmtree(target, ignore_errors=True)
+            raise RuntimeError(f"GitHub did not give the history of {owner}/{name}: is the link right and the repository public? "
+                               + proc.stderr.strip()[-200:])
+    return target
+
+
+def timeline(url):
+    """Commits per month on the default branch with the newest commit of each month, and per month the commits
+    that declare AI assistance (a Co-authored-by trailer naming an AI tool or an AI agent account, as in
+    `engine.history.ai_evidence`). The AI count covers every commit of the month, merged branches included."""
+    owner, name, _ = parse_link(url)
+    root = history_mirror(url)
+    months = {}
+    rows = try_git(root, "log", "--first-parent", "--format=%H%x09%cs%x09%s", "HEAD").splitlines()
+    for row in rows:  # newest first: the first commit seen in a month is its last one
+        sha, day, subject = (row.split("\t", 2) + ["", ""])[:3]
+        month = months.setdefault(day[:7], {"month": day[:7], "commits": 0, "sha": sha, "date": day, "subject": subject[:120], "ai": 0, "aiTools": []})
+        month["commits"] += 1
+    first_ai = None
+    log = try_git(root, "log", "--no-merges", "--format=%x1e%H%x1f%cs%x1f%an <%ae>%x1f%B", "HEAD")
+    for record in log.split("\x1e"):  # newest first, so the last AI commit seen is the earliest one
+        parts = record.strip("\n").split("\x1f", 3)
+        if len(parts) < 4:
+            continue
+        sha, day, author, body = parts
+        tools = tools_in_commit(author, body)
+        if not tools or day[:7] not in months:
+            continue
+        month = months[day[:7]]
+        month["ai"] += 1
+        month["aiTools"] = sorted(set(month["aiTools"]) | tools)
+        first_ai = {"sha": sha, "date": day, "tools": sorted(tools), "subject": body.split("\n", 1)[0][:120]}
+    head = rows[0].split("\t", 2) if rows else ["", "", ""]
+    return {"repo": f"{owner}/{name}", "branch": try_git(root, "symbolic-ref", "--short", "HEAD") or None, "commits": len(rows),
+            "head": {"sha": head[0], "date": head[1] if len(head) > 1 else ""}, "months": [months[k] for k in sorted(months)],
+            "aiCommits": sum(m["ai"] for m in months.values()), "firstAi": first_ai}
+
+
+def resolve_ref(url, ref):
+    """The full commit a commit prefix, tag or branch of the repository stands for, with its date and a short label."""
+    owner, name, _ = parse_link(url)
+    ref = check_ref(ref)
+    root = history_mirror(url)
+    sha = try_git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        raise ValueError(f"{ref} is no commit, tag or branch of {owner}/{name} (a commit must be on a branch or tag; give at least 7 characters).")
+    day, subject = (try_git(root, "log", "-1", "--format=%cs%x09%s", sha).split("\t", 1) + [""])[:2]
+    label = sha[:8] if re.fullmatch(r"[0-9a-f]{4,40}", ref) and sha.startswith(ref) else ref
+    return {"sha": sha, "date": day, "subject": subject[:120], "label": label}
+
+
+def clone(url, cfg, progress, cancelled=lambda: False, sha=None):
+    """Fetch the newest commit of the default branch, or the full commit `sha`, with `cloneDepth` commits of history
+    before it. The working tree is then exactly that commit, so every later HEAD in the analysis means it."""
     owner, name = parse_url(url)
-    target = REPOS / f"{slugify(owner)}--{slugify(name)}"
-    remote = f"https://github.com/{owner}/{name}.git"
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
+    # an earlier commit gets a folder of its own: the newest report's code view keeps reading the newest files
+    target = REPOS / (f"{slugify(owner)}--{slugify(name)}" + (f"--{sha[:12]}" if sha else ""))
+    remote = REMOTE.format(owner=owner, name=name)
+    env = _git_env()
     depth = str(max(2, cfg["run"]["cloneDepth"]))
-    if (target / ".git").is_dir():
-        commands = [["git", *GIT_SAFE, "-C", str(target), "fetch", "--progress", "--depth", depth, "--no-tags", "origin", "HEAD"],
-                    ["git", *GIT_SAFE, "-C", str(target), "reset", "--hard", "FETCH_HEAD"]]
-    else:
+    fresh = not (target / ".git").is_dir()
+    if fresh:
         REPOS.mkdir(parents=True, exist_ok=True)
         shutil.rmtree(target, ignore_errors=True)
+    if fresh and not sha:
         commands = [["git", *GIT_SAFE, "clone", "--progress", "--depth", depth, "--single-branch", "--no-tags", "--", remote, str(target)]]
+    else:
+        commands = [["git", "init", "--quiet", str(target)], ["git", "-C", str(target), "remote", "add", "origin", remote]] if fresh else []
+        commands += [["git", *GIT_SAFE, "-C", str(target), "fetch", "--progress", "--depth", depth, "--no-tags", "origin", sha or "HEAD"],
+                     ["git", *GIT_SAFE, "-C", str(target), "reset", "--hard", "--quiet", "FETCH_HEAD"]]
     for command in commands:
         proc = subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, env=env)
         buffer, tail = b"", []
@@ -168,7 +274,7 @@ def clone(url, cfg, progress, cancelled=lambda: False):
                 proc.kill()
                 proc.wait()  # reap the child: no zombie process
                 proc.stderr.close()
-                if len(commands) == 1:  # a fresh clone stopped halfway would break the next run (#69)
+                if fresh:  # a fresh clone stopped halfway would break the next run (#69)
                     shutil.rmtree(target, ignore_errors=True)
                 raise Cancelled()
             buffer += chunk
@@ -183,7 +289,7 @@ def clone(url, cfg, progress, cancelled=lambda: False):
                     progress("clone", weight[0] + weight[1] * int(m[2]) / 100, line[:90])
         proc.stderr.close()
         if proc.wait():
-            if len(commands) == 1:
+            if fresh:
                 shutil.rmtree(target, ignore_errors=True)
             raise RuntimeError("git could not fetch the repository: " + " | ".join(tail)[-300:])
     return target
@@ -218,178 +324,6 @@ def parse_units(files, progress, done=0, total=1):
     return units, failed
 
 
-def file_text(unit, limit):
-    """What a file means: names, comments and code. Path and module are left out on purpose,
-    so that 'similar meaning' is not just 'same folder'."""
-    parsed = unit.parsed
-    raw = parsed.source.abs_path.read_text(encoding="utf-8", errors="replace")
-    raw = re.sub(r"\A\s*/\*(?!\*).*?\*/", "", raw, flags=re.S)
-    body = " ".join(l.strip() for l in raw.splitlines() if l.strip() and not NOISE.match(l))
-    names = " ".join([c.name for c in parsed.classes[:6]] + [m.method_name for m in parsed.methods[:14]])
-    return f"title: {stem(unit.path)} | text: {names}. {body}"[:limit]
-
-
-def meaning(units, paths, module_of, fg, docs, src, cfg, usage, progress):
-    """Everything that needs embeddings: neighbours, map, topics, bridges, misplaced files, method fit, docs."""
-    from sklearn.cluster import KMeans
-    from sklearn.manifold import TSNE
-
-    run, par, emb = cfg["run"], cfg["params"], cfg["embedding"]
-    model, dim = run["embeddingModel"], run["embeddingDim"]
-    boiler = re.compile(cfg["patterns"]["boilerplate"])
-    n = len(paths)
-    chosen = [i for i, p in enumerate(paths)
-              if units[p].parsed.loc >= run["minLoc"] and (not run["embedLanguages"] or units[p].language in run["embedLanguages"])
-              and (run["embedBoilerplate"] or not boiler.match(base(p)))]
-    if len(chosen) > run["maxEmbeddedFiles"]:
-        degree = {i: fg.degree(paths[i]) for i in chosen}
-        chosen = sorted(sorted(chosen, key=lambda i: (-degree[i], i))[:run["maxEmbeddedFiles"]])
-    if len(chosen) < MIN_EMBEDDED:
-        return None
-    m = len(chosen)
-    chunks = measure.doc_chunks(docs, emb["maxDocChunks"], emb["docChars"]) if run["embedDocs"] else []
-    per_class = defaultdict(list)
-    sizes = {(p, c.name): c.loc for p in paths for c in units[p].parsed.classes}
-    for p in paths:
-        for row in units[p].fns:
-            if row["loc"] >= 5 and row["name"] not in ("constructor", "__init__", "initialize", "init", row["cls"]) and (p, row["cls"]) in sizes:
-                per_class[(p, row["cls"])].append(row)
-    classes = sorted((k for k, v in per_class.items() if len(v) >= 6), key=lambda k: (-sizes[k], k))[:par["methodClasses"]]
-    picked = [r for k in classes for r in per_class[k][:30]]
-    method_texts = [f"title: {r['name']} | text: {' '.join(l.strip() for l in src.lines(r['file'])[r['start'] - 1:r['end']])}"[:emb["methodChars"]] for r in picked]
-    file_texts = [file_text(units[paths[i]], emb["fileChars"]) for i in chosen]
-    doc_texts = [f"title: {c['heading']} | text: {c['text']}"[:emb["docChars"]] for c in chunks]
-    total = len(file_texts) + len(method_texts) + len(doc_texts)
-    offset = 0
-    vectors = []
-    for what, texts in (("files", file_texts), ("methods", method_texts), ("doc sections", doc_texts)):
-        vectors.append(api.embed(texts, emb, model, dim, usage,
-                                 lambda done, _, o=offset, w=what: progress("meaning", .85 * (o + done) / max(1, total), f"{o + done:,} / {total:,} · {w}")))
-        offset += len(texts)
-    V, MV, DV = vectors
-
-    progress("meaning", .87, "finding neighbours")
-    k = min(par["neighbours"], m - 1)
-    nn = np.zeros((m, k), dtype=np.int32)
-    ns = np.zeros((m, k), dtype=np.float32)
-    langs = np.array([units[paths[i]].language for i in chosen])
-    by_lang = {lang: np.where(langs == lang)[0] for lang in sorted(set(langs))}
-    typed = [{} for _ in range(m)]
-    for at in range(0, m, 800):
-        S = V[at:at + 800] @ V.T
-        for row in range(S.shape[0]):
-            S[row, at + row] = -2
-        part = np.argpartition(-S, k - 1, axis=1)[:, :k]
-        for row in range(S.shape[0]):
-            best = sorted(part[row], key=lambda j: (-S[row, j], j))
-            nn[at + row] = best
-            ns[at + row] = S[row, best]
-            if len(by_lang) > 1:
-                for lang, members in by_lang.items():
-                    scores = S[row, members]
-                    top = members[np.argsort(-scores, kind="stable")[:4]]
-                    typed[at + row][str(lang)] = [[chosen[j], round(float(S[row, j]), 3)] for j in top if S[row, j] > -1]
-    near = [[] for _ in range(n)]
-    near_type = [{} for _ in range(n)]
-    for local, i in enumerate(chosen):
-        near[i] = [[chosen[j], round(float(s), 3)] for j, s in zip(nn[local], ns[local])]
-        near_type[i] = typed[local]
-    same = np.array([sum(module_of[paths[chosen[j]]] == module_of[paths[i]] for j in nn[local]) / k for local, i in enumerate(chosen)])
-
-    progress("meaning", .9, "drawing the meaning map")
-    xy = TSNE(n_components=2, init="pca", perplexity=min(35, max(5, (m - 1) // 4)), random_state=0, max_iter=750).fit_transform(V)
-    xy = (xy - xy.min(0)) / np.maximum(1e-9, xy.max(0) - xy.min(0))
-    K = min(14, max(3, m // 300), m // 3)
-    km = KMeans(n_clusters=K, random_state=0, n_init=4).fit(V)
-    word = re.compile(r"[A-Z]?[a-z]{3,}")
-    generic = re.compile(config()["patterns"]["genericWords"])
-    file_words = [{w for w in (x.lower() for x in word.findall(stem(paths[i]))) if not generic.fullmatch(w)} for i in chosen]
-    all_words = Counter(w for ws in file_words for w in ws)
-    topic_names = []
-    for c in range(K):
-        inside = Counter(w for local, ws in enumerate(file_words) if km.labels_[local] == c for w in ws)
-        top = sorted(inside, key=lambda w: (-inside[w] * inside[w] / (all_words[w] + 5), w))[:2]
-        topic_names.append(" · ".join(top) or f"topic {c + 1}")
-    xs, ys, cluster = [None] * n, [None] * n, [-1] * n
-    for local, i in enumerate(chosen):
-        xs[i], ys[i], cluster[i] = round(float(xy[local, 0]), 4), round(float(xy[local, 1]), 4), int(km.labels_[local])
-
-    progress("meaning", .95, "bridges and misplaced files")
-    misplaced, bridges = [], []
-    seen = set()
-    web = {"typescript", "tsx", "javascript", "vue", "svelte"}
-    for local, i in enumerate(chosen):
-        p, own = paths[i], module_of[paths[i]]
-        other, hits = Counter(module_of[paths[chosen[j]]] for j in nn[local]).most_common(1)[0]
-        if not boiler.match(base(p)) and other != own and hits >= par["misplacedVotes"] and same[local] <= 0.1:
-            links = [module_of[t] for t in fg.successors(p)] + [module_of[s] for s in fg.predecessors(p)]
-            if links.count(other) > links.count(own):
-                misplaced.append({"file": i, "to": other, "similar": int(hits), "links": [links.count(other), links.count(own)],
-                                  "near": [chosen[j] for j in nn[local]]})
-        for j, s in zip(nn[local], ns[local]):
-            o = chosen[j]
-            q = paths[o]
-            pair = (min(i, o), max(i, o))
-            kinds = {units[p].language, units[q].language}
-            cross_lang = len(kinds) > 1 and not kinds <= web
-            threshold = par["bridgeSimilarity"] - (0.12 if cross_lang else 0)
-            if pair not in seen and s >= threshold and own != module_of[q] and not fg.has_edge(p, q) and not fg.has_edge(q, p) \
-                    and not boiler.match(base(p)) and not boiler.match(base(q)) and units[p].parsed.loc >= 20 and units[q].parsed.loc >= 20:
-                seen.add(pair)
-                kind = "Same idea, two languages" if cross_lang else "Near copy" if s >= par["twinSimilarity"] else "Related across modules"
-                bridges.append({"a": pair[0], "b": pair[1], "sim": round(float(s), 3), "kind": kind})
-    misplaced.sort(key=lambda x: (-(x["links"][0] - x["links"][1]), x["file"]))
-    bridges.sort(key=lambda b: (-b["sim"], b["a"], b["b"]))
-    capped, count = [], Counter()
-    for b in bridges:
-        if count[b["kind"]] < 60:
-            count[b["kind"]] += 1
-            capped.append(b)
-
-    outliers, checked = [], 0
-    groups = defaultdict(list)
-    for row, vec in zip(picked, MV):
-        groups[(row["file"], row["cls"])].append((row, vec))
-    centres = {}
-    for key, items in groups.items():
-        total_vector = np.stack([v for _, v in items]).sum(0)
-        centres[key] = total_vector / max(1e-9, np.linalg.norm(total_vector))
-    for key, items in sorted(groups.items()):
-        M = np.stack([v for _, v in items])
-        dist = []
-        for i in range(len(items)):
-            centre = (M.sum(0) - M[i]) / (len(items) - 1)
-            dist.append(1 - float(M[i] @ centre / max(1e-9, np.linalg.norm(centre))))
-        checked += len(items)
-        mean, sd = float(np.mean(dist)), float(np.std(dist))
-        for (row, vec), d in zip(items, dist):
-            if sd and d > mean + par["outlierSigma"] * sd and d > par["outlierDistance"]:
-                others = [(float(vec @ c), k_) for k_, c in centres.items() if k_ != key]
-                best = max(others, default=None)
-                outliers.append({"file": row["file"], "cls": row["cls"], "name": row["name"], "start": row["start"], "end": row["end"],
-                                 "dist": round(d, 3), "typical": round(mean, 3), "siblings": len(items) - 1,
-                                 "closest": [best[1][0], best[1][1]] if best and best[0] > 1 - d + 0.03 else None})
-    outliers.sort(key=lambda o: (-(o["dist"] - o["typical"]), o["file"], o["start"]))
-
-    progress("meaning", .98, "matching documentation")
-    related = [[] for _ in range(n)]
-    mention = defaultdict(list)
-    for c, chunk in enumerate(chunks):
-        for w in set(re.findall(r"[A-Za-z][A-Za-z0-9_-]{5,}", chunk["text"] + " " + chunk["heading"])):
-            if len(mention[w]) < 6:
-                mention[w].append(c)
-    if len(chunks):
-        S = V @ DV.T
-        for local, i in enumerate(chosen):
-            named = mention.get(stem(paths[i]), [])
-            best = np.argsort(-S[local], kind="stable")[:3]
-            order = list(dict.fromkeys([*named[:2], *[int(b) for b in best]]))[:4]
-            related[i] = [[c, round(float(S[local, c]), 3), int(c in named)] for c in order]
-    return {"near": near, "nearType": near_type, "same": {i: float(same[local]) for local, i in enumerate(chosen)}, "x": xs, "y": ys, "cluster": cluster,
-            "topicNames": topic_names, "misplaced": misplaced, "bridges": capped, "outliers": outliers, "checked": checked,
-            "chunks": chunks, "related": related, "embedded": m, "embeddedMethods": len(picked), "vectors": (chosen, V)}
-
-
 def module_labels(modules):
     """Short names people recognise; the language is added only when two modules would look the same."""
     kinds = {"java": "Java", "web": "web", "py": "Python", "go": "Go", "rs": "Rust", "cs": "C#", "php": "PHP", "rb": "Ruby",
@@ -421,6 +355,224 @@ def top_types(units):
         else:
             merged[name] |= files
     return merged
+
+
+def _file_graph(paths, graph):
+    """File-to-file imports (no self-imports) and the first line that states each one."""
+    fg = nx.DiGraph()
+    fg.add_nodes_from(paths)
+    line_of = {}
+    for e in graph.edges:
+        if e.source_file != e.target_file:
+            fg.add_edge(e.source_file, e.target_file)
+            line_of.setdefault((e.source_file, e.target_file), e.import_line)
+    return fg, line_of
+
+
+def _dependents(fg, paths, idx):
+    """How many files reach each file through imports, directly or not (one bit set per file, over the condensation)."""
+    cond = nx.condensation(fg)
+    reach = {}
+    for c in nx.topological_sort(cond):
+        bits = 0
+        for pred in cond.predecessors(c):
+            bits |= reach[pred]
+        for member in cond.nodes[c]["members"]:
+            bits |= 1 << idx[member]
+        reach[c] = bits
+    return {p: reach[cond.graph["mapping"][p]].bit_count() - 1 for p in paths}
+
+
+def _module_edges(graph, free):
+    """(source module, target module) -> imports (w), rule-breaking ones (bad) and one example import (ex)."""
+    medges = {}
+    for e in graph.edges:
+        if e.source_module != e.target_module:
+            example = ((e.source_file, e.target_file) in free, e.source_file, e.import_line, e.target_file)
+            x = medges.setdefault((e.source_module, e.target_module), {"w": 0, "bad": 0, "ex": example})
+            x["w"] += 1
+            x["bad"] += int(bool(e.is_layer_violation or e.is_archunit_violation))
+            x["ex"] = min(x["ex"], example)                   # prefer a line that really imports
+    return medges
+
+
+def _loop_through(g, a, b):
+    """The circle that the edge a -> b closes in `g`, as [a, b, ..., a], or None."""
+    try:
+        return [a] + nx.shortest_path(g, b, a)
+    except (nx.NetworkXNoPath, nx.NodeNotFound):
+        return None
+
+
+def _hops(loop, level, *, medges, line_of, src, idx):
+    """Each step of a circle with the import line that makes it."""
+    out = []
+    for a, b in zip(loop, loop[1:]):
+        if level == "module":
+            _, f, line, t = medges[(a, b)]["ex"]
+            weight = medges[(a, b)]["w"]
+        else:
+            f, line, t, weight = a, line_of[(a, b)], b, 1
+        text = src.lines(f)
+        out.append({"from": a, "to": b, "n": weight, "file": idx[f], "line": line, "target": idx[t],
+                    "code": text[line - 1].strip()[:140] if line <= len(text) else ""})
+    return out
+
+
+def _loop_of_cut(g, level, a, b, hops):
+    path = _loop_through(g, a, b) if g.has_edge(a, b) else None
+    # "cut" names the import the finding asks to remove, so the map can draw it dashed (#71)
+    return {"level": level, "hops": hops(path, level), "cut": [a, b]} if path else None
+
+
+def _cycle_after(pairs, *, paths, lg, module_of, n):
+    """(% of files in a circle, modules in a circle) once these imports are gone."""
+    gone = set(pairs)
+    g = nx.DiGraph()
+    g.add_nodes_from(paths)
+    g.add_edges_from(e for e in lg.edges if e not in gone)
+    files = sum(len(c) for c in nx.strongly_connected_components(g) if len(c) > 1)
+    h = nx.DiGraph()
+    h.add_edges_from((module_of[a], module_of[b]) for a, b in g.edges if module_of[a] != module_of[b])
+    return pct(files, n), sum(len(c) for c in nx.strongly_connected_components(h) if len(c) > 1)
+
+
+def _recompute(moves, *, module_of, ug, fg, has_edges, q_best):
+    """Cohesion and modularity if files moved to other modules."""
+    assigned = {**module_of, **moves}
+    groups = defaultdict(set)
+    for p, m in assigned.items():
+        groups[m].add(p)
+    q = nx.community.modularity(ug, list(groups.values())) if has_edges else 0
+    stay = sum(1 for a, b in fg.edges if assigned[a] == assigned[b])
+    return {"modularity": max(0, round(100 * q / q_best)) if q_best > 0 else None, "cohesion": pct(stay, fg.number_of_edges())}
+
+
+def _module_loop_examples(msccs, medges, lmg, hops, limit=10):
+    """Up to `limit` short circles (3 to 6 modules) inside the tangled module groups, the weakest link first."""
+    examples, seen = [], set()
+    for scc in msccs:
+        inside = sorted(((k, v) for k, v in medges.items() if lmg.has_edge(*k) and k[0] in scc and k[1] in scc), key=lambda kv: (kv[1]["w"], kv[0]))
+        for (a, b), _ in inside:
+            loop = _loop_through(lmg, a, b)
+            if loop and 3 <= len(loop) - 1 <= 6 and frozenset(loop) not in seen:
+                seen.add(frozenset(loop))
+                examples.append(hops(loop, "module"))
+            if len(examples) >= limit:
+                return examples
+    return examples
+
+
+def _loop_examples(msccs, medges, lmg, lg, sccs, hops):
+    """Circles to show: short module circles, then module pairs that import each other, else circles between files."""
+    examples = _module_loop_examples(msccs, medges, lmg, hops)
+    for a, b in sorted((a, b) for (a, b) in lmg.edges if a < b and lmg.has_edge(b, a))[: max(0, 12 - len(examples))]:
+        examples.append(hops([a, b, a], "module"))
+    if examples:
+        return examples
+    for scc in sccs[:8]:                              # one module only: show circles between files
+        a = scc[0]
+        b = next((t for t in sorted(lg.successors(a)) if t in scc), None)
+        found_loop = _loop_through(lg, a, b) if b else None
+        if found_loop and len(found_loop) <= 8:
+            examples.append(hops(found_loop, "file"))
+    return examples
+
+
+def _commit_rows(history):
+    """Per file its commits ([day, subject], newest first) and what changed with it; commits per month."""
+    months = {}
+    commits, together = defaultdict(list), defaultdict(list)
+    for _, path, h, stamp, message, others in history.commit_rows:
+        months[h] = stamp[:7]
+        commits[path].append([stamp[:10], message[:120]])
+        together[path].append((stamp[:10], message[:120], set(others)))
+    for rows in commits.values():
+        rows.sort(reverse=True)
+    for rows in together.values():
+        rows.sort(key=lambda r: r[:2], reverse=True)
+    return commits, together, sorted(Counter(months.values()).items())
+
+
+def _evolution(root, run, window, idx, notes, progress):
+    """The before/after comparison against `baselineDate`, or None (a note says why when the commit is too old)."""
+    baseline = run.get("baselineDate")
+    if not baseline:
+        return None
+    head_day = try_git(root, "log", "-1", "--format=%cs", "HEAD")
+    if head_day and head_day <= baseline:
+        notes.append(f"The analysed commit is from {head_day}, not after the baseline date {baseline}, so there is no before/after comparison.")
+        return None
+    if window["commits"] < 5:
+        return None
+    progress("history", .65, f"comparing against {baseline}")
+    return engine_bridge.extract_snapshot_evolution(
+        root, baseline, idx, run["maxCommits"],
+        # progress() raises Cancelled when the user cancelled the run
+        cancelled=lambda: progress("history", .7, f"analysing {baseline} and HEAD the same way") or False)
+
+
+def _test_reach(test_units, units, paths, root):
+    """Which tests import each file (directly, through re-exports, a C header, or tests inside the file itself), and how much of it each uses."""
+    tests = {u.path: u for u in test_units}
+    tested_by = defaultdict(set)
+    if tests:
+        test_result = resolve.resolve(list(tests.values()), list(units.values()), root)
+        extra = resolve.through_reexports(test_result.edges, list(tests.values()), list(units.values()), root)
+        for a, b in [*test_result.edges, *extra]:
+            if a in tests:
+                tested_by[b].add(a)
+        stems = defaultdict(list)
+        for p in paths:
+            stems[p.rsplit(".", 1)[0]].append(p)
+        for header, users in list(tested_by.items()):      # a C test includes the header, the code sits beside it
+            if units[header].language in ("c", "cpp") and header.rsplit(".", 1)[-1].startswith("h"):
+                for sibling in stems[header.rsplit(".", 1)[0]]:
+                    tested_by[sibling] |= users
+    for p, u in units.items():
+        if u.inline_tests:
+            tested_by[p].add(p)
+    tested_by = {p: sorted(v) for p, v in tested_by.items()}
+    test_names = {t: {} for t in tests}                       # how much of each file a test mentions
+    for p, users in tested_by.items():
+        for t in users:
+            if t in tests:
+                test_names[t][p] = len(compare.used_names(tests[t], units[p]))
+    return tests, tested_by, test_names
+
+
+def _rule_flows(comparison, label, units):
+    """Rule-breaking imports grouped by rule and direction: declared rules between modules first, then layer conventions."""
+    flows = []
+    by_flow = defaultdict(list)
+    for v in comparison.violations:
+        r, e = v.rule, v.edge
+        # a declared rule is about modules; a layering convention is about layers
+        a = label[e.source_module] if v.declared else units[e.source_file].parsed.source.layer
+        b = label[e.target_module] if v.declared else units[e.target_file].parsed.source.layer
+        by_flow[(r.name, r.message, bool(v.declared), a, b)].append(e)
+    for (name, message, is_declared, a, b), edges in sorted(by_flow.items(), key=lambda kv: (not kv[0][2], -len(kv[1]), kv[0])):
+        flows.append({"rule": name, "message": message, "declared": is_declared, "from": a, "to": b,
+                      "edges": sorted(edges, key=lambda e: (e.source_file, e.import_line))})
+    return flows
+
+
+def _module_row(m, ps, *, module_of, fg, units, label, mcyc, tested_by, about, too_hard, churn, dup_lines, same, idx):
+    """One module's size, links, circle, test and comment coverage, hard files, churn, copies and (with embeddings) likeness."""
+    inside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] == m)
+    outside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] != m) + sum(1 for p in ps for s in fg.predecessors(p) if module_of[s] != m)
+    loc = sum(units[p].parsed.loc for p in ps)
+    testable = [p for p in ps if units[p].fns]
+    declaring = [p for p in ps if units[p].decls]
+    row = {"id": m, "name": label[m], "loc": loc, "files": len(ps), "cycle": mcyc.get(m, 0), "inside": inside, "outside": outside,
+           "cohesion": pct(inside, inside + outside), "tested": pct(sum(p in tested_by for p in testable), len(testable)),
+           "docs": pct(sum(bool(about[p]) for p in declaring), len(declaring)), "complex": pct(sum(too_hard(p) for p in ps), len(ps)),
+           "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc),
+           "zone": zones.module_zone([(units[p].parsed.source.layer, units[p].parsed.loc) for p in ps])}
+    if same is not None:
+        embedded = [idx[p] for p in ps if idx[p] in same]
+        row["alike"] = pct(sum(same[i] for i in embedded), len(embedded)) if embedded else None
+    return row
 
 
 def analyse(root, cfg, progress, usage, on_metrics=None):
@@ -466,14 +618,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     rules = IntendedContext(config_files=found["rules"], doc_files=[p for _, p in docs])
     intended = build_intended_graph(root, parsed, rules, actual=graph)
     comparison = compare_architectures(intended, graph)
-    fg = nx.DiGraph()
-    fg.add_nodes_from(paths)
-    line_of = {}
-    for e in graph.edges:
-        if e.source_file != e.target_file:
-            fg.add_edge(e.source_file, e.target_file)
-            line_of.setdefault((e.source_file, e.target_file), e.import_line)
-    module_of = {p: units[p].parsed.source.module for p in paths}
+    fg, line_of = _file_graph(paths, graph)
+    module_of ={p: units[p].parsed.source.module for p in paths}
     modules = sorted(set(module_of.values()))
     midx = {m: i for i, m in enumerate(modules)}
     label = module_labels(modules)
@@ -489,105 +635,23 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     community_of = {p: i for i, c in enumerate(communities) for p in c}
     progress("graph", .65, "ripple effects and circles")
     rank = nx.pagerank(fg, alpha=0.85)
-    cond = nx.condensation(fg)
-    reach = {}
-    for c in nx.topological_sort(cond):
-        bits = 0
-        for pred in cond.predecessors(c):
-            bits |= reach[pred]
-        for member in cond.nodes[c]["members"]:
-            bits |= 1 << idx[member]
-        reach[c] = bits
-    dependents = {p: reach[cond.graph["mapping"][p]].bit_count() - 1 for p in paths}
+    dependents = _dependents(fg, paths, idx)
     stated = resolved.stated()                        # circles only count where an import states the dependency
     loop_graph = resolve.analysis(list(units.values()), stated)
     lg = loop_graph.file_graph
     sccs = sorted((sorted(c) for c in nx.strongly_connected_components(lg) if len(c) > 1), key=lambda c: (-len(c), c))
     in_cycle = {p: i + 1 for i, c in enumerate(sccs) for p in c}
-    medges = {}
-    for e in graph.edges:
-        if e.source_module != e.target_module:
-            example = ((e.source_file, e.target_file) in resolved.free, e.source_file, e.import_line, e.target_file)
-            x = medges.setdefault((e.source_module, e.target_module), {"w": 0, "bad": 0, "ex": example})
-            x["w"] += 1
-            x["bad"] += int(bool(e.is_layer_violation or e.is_archunit_violation))
-            x["ex"] = min(x["ex"], example)                   # prefer a line that really imports
-    mg = nx.DiGraph()
-    mg.add_nodes_from(modules)
-    mg.add_edges_from(medges)
+    medges = _module_edges(graph, resolved.free)
     lmg = loop_graph.module_graph
     msccs = sorted((sorted(c) for c in nx.strongly_connected_components(lmg) if len(c) > 1), key=lambda c: (-len(c), c))
     mcyc = {m: i + 1 for i, c in enumerate(msccs) for m in c}
 
-    def loop_through(g, a, b):
-        try:
-            return [a] + nx.shortest_path(g, b, a)
-        except (nx.NetworkXNoPath, nx.NodeNotFound):
-            return None
-
-    def hops(loop, level):
-        out = []
-        for a, b in zip(loop, loop[1:]):
-            if level == "module":
-                _, f, line, t = medges[(a, b)]["ex"]
-                weight = medges[(a, b)]["w"]
-            else:
-                f, line, t, weight = a, line_of[(a, b)], b, 1
-            text = src.lines(f)
-            out.append({"from": a, "to": b, "n": weight, "file": idx[f], "line": line, "target": idx[t],
-                        "code": text[line - 1].strip()[:140] if line <= len(text) else ""})
-        return out
-
-    def make_loop(level, a, b):
-        g = lmg if level == "module" else lg
-        path = loop_through(g, a, b) if g.has_edge(a, b) else None
-        # "cut" names the import the finding asks to remove, so the map can draw it dashed (#71)
-        return {"level": level, "hops": hops(path, level), "cut": [a, b]} if path else None
-
-    def cycle_after(pairs):
-        """(% of files in a circle, modules in a circle) once these imports are gone."""
-        gone = set(pairs)
-        g = nx.DiGraph()
-        g.add_nodes_from(paths)
-        g.add_edges_from(e for e in lg.edges if e not in gone)
-        files = sum(len(c) for c in nx.strongly_connected_components(g) if len(c) > 1)
-        h = nx.DiGraph()
-        h.add_edges_from((module_of[a], module_of[b]) for a, b in g.edges if module_of[a] != module_of[b])
-        return pct(files, n), sum(len(c) for c in nx.strongly_connected_components(h) if len(c) > 1)
-
+    hops = partial(_hops, medges=medges, line_of=line_of, src=src, idx=idx)
+    make_loop = lambda level, a, b: _loop_of_cut(lmg if level == "module" else lg, level, a, b, hops)
+    cycle_after = partial(_cycle_after, paths=paths, lg=lg, module_of=module_of, n=n)
     inner = sum(1 for a, b in fg.edges if module_of[a] == module_of[b])
-
-    def recompute(moves):
-        """Cohesion and modularity if files moved to other modules."""
-        assigned = {**module_of, **moves}
-        groups = defaultdict(set)
-        for p, m in assigned.items():
-            groups[m].add(p)
-        q = nx.community.modularity(ug, list(groups.values())) if has_edges else 0
-        stay = sum(1 for a, b in fg.edges if assigned[a] == assigned[b])
-        return {"modularity": max(0, round(100 * q / q_best)) if q_best > 0 else None, "cohesion": pct(stay, fg.number_of_edges())}
-
-    examples, seen = [], set()
-    for scc in msccs:
-        for (a, b), x in sorted(((k, v) for k, v in medges.items() if lmg.has_edge(*k) and k[0] in scc and k[1] in scc),
-                                key=lambda kv: (kv[1]["w"], kv[0])):
-            loop = loop_through(lmg, a, b)
-            if loop and 3 <= len(loop) - 1 <= 6 and frozenset(loop) not in seen:
-                seen.add(frozenset(loop))
-                examples.append(hops(loop, "module"))
-            if len(examples) >= 10:
-                break
-        if len(examples) >= 10:
-            break
-    for a, b in sorted((a, b) for (a, b) in lmg.edges if a < b and lmg.has_edge(b, a))[: max(0, 12 - len(examples))]:
-        examples.append(hops([a, b, a], "module"))
-    if not examples:                                  # one module only: show circles between files
-        for scc in sccs[:8]:
-            a = scc[0]
-            b = next((t for t in sorted(lg.successors(a)) if t in scc), None)
-            found_loop = loop_through(lg, a, b) if b else None
-            if found_loop and len(found_loop) <= 8:
-                examples.append(hops(found_loop, "file"))
+    recompute = partial(_recompute, module_of=module_of, ug=ug, fg=fg, has_edges=has_edges, q_best=q_best)
+    examples = _loop_examples(msccs, medges, lmg, lg, sccs, hops)
     emit(imports=fg.number_of_edges(), modules=len(modules), rules=len(provenance["rules"]), cycles=len(sccs))
     progress("graph", 1, f"{fg.number_of_edges():,} imports, {len(sccs)} circles")
 
@@ -598,53 +662,14 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     linked = lambda c: fg.has_edge(c.file_a, c.file_b) or fg.has_edge(c.file_b, c.file_a)
     pairs = sorted(history.cochange_pairs, key=lambda c: (-c.shared_commits * c.confidence, c.file_a, c.file_b))
     hidden = [c for c in pairs if not linked(c) and module_of[c.file_a] != module_of[c.file_b]]
-    months = {}
-    commits, together = defaultdict(list), defaultdict(list)
-    for _, path, h, stamp, message, others in history.commit_rows:
-        months[h] = stamp[:7]
-        commits[path].append([stamp[:10], message[:120]])
-        together[path].append((stamp[:10], message[:120], set(others)))
-    for rows in commits.values():
-        rows.sort(reverse=True)
-    for rows in together.values():
-        rows.sort(key=lambda r: r[:2], reverse=True)
-    monthly = sorted(Counter(months.values()).items())
+    commits, together, monthly = _commit_rows(history)
     ai_evidence = engine_bridge.extract_ai_evidence(root, run.get("aiSince", ""), paths, idx) if window["commits"] else None
-    evolution = None
-    if run.get("baselineDate") and window["commits"] >= 5:
-        progress("history", .65, f"comparing against {run['baselineDate']}")
-        evolution = engine_bridge.extract_snapshot_evolution(
-            root, run["baselineDate"], idx, run["maxCommits"],
-            # progress() raises Cancelled when the user cancelled the run
-            cancelled=lambda: progress("history", .7, f"analysing {run['baselineDate']} and HEAD the same way") or False)
+    evolution = _evolution(root, run, window, idx, notes, progress)
     emit(commits=window["commits"], aiCommits=ai_evidence["aiCommits"] if ai_evidence else 0)
     progress("history", 1, f"{window['commits']:,} commits over {window['span']}")
 
     progress("safety", .05, "following test imports")
-    tests = {u.path: u for u in test_units}
-    tested_by = defaultdict(set)
-    if tests:
-        test_result = resolve.resolve(list(tests.values()), list(units.values()), root)
-        extra = resolve.through_reexports(test_result.edges, list(tests.values()), list(units.values()), root)
-        for a, b in [*test_result.edges, *extra]:
-            if a in tests:
-                tested_by[b].add(a)
-        stems = defaultdict(list)
-        for p in paths:
-            stems[p.rsplit(".", 1)[0]].append(p)
-        for header, users in list(tested_by.items()):      # a C test includes the header, the code sits beside it
-            if units[header].language in ("c", "cpp") and header.rsplit(".", 1)[-1].startswith("h"):
-                for sibling in stems[header.rsplit(".", 1)[0]]:
-                    tested_by[sibling] |= users
-    for p, u in units.items():
-        if u.inline_tests:
-            tested_by[p].add(p)
-    tested_by = {p: sorted(v) for p, v in tested_by.items()}
-    test_names = {t: {} for t in tests}                       # how much of each file a test mentions
-    for p, users in tested_by.items():
-        for t in users:
-            if t in tests:
-                test_names[t][p] = len(compare.used_names(tests[t], units[p]))
+    tests, tested_by, test_names = _test_reach(test_units, units, paths, root)
     about = {p: units[p].about for p in paths}
     progress("safety", 1, f"{len(tests):,} test files, {len(docs):,} documents")
 
@@ -679,36 +704,12 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     long_files = [p for p in paths if units[p].parsed.loc > par["longFile"]]
     long_methods = sum(m["loc"] > par["longMethod"] for m in methods)
     risky = [p for p in paths if churn.get(p, 0) >= par["hotChurn"] and worst_cog[p] > limit]
-    flows = []
     stated_rules = [r for r in intended.rules if r.enforced and r.active and r.declared]
-    by_flow = defaultdict(list)
-    for v in comparison.violations:
-        r, e = v.rule, v.edge
-        # a declared rule is about modules; a layering convention is about layers
-        a = label[e.source_module] if v.declared else units[e.source_file].parsed.source.layer
-        b = label[e.target_module] if v.declared else units[e.target_file].parsed.source.layer
-        by_flow[(r.name, r.message, bool(v.declared), a, b)].append(e)
-    for (name, message, is_declared, a, b), edges in sorted(by_flow.items(), key=lambda kv: (not kv[0][2], -len(kv[1]), kv[0])):
-        flows.append({"rule": name, "message": message, "declared": is_declared, "from": a, "to": b,
-                      "edges": sorted(edges, key=lambda e: (e.source_file, e.import_line))})
+    flows = _rule_flows(comparison, label, units)
 
-    mods = []
-    for m in modules:
-        ps = [p for p in paths if module_of[p] == m]
-        inside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] == m)
-        outside = sum(1 for p in ps for t in fg.successors(p) if module_of[t] != m) + sum(1 for p in ps for s in fg.predecessors(p) if module_of[s] != m)
-        loc = sum(units[p].parsed.loc for p in ps)
-        testable = [p for p in ps if units[p].fns]
-        declaring = [p for p in ps if units[p].decls]
-        row = {"id": m, "name": label[m], "loc": loc, "files": len(ps), "cycle": mcyc.get(m, 0), "inside": inside, "outside": outside,
-               "cohesion": pct(inside, inside + outside), "tested": pct(sum(p in tested_by for p in testable), len(testable)),
-               "docs": pct(sum(bool(about[p]) for p in declaring), len(declaring)), "complex": pct(sum(worst_cog[p] > limit for p in ps), len(ps)),
-               "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc),
-               "zone": zones.module_zone([(units[p].parsed.source.layer, units[p].parsed.loc) for p in ps])}
-        if sem:
-            embedded = [idx[p] for p in ps if idx[p] in sem["same"]]
-            row["alike"] = pct(sum(sem["same"][i] for i in embedded), len(embedded)) if embedded else None
-        mods.append(row)
+    mods = [_module_row(m, [p for p in paths if module_of[p] == m], module_of=module_of, fg=fg, units=units, label=label, mcyc=mcyc,
+                        tested_by=tested_by, about=about, too_hard=lambda p: worst_cog[p] > limit, churn=churn, dup_lines=dup_lines,
+                        same=sem["same"] if sem else None, idx=idx) for m in modules]
     loose = sorted((m for m in mods if m["files"] >= 5 and m["inside"] + m["outside"] >= 8 and m["cohesion"] < 60), key=lambda m: (m["cohesion"], m["id"]))
 
     def bins(values, edges):
@@ -803,7 +804,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         put("churn", None, reason)
         put("hidden", None, reason)
 
-    context = findings.Context(
+    context = finding_context.Context(
         units=units, fg=fg, line_of=line_of, module_of=module_of, label=label, dependents=dependents, churn=churn,
         lines_changed=lines_changed, window=window, commits=commits, together=together, src=src, methods=methods, params=par,
         criteria=criteria, graph=loop_graph, rank=rank, flows=flows, tested_by=tested_by, test_names=test_names, clones=groups, repeated=repeated,
@@ -1048,8 +1049,11 @@ def write_index(cfg, row=None):
     write_atomic(DATA / "index.json", json.dumps(index, separators=(",", ":"), ensure_ascii=False))
 
 
-def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_metrics=None, cancelled=lambda: False):
-    """Analyse one repository and publish its data files. Returns the slug."""
+def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_metrics=None, cancelled=lambda: False, ref=None):
+    """Analyse one repository and publish its data files. Returns the slug.
+
+    `ref` (a commit, tag or branch; a .../tree/<ref> or .../commit/<sha> link sets it too) analyses that commit instead
+    of the newest one. Such a run gets its own report next to the newest one, named after the commit."""
     progress = progress or (lambda *a: None)
     emit = on_metrics or (lambda **kw: None)
     cfg = options_for(overrides)
@@ -1057,26 +1061,37 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
     if on_usage:
         on_usage(usage)
     known = registry()
+    pin = None
     if local:
+        if ref:
+            raise ValueError("A commit can only be chosen for a GitHub link, not for a local folder.")
         root = Path(local).resolve()
         if not root.is_dir():
             raise ValueError(f"{root} is not a folder")
         progress("clone", 1, "using the local folder")
     else:
-        owner, name = parse_url(url)
-        match = next((v for v in known.values() if (v.get("url") or "").lower() == f"https://github.com/{owner}/{name}".lower()), None)
-        if match and Path(match["path"]).is_dir() and REPOS not in Path(match["path"]).parents:
+        owner, name, link_ref = parse_link(url)
+        ref = check_ref(ref) if ref else link_ref
+        match = next((v for v in known.values() if not v.get("pin") and (v.get("url") or "").lower() == f"https://github.com/{owner}/{name}".lower()), None)
+        if ref:
+            progress("clone", 0, f"looking up {ref} in the history of {owner}/{name}")
+            pin = resolve_ref(url, ref)
+            progress("clone", .05, f"fetching {pin['label']} from {pin['date']}")
+            root = clone(url, cfg, progress, cancelled, sha=pin["sha"])  # never your own clone: its checkout stays as it is
+            progress("clone", 1, f"{pin['label']} · {pin['date']}")
+        elif match and Path(match["path"]).is_dir() and REPOS not in Path(match["path"]).parents:
             root = Path(match["path"])
             progress("clone", 1, "using the clone already on this computer")
         else:
             progress("clone", 0, "connecting to GitHub")
             root = clone(url, cfg, progress, cancelled)
             progress("clone", 1, "fetched")
-    link = web_url(try_git(root, "remote", "get-url", "origin"))
+    link = web_url(try_git(root, "remote", "get-url", "origin")) or (None if local else f"https://github.com/{owner}/{name}")
     name = link.rsplit("/", 1)[-1] if link else root.name
-    slug = next((s for s, v in known.items() if v.get("path") == str(root) or (link and v.get("url") == link)), None)
+    same = lambda v: (v.get("pin") or None) == (pin["sha"] if pin else None)  # the newest report and each pinned commit are separate
+    slug = next((s for s, v in known.items() if same(v) and (v.get("path") == str(root) or (link and v.get("url") == link))), None)
     if not slug:
-        slug = slugify(name)
+        slug = slugify(name + (f"-{pin['sha'][:7]}" if pin else ""))
         if slug in known or slug == "index":
             slug = slugify("-".join(link.split("/")[-2:]) if link else name)
         base_slug, n = slug, 2
@@ -1097,7 +1112,8 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
     score_val = overall(cfg, core["criteria"])
     emit(llmTokens=llm_tokens, score=score_val)
     meta.update({"slug": slug, "name": name, "url": link, "sha": try_git(root, "rev-parse", "HEAD"),
-                 "branch": try_git(root, "rev-parse", "--abbrev-ref", "HEAD"), "commitDate": try_git(root, "log", "-1", "--format=%cs"),
+                 "branch": None if pin else try_git(root, "rev-parse", "--abbrev-ref", "HEAD"), "pin": pin,
+                 "commitDate": try_git(root, "log", "-1", "--format=%cs"),
                  "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  "options": {**cfg["run"], **cfg["params"]}, "ai": cfg["run"]["ai"], "llm": api.llm_model() if cfg["run"]["ai"] else None,
                  "usage": usage_report, "llmTokens": llm_tokens, "score": score_val})
@@ -1116,9 +1132,9 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
     dump(DATA / f"{slug}.json", {"meta": meta, **core})
     dump(DATA / f"{slug}-files.json", detail)
     dump(DATA / f"{slug}-code.json", code)
-    known[slug] = {"path": str(root), "url": link}
+    known[slug] = {"path": str(root), "url": link, **({"pin": pin["sha"]} if pin else {})}
     write_atomic(REGISTRY, json.dumps(known, indent=1))
-    write_index(cfg, {k: meta[k] for k in ("slug", "name", "url", "sha", "commitDate", "generated", "files", "loc", "modules", "score", "usage")})
+    write_index(cfg, {k: meta[k] for k in ("slug", "name", "url", "sha", "commitDate", "generated", "files", "loc", "modules", "score", "usage", "pin")})
     progress("save", 1, f"score {meta['score']}")
     return slug
 
@@ -1129,6 +1145,7 @@ def main():
     parser.add_argument("--add", action="append", default=[], help="existing local clone to analyse")
     parser.add_argument("--known", action="store_true")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=JSON")
+    parser.add_argument("--ref", help="commit, tag or branch of the GitHub link to analyse instead of the newest commit")
     args = parser.parse_args()
     overrides = {k: json.loads(v) for k, v in (s.split("=", 1) for s in args.set)}
     last = [None, 0.0]
@@ -1139,8 +1156,9 @@ def main():
             print(f"  {stage:8} {fraction:4.0%} {detail}", flush=True)
 
     jobs = [{"local": p} for p in args.add]
-    jobs += [{"local": v["path"]} for v in registry().values()] if args.known else []
-    jobs += [{"url": args.url}] if args.url else []
+    # a pinned report is fetched again at its commit; the clone folder may meanwhile hold another one
+    jobs += [{"url": v["url"], "ref": v["pin"]} if v.get("pin") else {"local": v["path"]} for v in registry().values()] if args.known else []
+    jobs += [{"url": args.url, "ref": args.ref}] if args.url else []
     if not jobs:
         parser.error("give a GitHub URL, --add PATH or --known")
     for job in jobs:

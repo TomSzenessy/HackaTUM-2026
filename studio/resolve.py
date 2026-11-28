@@ -16,6 +16,7 @@ from pathlib import Path
 import networkx as nx
 
 from engine.analysis.graph import GraphAnalysis, ResolvedEdge, build_dependency_graph, has_layered_convention
+from studio.discover import never_read
 from studio.languages import BY_ID
 
 try:
@@ -130,11 +131,14 @@ def _jvm(sources, targets, root, out):
                 out.add(u.path, target, _first_line(u, name), free=target in variants)
 
 
+def _manifests(root, name):
+    """Build manifests called `name`, outside the folders the analysis never reads (dependencies, build output)."""
+    return sorted(m for m in root.rglob(name) if not never_read(m.parent.relative_to(root).parts))
+
+
 def _go_modules(root):
     found = {}
-    for manifest in root.rglob("go.mod"):
-        if "vendor" in manifest.parts:
-            continue
+    for manifest in _manifests(root, "go.mod"):
         match = re.search(r"^module\s+(\S+)", manifest.read_text(errors="replace"), re.M)
         if match:
             folder = manifest.parent.relative_to(root).as_posix()
@@ -187,9 +191,7 @@ def _go(sources, targets, root, out):
 
 def _rust_crates(root):
     crates = {}
-    for manifest in sorted(root.rglob("Cargo.toml")):
-        if "target" in manifest.parts or "vendor" in manifest.parts:
-            continue
+    for manifest in _manifests(root, "Cargo.toml"):
         text = manifest.read_text(errors="replace")
         data = {}
         if tomllib:
@@ -404,7 +406,7 @@ def _swift(sources, targets, root, out):
 
 def _dart(sources, targets, root, out):
     packages = {}
-    for manifest in root.rglob("pubspec.yaml"):
+    for manifest in _manifests(root, "pubspec.yaml"):
         match = re.search(r"^name:\s*(\S+)", manifest.read_text(errors="replace"), re.M)
         if match:
             folder = manifest.parent.relative_to(root).as_posix()

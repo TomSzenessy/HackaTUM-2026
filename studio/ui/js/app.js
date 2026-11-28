@@ -1,6 +1,6 @@
 /* Header, routing and the quick-find palette. */
 (() => {
-  const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Similarity"], ["history", "History"]];
+  const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Similarity"], ["history", "History"], ["export", "Export"]];
   /* pages that belong to a tab without having their own */
   const UNDER = { c: "overview", pipeline: "overview", file: "files", code: "files" };
   const bar = document.getElementById("bar"), main = document.getElementById("main");
@@ -87,9 +87,9 @@
 
   CG.header = () => {
     const repo = CG.state.repo, index = CG.state.index;
-    const pick = h("select", { class: "pick", "aria-label": "Repository" }, index.repos.map((r) => h("option", { value: r.slug }, `${r.name} · ${r.score ?? "–"}`)));
+    const pick = h("select", { class: "pick", "aria-label": "Repository" }, index.repos.map((r) => h("option", { value: r.slug }, `${r.name}${r.pin ? ` @ ${r.pin.label} (${r.pin.date})` : ""} · ${r.score ?? "–"}`)));
     if (repo) pick.value = repo.meta.slug;
-    pick.addEventListener("change", () => { location.hash = `#/${pick.value}/${["overview", "fix", "files", "map", "similar", "history"].includes(current) ? current : "overview"}`; });
+    pick.addEventListener("change", () => { location.hash = `#/${pick.value}/${TABS.some(([id]) => id === current) ? current : "overview"}`; });
     CG.replace(bar, h("div", { class: "bar-row" },
       h("a", { class: "logo", href: repo ? CG.href("overview") : "#/new" }, "check", h("b", {}, "GPT")), index.repos.length ? pick : null,
       h("nav", { class: "tabs" }, repo ? TABS.map(([id, text]) => h("a", { href: CG.href(id), "aria-current": id === (UNDER[current] || current) ? "page" : null }, text)) : null),

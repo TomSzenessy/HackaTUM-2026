@@ -20,7 +20,7 @@ assert(url, "usage: node studio/tests/runtime.cjs <studio-url> [slug]");
   const criteria = await page.evaluate(() => CG.state.index.criteria.map((c) => `c/${c.key}`));
   const routes = [
     ...criteria,
-    "overview", "fix", "files", "map", "similar", "history",
+    "overview", "fix", "files", "map", "similar", "history", "export",
     "map/file:abc", "map/file:999999", "map/file:-1", "map/finding:nope", "map/layout:nonsense",
     ...(meaning ? [] : ["map/layout:meaning"]),
     "code/does%2Fnot%2Fexist.py", "code/engine%2F__init__.py:L0-5", "code/engine%2F__init__.py:L-3-2",

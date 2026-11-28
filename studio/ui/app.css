@@ -231,6 +231,7 @@ details > summary { cursor: pointer; }
 .legend i { width: 14px; height: 10px; border-radius: 3px; display: inline-block; }
 .chip.effort { background: none; border: 1px solid var(--line); color: var(--muted); }
 .effect { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; background: var(--good-soft); border-radius: 12px; padding: 10px 14px; font-size: 13px; }
+textarea.export-preview { width: 100%; min-height: 55vh; resize: vertical; font: 11.5px/1.6 var(--mono); white-space: pre; overflow: auto; background: var(--soft); color: var(--ink); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; tab-size: 4; }
 pre.draft { font: 12px/1.6 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; background: var(--panel); border-radius: 10px; padding: 10px 12px; }
 ul.plain { padding-left: 18px; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
 .responsive { min-width: 0; width: 100%; overflow: hidden; }
@@ -349,6 +350,19 @@ svg .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke
   .overlay.left { position: static; max-width: none; max-height: 200px; margin-top: 10px; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+
+/* Version picker on the run page: commits per month, one button per month (pick one to analyse its last commit);
+   a purple dot marks months with commits that declare AI assistance. */
+.version h3 { font-size: 13px; }
+.tl { position: relative; padding-bottom: 18px; }
+.tl-bars { display: flex; align-items: flex-end; gap: 1px; height: 72px; }
+.tl-month { flex: 1 1 0; min-width: 2px; height: 100%; display: flex; align-items: flex-end; position: relative; border-radius: 3px; }
+.tl-month i { display: block; width: 100%; background: var(--cx); border-radius: 3px 3px 1px 1px; transition: background .15s; }
+.tl-month:hover i, .tl-month:focus-visible i { background: var(--accent); }
+.tl-month[aria-pressed="true"] i { background: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+.tl-month.ai::before { content: ""; position: absolute; top: 0; left: 50%; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: var(--ai); }
+.tl-axis { position: absolute; left: 0; right: 0; bottom: 0; height: 16px; }
+.tl-axis span { position: absolute; font-size: 11px; color: var(--muted); transform: translateX(-2px); }
 
 /* breadcrumb above the code view: repo › module › file › symbol (#37) */
 .crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; color: var(--muted); }

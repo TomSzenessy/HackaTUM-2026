@@ -13,7 +13,11 @@ from tree_sitter_language_pack import get_parser
 
 from engine.analysis.parser import parse_source_file
 from engine.core.code import ClassInfo, MethodInfo, ParsedFile, compute_lcom
+from studio import complexity
+from studio.imports import read_imports
 from studio.languages import BY_ID, IDENTIFIERS, LITERALS, STRINGS
+from studio.syntax import clip, strings_in, text_of, walk
+
 
 @lru_cache(maxsize=None)
 def _parser(grammar):
@@ -27,32 +31,12 @@ ENGINE_LANGUAGES = ("java", "typescript", "tsx", "javascript", "python", "c", "c
                     "go", "kotlin", "scala", "csharp", "php", "rust", "ruby", "swift")
 # These families resolve imports in the engine; for the rest, Studio's resolvers read `unit.package` from its own walk.
 ENGINE_RESOLVED = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp")
-IF_LIKE = frozenset({"if_statement", "if_expression", "if", "unless"})
-ELIF = frozenset({"elif_clause", "else_if_clause", "elsif"})
-TERNARY = frozenset({"conditional_expression", "ternary_expression", "conditional"})
-NO_ELSE = TERNARY | {"guard_statement", "when_entry", "when_condition"}  # an `else` there is not a branch of its own
 NAMESPACES = frozenset({"namespace_declaration", "file_scoped_namespace_declaration", "namespace_definition"})
 WRAPPERS = frozenset({"export_statement", "decorated_definition", "template_declaration", "lexical_declaration", "variable_declarator",
                       "variable_declaration", "type_declaration", "method_signature", "declaration", "ambient_declaration"})
 BETWEEN_DOC_AND_CODE = frozenset({"attribute_item", "attribute_list", "attribute", "annotation", "marker_annotation", "modifiers", "decorator",
                                   "preproc_def", "preproc_call"})
 TOP_VALUES = frozenset({"const_spec", "var_spec", "const_item", "static_item", "variable_declarator", "assignment", "const_element"})
-DECLARING = frozenset({"variable_declarator", "init_declarator", "let_declaration", "short_var_declaration", "variable_declaration", "var_spec",
-                       "for_in_clause", "for_statement", "enhanced_for_statement", "foreach_statement", "for_range_loop", "catch_clause",
-                       "initialized_variable_definition", "initialized_identifier", "val_definition", "var_definition", "pattern",
-                       "property_declaration", "range_clause", "for_clause", "declaration", "for_in_statement"})
-PATTERNS = frozenset({"expression_list", "pattern_list", "tuple_pattern", "array_pattern", "object_pattern", "variable_name", "pointer_declarator",
-                      "reference_declarator", "array_declarator", "tuple_expression"})
-ASSIGNING = frozenset({"assignment", "assignment_expression", "augmented_assignment", "assignment_statement", "compound_assignment_expr",
-                       "update_expression", "inc_statement", "dec_statement", "operator_assignment", "augmented_assignment_expression"})
-
-
-@dataclass(frozen=True)
-class Import:
-    spec: str
-    line: int
-    kind: str = "import"
-    names: tuple = ()
 
 
 @dataclass(frozen=True)
@@ -91,17 +75,8 @@ class Unit:
         return self.parsed.source.language
 
 
-def text_of(node):
-    return node.text.decode("utf-8", "replace")
-
-
 def non_blank(text):
     return sum(1 for line in text.splitlines() if line.strip())
-
-
-def _clip(text, n):
-    text = " ".join(text.split())
-    return text if len(text) <= n else text[:n - 1] + "…"
 
 
 def script_only(raw):
@@ -160,7 +135,7 @@ def name_of(node):
             target = target.child_by_field_name("property")
     else:
         target = None
-    return (_clip(text_of(target).strip("'\""), 60), None) if target is not None else (None, None)
+    return (clip(text_of(target).strip("'\""), 60), None) if target is not None else (None, None)
 
 
 def head_line(node):
@@ -183,110 +158,6 @@ def _body_of(node):
     return next((c for c in node.children if c.type in ("function_body", "body_statement", "block", "compound_statement")), None)
 
 
-def _is_else_if(node):
-    parent = node.parent
-    if parent is None:
-        return False
-    if parent.type == "else_clause":
-        return True
-    before = node.prev_sibling
-    if before is not None and before.type == "else":
-        return True
-    if parent.type == "control_structure_body" and parent.prev_sibling is not None and parent.prev_sibling.type == "else":
-        return True
-    return parent.type == node.type and parent.child_by_field_name("alternative") == node
-
-
-def _starts_if(node):
-    while node is not None:
-        if node.type in IF_LIKE:
-            return True
-        if node.type not in ("control_structure_body", "statements") or not node.named_children:
-            return False
-        node = node.named_children[0]
-    return False
-
-
-def _boolean_increment(node):
-    kind, parent = node.type, node.parent
-    if kind in ("conjunction_expression", "disjunction_expression", "logical_and_expression", "logical_or_expression"):
-        return int(parent is None or parent.type != kind)
-    if kind not in ("binary_expression", "boolean_operator", "binary", "infix_expression"):
-        return 0
-    op = node.child_by_field_name("operator")
-    word = text_of(op) if op is not None else ""
-    if word not in ("&&", "||", "??", "and", "or"):
-        return 0
-    above = parent.child_by_field_name("operator") if parent is not None and parent.type == kind else None
-    return int(above is None or text_of(above) != word)
-
-
-def cognitive(root, lang):
-    """SonarSource-style cognitive complexity (approximation: recursion and labelled jumps are ignored).
-
-    Returns the score and the nested blocks that make it up, each with what it would score on its own,
-    which is what an "extract this into a method" suggestion needs.
-    """
-    total, blocks = 0, []
-    stack = [(root, 0, ())]
-    while stack:
-        node, depth, chain = stack.pop()
-        kind = node.type
-        child_depth = depth
-
-        def add(value, nesting=False):
-            nonlocal total
-            total += value
-            for index in chain:
-                blocks[index]["score"] += value
-                blocks[index]["nests"] += nesting
-
-        if kind == "else" and not node.child_count:  # a bare `else` keyword (some grammars name it, some do not)
-            if node.parent is not None and node.parent.type not in NO_ELSE and not _starts_if(node.next_sibling):
-                add(1)
-            continue
-        if not node.is_named:
-            continue
-        if kind in lang.branches:
-            if kind in IF_LIKE and _is_else_if(node):
-                add(1)
-            else:
-                blocks.append({"start": node.start_point[0] + 1, "end": node.end_point[0] + 1, "score": 0, "nests": 0, "depth": depth, "kind": kind})
-                chain = chain + (len(blocks) - 1,)
-                add(1 + depth, True)
-                child_depth = depth + 1
-        elif kind in ELIF:
-            add(1)
-        elif kind in lang.lambdas and node != root:
-            child_depth = depth + 1
-        else:
-            value = _boolean_increment(node)
-            if value:
-                add(value)
-        stack.extend((child, child_depth, chain) for child in node.children)
-    for b in blocks:
-        b["alone"] = max(0, b["score"] - b["depth"] * b["nests"])
-    return total, blocks
-
-
-def _conditions(body, limit=8):
-    found, stack = [], [body]
-    while stack:
-        node = stack.pop()
-        if node.type in IF_LIKE | ELIF | TERNARY | {"while_statement", "while_expression", "while", "guard_statement", "if_modifier", "unless_modifier"}:
-            parts = node.children_by_field_name("condition")        # Swift splits `if let a = b` into several
-            if parts:
-                raw = node.text[parts[0].start_byte - node.start_byte:parts[-1].end_byte - node.start_byte]
-                text = _clip(raw.decode("utf-8", "replace").strip(), 90)
-                if text.startswith("(") and text.endswith(")"):
-                    text = text[1:-1]
-                negate = node.type in ("unless", "unless_modifier", "guard_statement")
-                if text not in ("let", "var") and not text.startswith("#"):    # compile-time checks cannot be tested
-                    found.append((node.start_point[0] + 1, ("not " if negate else "") + text))
-        stack.extend(node.children)
-    return sorted(found)[:limit]
-
-
 def _fingerprint(body):
     shape, names, stack = [], [], [body]
     while stack:
@@ -305,206 +176,18 @@ def _fingerprint(body):
     return shape, set(names)
 
 
-def _variable_flow(node, declares_by_assigning):
-    """Where each local name is declared, assigned and used inside a function."""
-    declared, assigned, used = {}, defaultdict(list), defaultdict(list)
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        if n.type in IDENTIFIERS and not n.named_child_count:
-            if n.type in ("property_identifier", "field_identifier", "type_identifier", "namespace_identifier", "package_identifier"):
-                continue
-            name, line, at, parent = text_of(n), n.start_point[0] + 1, n, n.parent
-            while parent is not None and parent.type in PATTERNS:
-                at, parent = parent, parent.parent
-            if name in ("self", "this", "super", "cls") or parent is None:
-                continue
-            place = next((parent.field_name_for_child(i) for i, c in enumerate(parent.children) if c == at), None)
-            is_parameter = "parameter" in parent.type
-            if is_parameter and place in (None, "name", "pattern") or parent.type in DECLARING and place in ("name", "pattern", "left", "declarator"):
-                declared.setdefault(name, line)
-            elif parent.type in ("variable_declaration", "pattern", "initialized_identifier"):
-                declared.setdefault(name, line)
-            elif parent.type in ASSIGNING and place in ("left", "argument", None) and parent.children and parent.children[0] == at:
-                assigned[name].append(line)
-                if declares_by_assigning:
-                    declared.setdefault(name, line)
-            elif place not in ("function", "method", "attribute", "field", "property"):
-                used[name].append(line)
-        else:
-            stack.extend(reversed(n.children))
-    return declared, assigned, used
-
-
-def _extractable(blocks, body_lines, flow):
-    """The largest blocks worth moving into their own method, with the values they need and hand back."""
-    declared, assigned, used = flow
-    out = []
-    for b in sorted(blocks, key=lambda b: (-b["score"], b["start"])):
-        if b["end"] - b["start"] + 1 >= 0.9 * body_lines or b["score"] < 3 or b["end"] - b["start"] < 2:
-            continue
-        if any(not (b["end"] < o["start"] or b["start"] > o["end"]) for o in out):
-            continue
-        inside = lambda lines: any(b["start"] <= l <= b["end"] for l in lines)
-        needs = sorted(n for n, at in declared.items() if at < b["start"] and (inside(used.get(n, ())) or inside(assigned.get(n, ()))))
-        gives = sorted(n for n, at in declared.items()
-                       if (at < b["start"] and inside(assigned.get(n, ())) and any(l > b["end"] for l in used.get(n, ())))
-                       or (b["start"] <= at <= b["end"] and any(l > b["end"] for l in used.get(n, ()))))
-        out.append({"start": b["start"], "end": b["end"], "score": b["score"], "alone": b["alone"], "needs": needs[:8], "gives": gives[:4]})
-        if len(out) == 3:
-            break
-    return out
-
-
 def _function(node, lang, path, name, owner):
     body = _body_of(node)
     if body is None:
         return None
     start, end = head_line(node), max(node.end_point[0], body.end_point[0]) + 1
-    score, blocks = cognitive(body, lang)
+    score, blocks = complexity.cognitive(body, lang)
     shape, names = _fingerprint(body)
     lines = sum(1 for l in text_of(body).splitlines() if l.strip())
     return {"file": path, "cls": owner or "", "name": name, "start": start, "end": end, "loc": max(1, lines), "cog": score,
             "tokens": len(shape), "names": names, "hash": hashlib.sha1(" ".join(shape).encode()).hexdigest(),
-            "blocks": _extractable(blocks, end - start + 1, _variable_flow(node, lang.id in ("python", "ruby", "php"))) if score >= 8 else [],
-            "conditions": _conditions(body)}
-
-
-def _strings_in(node):
-    return text_of(node).strip().strip("\"'`")
-
-
-def _rust_paths(node, prefix=""):
-    """Every path a `use` tree names: use a::{b, c::D} -> a::b, a::c::D."""
-    kind = node.type
-    join = lambda a, b: f"{a}::{b}" if a and b else a or b
-    if kind == "scoped_use_list":
-        head = node.child_by_field_name("path")
-        prefix = join(prefix, text_of(head) if head is not None else "")
-        listed = node.child_by_field_name("list")
-        return _rust_paths(listed, prefix) if listed is not None else []
-    if kind == "use_list":
-        return [p for c in node.named_children for p in _rust_paths(c, prefix)]
-    if kind == "use_as_clause":
-        path = node.child_by_field_name("path")
-        return _rust_paths(path, prefix) if path is not None else []
-    if kind == "use_wildcard":
-        inner = node.named_children[0] if node.named_children else None
-        return [join(join(prefix, text_of(inner)) if inner is not None else prefix, "*")]
-    if kind == "self" and prefix:
-        return [prefix]
-    return [join(prefix, text_of(node))]
-
-
-def _imports(node, family):
-    """Import statements of one node, or None when the node is not an import."""
-    kind, line = node.type, node.start_point[0] + 1
-    if family == "js":
-        if kind in ("import_statement", "export_statement"):
-            source = node.child_by_field_name("source")
-            if source is None:
-                return None
-            names = tuple(sorted({text_of(n) for n in _walk(node) if n.type in ("identifier", "type_identifier")}))
-            return [Import(_strings_in(source), line, "export" if kind == "export_statement" else "import", names)]
-        if kind == "call_expression":
-            fn, args = node.child_by_field_name("function"), node.child_by_field_name("arguments")
-            if fn is not None and args is not None and (fn.type == "import" or text_of(fn) in ("require", "require.resolve", "jest.mock", "vi.mock")):
-                first = args.named_children[0] if args.named_children else None
-                if first is not None and first.type == "string":
-                    return [Import(_strings_in(first), line, "require")]
-        return None
-    if family == "python":
-        if kind == "import_statement":
-            out = []
-            for child in node.named_children:
-                target = child.child_by_field_name("name") if child.type == "aliased_import" else child
-                out.append(Import(text_of(target), line))
-            return out
-        if kind in ("import_from_statement", "future_import_statement"):
-            module = node.child_by_field_name("module_name")
-            if module is None:
-                return []
-            names = tuple(text_of(n.child_by_field_name("name") or n) for n in node.children_by_field_name("name"))
-            return [Import("".join(text_of(module).split()), line, "from", names)]
-        return None
-    if family == "jvm":
-        if kind in ("import_declaration", "import_header"):
-            text = re.sub(r"^import\s+(static\s+)?", "", " ".join(text_of(node).split())).rstrip(";").strip()
-            text = re.sub(r"\s+as\s+\w+$", "", text)
-            braces = re.match(r"^(.*)\.\{(.*)\}$", text)
-            if braces:
-                names = [n.split("=>")[0].strip() for n in braces[2].split(",")]
-                return [Import(f"{braces[1]}.{n.replace('_', '*')}", line) for n in names if n]
-            return [Import(part.strip().replace("._", ".*"), line) for part in text.split(",") if part.strip()]
-        return None
-    if family == "go":
-        if kind == "import_spec":
-            path, alias = node.child_by_field_name("path"), node.child_by_field_name("name")
-            if path is None:
-                return []
-            spec = _strings_in(path)
-            return [Import(spec, line, "import", (text_of(alias),) if alias is not None else ())]
-        return None
-    if family == "rust":
-        if kind == "use_declaration":
-            arg = node.child_by_field_name("argument")
-            return [Import(p.replace(" ", ""), line) for p in _rust_paths(arg)] if arg is not None else []
-        if kind == "mod_item" and node.child_by_field_name("body") is None:
-            name = node.child_by_field_name("name")
-            return [Import(text_of(name), line, "mod")] if name is not None else []
-        return None
-    if family == "csharp":
-        if kind == "using_directive":
-            text = " ".join(text_of(node).split()).rstrip(";")
-            text = re.sub(r"^(global\s+)?using\s+(static\s+)?(unsafe\s+)?", "", text)
-            kind_ = "global" if text_of(node).startswith("global") else "import"
-            return [Import(text.split("=")[-1].strip(), line, kind_)]
-        return None
-    if family == "php":
-        if kind == "namespace_use_declaration":
-            text = " ".join(text_of(node).split()).rstrip(";")
-            text = re.sub(r"^use\s+(function\s+|const\s+)?", "", text)
-            group = re.match(r"^(.*?)\\?\s*\{(.*)\}$", text)
-            parts = [f"{group[1]}\\{p.strip()}" for p in group[2].split(",")] if group else text.split(",")
-            return [Import(re.sub(r"\s+as\s+\w+$", "", p.strip()).lstrip("\\"), line) for p in parts if p.strip()]
-        if kind in ("require_expression", "require_once_expression", "include_expression", "include_once_expression"):
-            found = [n for n in _walk(node) if n.type in ("string_content",)]
-            return [Import(text_of(found[-1]), line, "require")] if found else []
-        return None
-    if family == "ruby":
-        if kind == "call":
-            method, args = node.child_by_field_name("method"), node.child_by_field_name("arguments")
-            if method is not None and args is not None and node.child_by_field_name("receiver") is None \
-                    and text_of(method) in ("require", "require_relative", "load", "require_dependency", "autoload"):
-                strings = [n for n in args.named_children if n.type == "string"]
-                if strings:
-                    return [Import(_strings_in(strings[-1]), line, "relative" if text_of(method) == "require_relative" else "require")]
-        return None
-    if family == "c":
-        if kind == "preproc_include":
-            path = node.child_by_field_name("path")
-            if path is None:
-                return []
-            return [Import(text_of(path).strip("\"<>"), line, "system" if path.type == "system_lib_string" else "include")]
-        return None
-    if family == "swift":
-        if kind == "import_declaration":
-            return [Import(text_of(node).split()[-1], line)]
-        return None
-    if family == "dart":
-        if kind in ("import_or_export", "part_directive"):
-            uris = re.findall(r"['\"]([^'\"]+)['\"]", text_of(node))
-            return [Import(uris[0], line)] if uris else []
-        return None
-    return None
-
-
-def _walk(node):
-    stack = [node]
-    while stack:
-        n = stack.pop()
-        yield n
-        stack.extend(reversed(n.children))
+            "blocks": complexity.extractable(blocks, end - start + 1, complexity.variable_flow(node, lang.id in ("python", "ruby", "php"))) if score >= 8 else [],
+            "conditions": complexity.conditions(body)}
 
 
 def _package(node, family):
@@ -532,7 +215,7 @@ def _field_names(node, lang_id):
         return [text_of(node)] if kind == "instance_variable" else []
     if kind in ("field_declaration", "property_declaration", "val_definition", "var_definition", "class_parameter", "declaration"):
         out = []
-        for n in _walk(node):
+        for n in walk(node):
             if n.type in ("function_declarator", "function_body", "block", "accessor_list"):
                 break
             if n.type in ("field_identifier", "variable_name") or (n.type in ("identifier", "simple_identifier") and n.parent is not None
@@ -653,9 +336,95 @@ def _test_markers(node):
 BLANK = "_"                                           # a placeholder in many languages, never a name another file uses
 
 
+def _mark_rust_tests(unit, node):
+    """A Rust `mod` holding `#[cfg(test)]` or `#[test]` is test code inside the file: True when it was marked."""
+    markers = _test_markers(node)
+    if not markers:
+        return False
+    for test_node in (node, *markers):
+        unit.test_lines.update(range(test_node.start_point[0] + 1, test_node.end_point[0] + 2))
+    unit.inline_tests = True
+    return True
+
+
+def _declare(unit, node, lang, owner, in_function, namespace, declarations):
+    """Record the type, function or top-level value `node` declares. Returns (line, owner, in_function) for its children."""
+    kind, family, line = node.type, lang.family, node.start_point[0] + 1
+    if kind in lang.types:
+        line = head_line(node)
+        name, _ = name_of(node)
+        declares = node.child_by_field_name("declaration_kind")
+        extension = declares is not None and text_of(declares) == "extension"
+        opaque = family == "c" and kind.endswith("_specifier") and node.child_by_field_name("body") is None
+        if lang.id == "ruby" and kind == "module" and _only_namespace(node):
+            name = ""                                     # reopened in many files only to hold what is inside
+        if name and not opaque:
+            if not extension:
+                unit.decls.append(Decl(name, "type", line, node.end_point[0] + 1, owner, namespace))
+                if not in_function:
+                    declarations.append((name, "type", node))
+            owner = name
+    elif kind == "impl_item":
+        target = node.child_by_field_name("type")
+        owner = text_of(target).split("<")[0] if target is not None else owner
+    elif kind in lang.functions:
+        name, qualified_owner = name_of(node)
+        if name:
+            holder = qualified_owner or owner
+            receiver = node.child_by_field_name("receiver")
+            if receiver is not None and family == "go":
+                kinds = [n for n in walk(receiver) if n.type == "type_identifier"]
+                holder = text_of(kinds[0]) if kinds else holder
+            record = _function(node, lang, unit.path, name, holder)
+            if record:
+                unit.fns.append(record)
+                if not in_function:
+                    unit.decls.append(Decl(name, "member" if holder else "function", record["start"], record["end"], holder or "", namespace))
+                    declarations.append((name, "function", node))
+            in_function = True
+        elif kind != "function_definition" or family != "c":
+            in_function = True  # an anonymous function; a misread C/C++ macro block stays transparent
+    elif not in_function and not owner and kind in TOP_VALUES:
+        target = node.child_by_field_name("name") or node.child_by_field_name("left")
+        value = node.child_by_field_name("value")
+        imported = family == "js" and (b"require(" in node.text[:200]      # an imported name, or another name for one
+                                       or value is not None and value.type in ("member_expression", "identifier"))
+        if target is not None and target.type in IDENTIFIERS and text_of(target) != BLANK and not imported:
+            unit.decls.append(Decl(text_of(target), "value", line, node.end_point[0] + 1, "", namespace))
+    return line, owner, in_function
+
+
+def _reference(unit, node, family, line, refs):
+    """Record the qualified names, identifiers and strings `node` uses. True when its children need no visit."""
+    kind = node.type
+    if kind in ("selector_expression", "qualified_type", "scoped_identifier", "scoped_type_identifier"):
+        head = node.child_by_field_name("operand") or node.child_by_field_name("package") or node.child_by_field_name("path")
+        tail = node.child_by_field_name("field") or node.child_by_field_name("name")
+        if head is not None and tail is not None:
+            unit.qualified.append((text_of(head), text_of(tail), line))
+    elif family == "php" and kind == "qualified_name":
+        unit.qualified.append(("", text_of(node).lstrip("\\"), line))
+    if kind in IDENTIFIERS and not node.named_child_count:
+        word = text_of(node)
+        if word != BLANK:
+            seen = refs[word]
+            if not seen or seen[-1] != line:
+                seen.append(line)
+        return True
+    if kind in STRINGS:
+        value = strings_in(node)
+        if 4 <= len(value) <= 80 and "\n" not in value and len(unit.strings) < 400:
+            unit.strings.setdefault(value, line)
+        if kind not in ("template_string", "string", "encapsed_string", "line_string_literal"):
+            return True
+    if kind == "attribute_item" and re.search(r"cfg\(test\)|#\[(\w+::)?test\]", text_of(node)):
+        unit.inline_tests = True
+    return False
+
+
 def _walk_unit(unit, root, lang):
     """One pass over the tree: declarations, imports, references, strings, methods, fields."""
-    path, family = unit.path, lang.family
+    family = lang.family
     refs = defaultdict(list)
     declarations = []                                 # (name, kind, node) outside function bodies
     # node, enclosing type, inside a function, namespace
@@ -664,17 +433,10 @@ def _walk_unit(unit, root, lang):
     while stack:
         node, owner, in_function, namespace = stack.pop()
         kind = node.type
-        if "comment" in kind or not node.is_named:
+        if "comment" in kind or not node.is_named or kind == "mod_item" and lang.id == "rust" and _mark_rust_tests(unit, node):
             continue
-        if kind == "mod_item" and lang.id == "rust":
-            markers = _test_markers(node)
-            if markers:
-                for test_node in (node, *markers):
-                    unit.test_lines.update(range(test_node.start_point[0] + 1, test_node.end_point[0] + 2))
-                unit.inline_tests = True
-                continue
         namespace = namespace or file_namespace
-        found = _imports(node, family)
+        found = read_imports(node, family)
         if found is not None:
             unit.imports.extend(found)
             if not (family == "js" and kind in ("export_statement", "call_expression")):
@@ -688,73 +450,12 @@ def _walk_unit(unit, root, lang):
             unit.namespaces.append(package)
             if kind == "file_scoped_namespace_declaration" or (kind == "namespace_definition" and node.child_by_field_name("body") is None):
                 file_namespace = package
-        line = node.start_point[0] + 1
-        if kind in lang.types:
-            line = head_line(node)
-            name, _ = name_of(node)
-            declares = node.child_by_field_name("declaration_kind")
-            extension = declares is not None and text_of(declares) == "extension"
-            opaque = family == "c" and kind.endswith("_specifier") and node.child_by_field_name("body") is None
-            if lang.id == "ruby" and kind == "module" and _only_namespace(node):
-                name = ""                                     # reopened in many files only to hold what is inside
-            if name and not opaque:
-                if not extension:
-                    unit.decls.append(Decl(name, "type", line, node.end_point[0] + 1, owner, namespace))
-                    if not in_function:
-                        declarations.append((name, "type", node))
-                owner = name
-        elif kind == "impl_item":
-            target = node.child_by_field_name("type")
-            owner = text_of(target).split("<")[0] if target is not None else owner
-        elif kind in lang.functions:
-            name, qualified_owner = name_of(node)
-            if name:
-                holder = qualified_owner or owner
-                receiver = node.child_by_field_name("receiver")
-                if receiver is not None and family == "go":
-                    kinds = [n for n in _walk(receiver) if n.type == "type_identifier"]
-                    holder = text_of(kinds[0]) if kinds else holder
-                record = _function(node, lang, path, name, holder)
-                if record:
-                    unit.fns.append(record)
-                    if not in_function:
-                        unit.decls.append(Decl(name, "member" if holder else "function", record["start"], record["end"], holder or "", namespace))
-                        declarations.append((name, "function", node))
-                in_function = True
-            elif kind != "function_definition" or family != "c":
-                in_function = True  # an anonymous function; a misread C/C++ macro block stays transparent
-        elif not in_function and not owner and kind in TOP_VALUES:
-            target = node.child_by_field_name("name") or node.child_by_field_name("left")
-            value = node.child_by_field_name("value")
-            imported = family == "js" and (b"require(" in node.text[:200]      # an imported name, or another name for one
-                                           or value is not None and value.type in ("member_expression", "identifier"))
-            if target is not None and target.type in IDENTIFIERS and text_of(target) != BLANK and not imported:
-                unit.decls.append(Decl(text_of(target), "value", line, node.end_point[0] + 1, "", namespace))
+        line, owner, in_function = _declare(unit, node, lang, owner, in_function, namespace, declarations)
         if owner and (not in_function or lang.id in ("python", "ruby")):
             for name in _field_names(node, lang.id):
                 unit.fields.setdefault(owner, set()).add(name)
-        if kind in ("selector_expression", "qualified_type", "scoped_identifier", "scoped_type_identifier"):
-            head = node.child_by_field_name("operand") or node.child_by_field_name("package") or node.child_by_field_name("path")
-            tail = node.child_by_field_name("field") or node.child_by_field_name("name")
-            if head is not None and tail is not None:
-                unit.qualified.append((text_of(head), text_of(tail), line))
-        elif family == "php" and kind == "qualified_name":
-            unit.qualified.append(("", text_of(node).lstrip("\\"), line))
-        if kind in IDENTIFIERS and not node.named_child_count:
-            word = text_of(node)
-            if word != BLANK:
-                seen = refs[word]
-                if not seen or seen[-1] != line:
-                    seen.append(line)
+        if _reference(unit, node, family, line, refs):
             continue
-        if kind in STRINGS:
-            value = _strings_in(node)
-            if 4 <= len(value) <= 80 and "\n" not in value and len(unit.strings) < 400:
-                unit.strings.setdefault(value, line)
-            if kind not in ("template_string", "string", "encapsed_string", "line_string_literal"):
-                continue
-        if kind == "attribute_item" and re.search(r"cfg\(test\)|#\[(\w+::)?test\]", text_of(node)):
-            unit.inline_tests = True
         stack.extend((child, owner, in_function, namespace) for child in reversed(node.children))
     unit.refs = dict(refs)
     unit.fns.sort(key=lambda f: (f["start"], f["name"]))

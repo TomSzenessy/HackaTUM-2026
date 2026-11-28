@@ -160,6 +160,69 @@ def blast_radius(graph: Any, file_ids: list[str], module_of: Any) -> dict[str, d
     return out
 
 
+def _focus_modules(findings, module_of_file: dict[str, str]) -> set[str]:
+    """Modules a finding is *about*: the endpoints of its module edges plus its evidence files' modules."""
+    focus: set[str] = set()
+    for f in findings:
+        for e in f.affected_edges:
+            if e.startswith("mod:") and "->" in e:
+                focus.update(e[4:].split("->", 1))
+        focus.update(module_of_file[r.file] for r in f.evidence_refs if r.file in module_of_file)
+    return focus
+
+
+def _module_edges(edges, module_of) -> list[dict[str, Any]]:
+    """Module edges re-pointed at the kept or folded modules, merged per pair, sorted by id."""
+    merged: dict[tuple[str, str], dict[str, Any]] = {}
+    for e in edges:
+        if e.level != "module":
+            continue
+        a, b = module_of(e.source), module_of(e.target)
+        if a == b:
+            continue
+        agg = merged.setdefault((a, b), {
+            "id": f"mod:{a}->{b}", "source_id": a, "target_id": b, "weight": 0,
+            "edge_type": "import", "is_cycle": False, "is_layer_violation": False, "is_intended_mismatch": False,
+        })
+        agg["weight"] += e.weight
+        agg["is_cycle"] = agg["is_cycle"] or e.is_cycle
+        agg["is_layer_violation"] = agg["is_layer_violation"] or e.is_violation
+        agg["is_intended_mismatch"] = agg["is_intended_mismatch"] or e.is_archunit_violation
+    return sorted(merged.values(), key=lambda x: x["id"])
+
+
+def _file_edges(edges, chosen: set[str]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """(hidden co-change edges, import edges) between the chosen files, in graph order."""
+    cochange, imports = [], []
+    for e in edges:
+        if e.level != "file" or e.source not in chosen or e.target not in chosen:
+            continue
+        (cochange if e.is_cochange else imports).append({
+            "id": e.id, "source_id": e.source, "target_id": e.target, "weight": e.weight,
+            "edge_type": "co_change_hidden" if e.is_cochange else "import",
+            "is_cycle": e.is_cycle, "is_layer_violation": e.is_violation,
+            "is_intended_mismatch": e.is_archunit_violation,
+        })
+    return cochange, imports
+
+
+def _finding_targets(f, node_ids: set[str], edge_ids: set[str], module_of) -> tuple[list[str], list[str]]:
+    """The nodes and edges of the bundle a finding points at, after folding small modules (each once, in order)."""
+    nodes: list[str] = []
+    for n in f.affected_nodes:
+        mapped = n if n in node_ids else (module_of(n) if ":" in n else None)
+        if mapped and mapped in node_ids and mapped not in nodes:
+            nodes.append(mapped)
+    edges: list[str] = []
+    for e in f.affected_edges:
+        if e.startswith("mod:") and "->" in e:
+            a, b = e[4:].split("->", 1)
+            e = f"mod:{module_of(a)}->{module_of(b)}"
+        if e in edge_ids and e not in edges:
+            edges.append(e)
+    return nodes, edges
+
+
 def build_ui_bundle(
     report: ArchitectureReport,
     snippets: CodeSnippets,
@@ -175,14 +238,7 @@ def build_ui_bundle(
     # Modules a finding is *about*: the endpoints of its edges plus its evidence files' modules.
     # (A cycle finding lists every SCC member as affected; pinning all of them would defeat the cap.)
     module_of_file = {f.id: f.module for f in g.files}
-    focus_modules: set[str] = set()
-    for f in report.findings:
-        for e in f.affected_edges:
-            if e.startswith("mod:") and "->" in e:
-                focus_modules.update(e[4:].split("->", 1))
-        for r in f.evidence_refs:
-            if r.file in module_of_file:
-                focus_modules.add(module_of_file[r.file])
+    focus_modules = _focus_modules(report.findings, module_of_file)
     finding_files = {r.file for f in report.findings for r in f.evidence_refs}
 
     # --- modules: keep the biggest/most depended-on, plus every module a finding touches ---
@@ -275,37 +331,10 @@ def build_ui_bundle(
     ]
 
     # --- edges: module edges re-pointed at kept/folded modules, file edges among chosen files ---
-    mod_edges: dict[tuple[str, str], dict[str, Any]] = {}
     finding_edges = {e for f in report.findings for e in f.affected_edges}
-    for e in g.edges:
-        if e.level != "module":
-            continue
-        a, b = module_of(e.source), module_of(e.target)
-        if a == b:
-            continue
-        key = (a, b)
-        agg = mod_edges.setdefault(key, {
-            "id": f"mod:{a}->{b}", "source_id": a, "target_id": b, "weight": 0,
-            "edge_type": "import", "is_cycle": False, "is_layer_violation": False, "is_intended_mismatch": False,
-        })
-        agg["weight"] += e.weight
-        agg["is_cycle"] = agg["is_cycle"] or e.is_cycle
-        agg["is_layer_violation"] = agg["is_layer_violation"] or e.is_violation
-        agg["is_intended_mismatch"] = agg["is_intended_mismatch"] or e.is_archunit_violation
-    cochange_edges = []
-    file_edges = []
-    for e in g.edges:
-        if e.level != "file" or e.source not in chosen or e.target not in chosen:
-            continue
-        edge = {
-            "id": e.id, "source_id": e.source, "target_id": e.target, "weight": e.weight,
-            "edge_type": "co_change_hidden" if e.is_cochange else "import",
-            "is_cycle": e.is_cycle, "is_layer_violation": e.is_violation,
-            "is_intended_mismatch": e.is_archunit_violation,
-        }
-        (cochange_edges if e.is_cochange else file_edges).append(edge)
+    cochange_edges, file_edges = _file_edges(g.edges, chosen)
     file_edges.sort(key=lambda x: (x["id"] not in finding_edges, -x["weight"], x["id"]))
-    ui_edges = sorted(mod_edges.values(), key=lambda x: x["id"]) + cochange_edges + file_edges[:MAX_FILE_EDGES]
+    ui_edges = _module_edges(g.edges, module_of) + cochange_edges + file_edges[:MAX_FILE_EDGES]
     edge_ids = {x["id"] for x in ui_edges}
     node_ids = {m["id"] for m in ui_modules} | {f["id"] for f in ui_files}
 
@@ -314,18 +343,7 @@ def build_ui_bundle(
     impact = {f.id: max(0, min(99, round(f.score))) for f in report.findings}
     ui_findings = []
     for f in report.findings:
-        nodes = []
-        for n in f.affected_nodes:
-            mapped = n if n in node_ids else (module_of(n) if ":" in n else None)
-            if mapped and mapped in node_ids and mapped not in nodes:
-                nodes.append(mapped)
-        edges = []
-        for e in f.affected_edges:
-            if e.startswith("mod:") and "->" in e:
-                a, b = e[4:].split("->", 1)
-                e = f"mod:{module_of(a)}->{module_of(b)}"
-            if e in edge_ids and e not in edges:
-                edges.append(e)
+        nodes, edges = _finding_targets(f, node_ids, edge_ids, module_of)
         ui_findings.append({
             "rank": f.rank,
             "id": f.id,
