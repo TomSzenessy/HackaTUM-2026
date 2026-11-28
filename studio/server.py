@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlsplit
 import numpy as np
 
 from engine.core.code import SourceFile
-from studio import api, compare, pipeline, source
+from studio import api, compare, handoff, pipeline, source
 from studio.languages import LANGUAGES, language_of
 
 HOME = pipeline.HOME
@@ -306,6 +306,12 @@ class Handler(SimpleHTTPRequestHandler):
                 options = body.get("options") if isinstance(body.get("options"), dict) else {}
                 ref = body.get("ref")
                 return self.reply(202, public_job(start(str(body.get("url", "")), options, str(ref) if ref else None)))
+            if self.path == "/api/handoff":  # may cost money: POST with the header, like a run
+                ids = body.get("ids")
+                if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+                    return self.reply(400, {"error": "ids must be a non-empty list of action ids"})
+                report, _ = analysis_of(str(body.get("repo", "")))
+                return self.reply(200, handoff.generate(report, ids[:handoff.MAX_FINDINGS], pipeline.config(), body.get("ai") is not False))
             if self.path.startswith("/api/runs/") and self.path.endswith("/cancel"):
                 job = find_job(self.path.split("/")[-2])
                 if not job:
@@ -316,6 +322,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply(404, {"error": "not found"})
         except BusyError:
             return self.reply(409, {"error": "A run is already in progress."})
+        except KeyError as exc:
+            return self.reply(404, {"error": str(exc).strip("'")})
         except (ValueError, TypeError) as exc:
             return self.reply(400, {"error": str(exc)[:300]})
         except Exception as exc:

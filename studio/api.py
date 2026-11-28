@@ -137,22 +137,22 @@ SYSTEM = (
 )
 
 
-def ask(name, task, facts, usage):
-    """One JSON answer from the configured chat model, cached by input."""
+def ask(name, task, facts, usage, system=SYSTEM, timeout=180, max_retries=8):
+    """One JSON answer from the configured chat model, cached by input (and by the system prompt)."""
     model = llm_model()
     if not model:
         raise RuntimeError("OPENAI_MODEL is not set in .env")
     body = json.dumps({"task": task, "facts": facts}, sort_keys=True)
-    key = hashlib.sha256((model + SYSTEM + body).encode()).hexdigest()[:24]
+    key = hashlib.sha256((model + system + body).encode()).hexdigest()[:24]
     CACHE.mkdir(exist_ok=True)
     path = CACHE / f"llm-{name}-{key}.json"
     if path.exists():
         answer = json.loads(path.read_text())
         usage.add(model, reused=answer["in"], reusedOutput=answer["out"])
         return answer["data"]
-    r = client().chat.completions.create(
+    r = client(timeout=timeout, max_retries=max_retries).chat.completions.create(
         model=model, response_format={"type": "json_object"},
-        messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": body}])
+        messages=[{"role": "system", "content": system}, {"role": "user", "content": body}])
     data = json.loads(r.choices[0].message.content or "{}")
     tokens_in = getattr(r.usage, "prompt_tokens", None) or 0
     tokens_out = getattr(r.usage, "completion_tokens", None) or 0

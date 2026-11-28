@@ -1,5 +1,5 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/handoff.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -12,7 +12,7 @@ evidence, and Pre-/Post-March 2025 snapshot diff, plus adds broad multi-language
 | Page | Question it answers |
 |---|---|
 | Overview | How healthy is the repository, and what should be fixed first? |
-| Fix first | For each action: why it matters, exact steps, AI diagnosis, and shaded code lines |
+| Fix first | For each action: why it matters, exact steps, AI diagnosis, and shaded code lines; **Hand off to an AI agent** writes the top 3–12 actions of the current list as one prompt for a coding agent |
 | Files, one file, its code | What does a file import, who imports it, its commit topics, and which lines have problems? |
 | Map | Which modules exist, how they connect, and an **Intended rules** vs. **Actual links** overlay |
 | Similarity | Topics, hidden bridges, documentation gaps, misplaced files, search, and two whole files compared |
@@ -119,6 +119,12 @@ bundled for optional comparisons. Rerun older reports to build the complete sour
 and apply the current architecture score.
 
 ## Models and privacy
+
+**Hand off to an AI agent** (Fix first, needs the local server) sends the facts the page already shows for the chosen
+actions (paths, steps, numbers, at most two code excerpts each, the AI review) to `POST /api/handoff`, which asks the
+configured chat model to write them as one Markdown task prompt. Without a model, with *Write with AI* off, or when the
+call fails, `studio/handoff.py` fills a fixed template from the same facts at no cost; the page says which one you got.
+The answer is cached like every other model answer.
 
 Embeddings and text come only from the API configured in the root `.env` (`OPENAI_API_KEY`,
 `OPENAI_BASE_URL`, `OPENAI_MODEL`). With either one switched on, excerpts of the analysed source are sent to
