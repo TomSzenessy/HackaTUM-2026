@@ -663,9 +663,10 @@ def blast(x):
               after=x.share(len(wide) - 1, x.n), effort="Medium")
 
 
-def safe_moves(x, moves):
+def safe_moves(x, moves, limit=None):
     """Moves that do not make things worse: the file is used by someone (not an entry point), its new module needs
-    nothing it did not need before, and no new circle between modules appears."""
+    nothing it did not need before, and no new circle between modules appears. Stops after `limit` safe moves; the
+    module graph of the accepted state is kept between candidates instead of being rebuilt twice per move (#77)."""
     assigned = dict(x.module_of)
 
     def module_graph(of):
@@ -677,18 +678,23 @@ def safe_moves(x, moves):
         return sum(len(c) for c in nx.strongly_connected_components(g) if len(c) > 1)
 
     safe = []
+    before = module_graph(assigned)
+    before_tangled = tangled(before)
     for move in moves:
+        if limit is not None and len(safe) >= limit:
+            break
         path, to = move[1], move[2]
         if not x.importers[path]:
             continue
-        before = module_graph(assigned)
         needs = {assigned[t] for t in x.fg.successors(path)} - {to}
         if any(not before.has_edge(to, other) for other in needs):
             continue
         trial = {**assigned, path: to}
-        if tangled(module_graph(trial)) > tangled(before):
+        after = module_graph(trial)
+        after_tangled = tangled(after)
+        if after_tangled > before_tangled:
             continue
-        assigned = trial
+        assigned, before, before_tangled = trial, after, after_tangled
         safe.append(move)
     return safe
 
@@ -705,7 +711,7 @@ def boundaries(x):
                 other, count = links.most_common(1)[0]
                 if count >= 3 and count > 2 * home:
                     moves.append((count - home, p, other, count, home))
-        moves = safe_moves(x, sorted(moves, key=lambda m: (-m[0], m[1])))[:6]
+        moves = safe_moves(x, sorted(moves, key=lambda m: (-m[0], m[1])), limit=6)
         outward = Counter(x.module_of[t] for p in mine for t in x.fg.successors(p) if x.module_of[t] != module["id"])
         if not outward:
             continue

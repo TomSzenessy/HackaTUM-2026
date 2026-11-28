@@ -5,6 +5,7 @@ the generic walk here adds what the studio needs on top and covers every other l
 """
 import hashlib
 import re
+from functools import lru_cache
 from collections import defaultdict
 from dataclasses import dataclass, field
 
@@ -13,6 +14,12 @@ from tree_sitter_language_pack import get_parser
 from engine.analysis.parser import parse_source_file
 from engine.core.code import ClassInfo, MethodInfo, ParsedFile, compute_lcom
 from studio.languages import BY_ID, IDENTIFIERS, LITERALS, STRINGS
+
+@lru_cache(maxsize=None)
+def _parser(grammar):
+    """One tree-sitter parser per grammar, not one per file (#77); parsing runs on one thread."""
+    return get_parser(grammar)
+
 
 ENGINE_LANGUAGES = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp")
 IF_LIKE = frozenset({"if_statement", "if_expression", "if", "unless"})
@@ -771,7 +778,7 @@ def parse(source):
     grammar = lang.grammar
     if lang.id in ("vue", "svelte"):
         raw, grammar = script_only(raw)
-    tree = get_parser(grammar).parse(raw)
+    tree = _parser(grammar).parse(raw)
     unit = Unit(parsed=engine or ParsedFile(source, None, [], {}, [], [], 0, 0, 0.0))
     _walk_unit(unit, tree.root_node, lang)
     if engine is None:
