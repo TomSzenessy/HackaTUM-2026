@@ -21,8 +21,9 @@ class IntendedMetric(Protocol):
     graph and before any comparison. `actual` is the actual graph when the caller passed one
     (`analyze_architecture` always does) and None otherwise, so a metric must cope with both.
     It must be deterministic and must not modify its inputs. Keys `(source, target)` write to
-    that intended edge's `metrics[name]`, a node key to that node's `metrics[name]`; keys that
-    are not in the intended graph are ignored.
+    that intended edge's `metrics[name]`, a node key to that node's `metrics[name]`. A key is looked
+    up in the selector graph (`module_graph`) first, then in the graph on actual modules
+    (`resolved_module_graph`); keys in neither are ignored.
     """
 
     name: str

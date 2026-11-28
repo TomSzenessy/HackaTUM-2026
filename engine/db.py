@@ -1,4 +1,9 @@
-"""Single embedded DuckDB storage (analysis.duckdb) with the 4 required tables."""
+"""Single embedded DuckDB storage (analysis.duckdb).
+
+The 4 core tables (files_and_methods, dependency_edges, commit_history, vectors) plus the
+intended-architecture tables (#39): intended_rules, intended_module_edges,
+architecture_comparison and module_conformance.
+"""
 
 from __future__ import annotations
 
@@ -23,7 +28,9 @@ CREATE TABLE IF NOT EXISTS files_and_methods (
     lcom DOUBLE NOT NULL,
     fan_in INTEGER NOT NULL,
     fan_out INTEGER NOT NULL,
-    churn INTEGER NOT NULL
+    churn INTEGER NOT NULL,
+    layer VARCHAR NOT NULL DEFAULT 'unknown',  -- inferred architectural layer (filters.infer_layer)
+    complexity INTEGER NOT NULL DEFAULT 1      -- McCabe CC: per method; file row = sum over its methods
 );
 
 CREATE TABLE IF NOT EXISTS dependency_edges (
@@ -35,7 +42,10 @@ CREATE TABLE IF NOT EXISTS dependency_edges (
     edge_type VARCHAR NOT NULL,
     is_cycle BOOLEAN NOT NULL,
     is_layer_violation BOOLEAN NOT NULL,
-    is_archunit_violation BOOLEAN NOT NULL
+    is_archunit_violation BOOLEAN NOT NULL,
+    rule_violated VARCHAR,     -- message of the rule that names the edge (declared outranks convention)
+    declared_rule VARCHAR,     -- name of the broken declared rule (ArchUnit, module API), if any
+    convention_rule VARCHAR    -- name of the broken convention rule (layering), if any
 );
 
 CREATE TABLE IF NOT EXISTS commit_history (
@@ -54,7 +64,74 @@ CREATE TABLE IF NOT EXISTS vectors (
     embedding DOUBLE[],
     PRIMARY KEY (snapshot, entity_type, entity_id)
 );
+
+CREATE TABLE IF NOT EXISTS intended_rules (
+    snapshot VARCHAR NOT NULL,
+    rule_name VARCHAR NOT NULL,
+    kind VARCHAR NOT NULL,                 -- forbidden | allowed_only
+    provider VARCHAR NOT NULL,
+    declared BOOLEAN NOT NULL,
+    active BOOLEAN NOT NULL,
+    source_selector VARCHAR NOT NULL,
+    target_selector VARCHAR NOT NULL,
+    allowed_subpackages VARCHAR NOT NULL,  -- JSON array
+    source_modules VARCHAR NOT NULL,       -- JSON array of actual modules the source selector matches
+    target_modules VARCHAR NOT NULL,       -- JSON array of actual modules the target selector matches
+    file VARCHAR,
+    line INTEGER,
+    message VARCHAR NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS intended_module_edges (
+    snapshot VARCHAR NOT NULL,
+    source_module VARCHAR NOT NULL,
+    target_module VARCHAR NOT NULL,
+    constraint_kind VARCHAR NOT NULL,      -- forbidden | restricted
+    rules VARCHAR NOT NULL                 -- JSON array of rule names
+);
+
+CREATE TABLE IF NOT EXISTS architecture_comparison (
+    snapshot VARCHAR NOT NULL,
+    source_module VARCHAR NOT NULL,
+    target_module VARCHAR NOT NULL,
+    actual_edges INTEGER NOT NULL,
+    violating_edges INTEGER NOT NULL,
+    intended_constraint VARCHAR,           -- forbidden | restricted | NULL (no rule covers the pair)
+    rules VARCHAR NOT NULL,                -- JSON array of rule names
+    status VARCHAR NOT NULL,               -- violates | conforms | unconstrained
+    bypasses_api BOOLEAN NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS module_conformance (
+    snapshot VARCHAR NOT NULL,
+    module VARCHAR NOT NULL,
+    constrained BOOLEAN NOT NULL,
+    internal_violations INTEGER NOT NULL,
+    outgoing_violations INTEGER NOT NULL,
+    incoming_violations INTEGER NOT NULL,
+    internal_rules VARCHAR NOT NULL        -- JSON array of rules that constrain the module internally
+);
 """
+
+# Columns added after a table first shipped; older databases gain them on open.
+_ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
+    ("files_and_methods", "layer", "VARCHAR DEFAULT 'unknown'"),
+    ("files_and_methods", "complexity", "INTEGER DEFAULT 1"),
+    ("dependency_edges", "rule_violated", "VARCHAR"),
+    ("dependency_edges", "declared_rule", "VARCHAR"),
+    ("dependency_edges", "convention_rule", "VARCHAR"),
+)
+
+TABLES: tuple[str, ...] = (
+    "files_and_methods",
+    "dependency_edges",
+    "commit_history",
+    "vectors",
+    "intended_rules",
+    "intended_module_edges",
+    "architecture_comparison",
+    "module_conformance",
+)
 
 
 class AnalysisDB:
@@ -65,12 +142,14 @@ class AnalysisDB:
         db_path.parent.mkdir(parents=True, exist_ok=True)
         self.conn = duckdb.connect(str(db_path))
         self.conn.execute(SCHEMA_SQL)
+        for table, column, sql_type in _ADDED_COLUMNS:
+            self.conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {sql_type}")
 
     def close(self) -> None:
         self.conn.close()
 
     def clear_snapshot(self, snapshot: str) -> None:
-        for table in ("files_and_methods", "dependency_edges", "commit_history", "vectors"):
+        for table in TABLES:
             self.conn.execute(f"DELETE FROM {table} WHERE snapshot = ?", [snapshot])
 
     def _bulk_insert(self, table: str, columns: tuple[str, ...], rows: list[tuple[Any, ...]]) -> None:
@@ -91,7 +170,7 @@ class AnalysisDB:
         self._bulk_insert(
             "files_and_methods",
             ("id", "snapshot", "path", "module", "language", "class_name", "method_name",
-             "start_line", "end_line", "loc", "lcom", "fan_in", "fan_out", "churn"),
+             "start_line", "end_line", "loc", "lcom", "fan_in", "fan_out", "churn", "layer", "complexity"),
             rows,
         )
 
@@ -99,7 +178,39 @@ class AnalysisDB:
         self._bulk_insert(
             "dependency_edges",
             ("snapshot", "source_file", "target_file", "source_module", "target_module",
-             "edge_type", "is_cycle", "is_layer_violation", "is_archunit_violation"),
+             "edge_type", "is_cycle", "is_layer_violation", "is_archunit_violation",
+             "rule_violated", "declared_rule", "convention_rule"),
+            rows,
+        )
+
+    def insert_intended_rules(self, rows: list[tuple[Any, ...]]) -> None:
+        self._bulk_insert(
+            "intended_rules",
+            ("snapshot", "rule_name", "kind", "provider", "declared", "active", "source_selector",
+             "target_selector", "allowed_subpackages", "source_modules", "target_modules", "file", "line", "message"),
+            rows,
+        )
+
+    def insert_intended_module_edges(self, rows: list[tuple[Any, ...]]) -> None:
+        self._bulk_insert(
+            "intended_module_edges",
+            ("snapshot", "source_module", "target_module", "constraint_kind", "rules"),
+            rows,
+        )
+
+    def insert_architecture_comparison(self, rows: list[tuple[Any, ...]]) -> None:
+        self._bulk_insert(
+            "architecture_comparison",
+            ("snapshot", "source_module", "target_module", "actual_edges", "violating_edges",
+             "intended_constraint", "rules", "status", "bypasses_api"),
+            rows,
+        )
+
+    def insert_module_conformance(self, rows: list[tuple[Any, ...]]) -> None:
+        self._bulk_insert(
+            "module_conformance",
+            ("snapshot", "module", "constrained", "internal_violations", "outgoing_violations",
+             "incoming_violations", "internal_rules"),
             rows,
         )
 

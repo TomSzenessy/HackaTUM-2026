@@ -30,7 +30,15 @@ from engine.git_forensics import analyze_git_history
 from engine.judge import run_llm_judge
 from engine.roles import classify_roles
 from engine.models import ArchitectureReport, ReportMeta
-from engine.intended import IntendedContext, analyze_architecture
+from engine.graph import build_dependency_graph
+from engine.intended import IntendedContext, build_intended_graph, compare_architectures
+from engine.intended.storage import (
+    comparison_rows,
+    edge_rule_names,
+    intended_module_edge_rows,
+    intended_rule_rows,
+    module_conformance_rows,
+)
 from engine.parser import parse_source_file
 from engine.scoring import (
     apply_precision_gate,
@@ -78,8 +86,12 @@ def run_pipeline(
     parsed_files = [parse_source_file(sf) for sf in source_files]
 
     # Stage 3: actual dependency graph (Fan-In/Out, Tarjan SCC cycles), intended architecture
-    # (ArchUnit, module API, layering), and their comparison, which flags the violating edges (#39)
-    graph, intended, _ = analyze_architecture(repo_root, parsed_files, IntendedContext(archunit_files=archunit_files))
+    # (ArchUnit, module API, layering) mapped onto the actual modules, and their comparison (#39)
+    graph = build_dependency_graph(parsed_files)  # actual: imports only
+    intended = build_intended_graph(  # intended: rules from providers, mapped onto the actual modules
+        repo_root, parsed_files, IntendedContext(archunit_files=archunit_files), actual=graph
+    )
+    comparison = compare_architectures(intended, graph)  # also flags the violating edges on `graph`
     declared_rules = intended.declared_origins()
 
     # Stage 4: Git forensics (churn + hidden co-change coupling)
@@ -93,7 +105,7 @@ def run_pipeline(
         max_commits=max_commits,
     )
 
-    # Persist into single embedded DuckDB (4 tables) + run Phase 3 Gatekeeper, Commit Clustering & File Inspector
+    # Persist into single embedded DuckDB (core + intended-architecture tables) + run Phase 3 Gatekeeper, Commit Clustering & File Inspector
     extra_findings = []
     file_inspections = {}
     db = AnalysisDB(db_file)
@@ -105,6 +117,8 @@ def run_pipeline(
             fan_in = graph.file_fan_in.get(rel, 0)
             fan_out = graph.file_fan_out.get(rel, 0)
             churn = git_data.file_churn.get(rel, 0)
+            layer = pf.source.layer
+            file_complexity = sum(m.complexity for m in pf.methods) or 1
             fm_rows.append(
                 (
                     f"{snapshot}:file:{rel}",
@@ -121,6 +135,8 @@ def run_pipeline(
                     fan_in,
                     fan_out,
                     churn,
+                    layer,
+                    file_complexity,
                 )
             )
             for idx, m in enumerate(pf.methods):
@@ -140,10 +156,13 @@ def run_pipeline(
                         fan_in,
                         fan_out,
                         churn,
+                        layer,
+                        m.complexity,
                     )
                 )
         db.insert_files_and_methods(fm_rows)
 
+        broken = edge_rule_names(comparison)
         edge_rows = [
             (
                 snapshot,
@@ -155,10 +174,17 @@ def run_pipeline(
                 e.is_cycle,
                 e.is_layer_violation,
                 e.is_archunit_violation,
+                e.rule_violated,
+                *broken.get((e.source_file, e.target_file), (None, None)),
             )
             for e in graph.edges
         ]
         db.insert_dependency_edges(edge_rows)
+        # Intended architecture, mapped onto the actual modules, and its comparison with the actual graph (#39)
+        db.insert_intended_rules(intended_rule_rows(snapshot, intended))
+        db.insert_intended_module_edges(intended_module_edge_rows(snapshot, intended))
+        db.insert_architecture_comparison(comparison_rows(snapshot, comparison))
+        db.insert_module_conformance(module_conformance_rows(snapshot, intended, comparison))
         db.insert_commit_history(git_data.commit_rows)
 
         if enable_embeddings:

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 import networkx as nx
 
 from engine.graph import has_layered_convention
+from engine.intended.mapping import map_rules_to_modules
 from engine.intended.metrics import DEFAULT_METRICS, IntendedMetric
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedContext, IntendedRule
 from engine.intended.sources import DEFAULT_SOURCES, IntendedSource
@@ -49,19 +50,31 @@ def build_intended_graph(
             else:
                 graph.add_edge(src, tgt, constraint=constraint, rules=[rule.name], metrics={})
 
+    files = {pf.source.rel_path: FileFacts.of(pf) for pf in parsed_files}
+    resolved, selector_modules = map_rules_to_modules(rules, files)
     intended = IntendedArchitecture(
         module_graph=graph,
         rules=rules,
         providers_used=used,
         layered_convention=has_layered_convention(parsed_files),
         has_declared_rules=any(r.declared for r in rules),
-        files={pf.source.rel_path: FileFacts.of(pf) for pf in parsed_files},
+        files=files,
+        resolved_module_graph=resolved,
+        selector_modules=selector_modules,
     )
     for metric in DEFAULT_METRICS if metrics is None else metrics:
         for key, value in sorted(metric.compute(intended, parsed_files, actual).items(), key=lambda kv: str(kv[0])):
-            if isinstance(key, tuple):
-                if graph.has_edge(*key):
-                    graph.edges[key]["metrics"][metric.name] = float(value)
-            elif graph.has_node(key):
-                graph.nodes[key]["metrics"][metric.name] = float(value)
+            _write_metric(intended, key, metric.name, float(value))
     return intended
+
+
+def _write_metric(intended: IntendedArchitecture, key: tuple[str, str] | str, name: str, value: float) -> None:
+    """A key names a selector-graph edge/node first, else a resolved (actual-module) edge/node."""
+    for graph in (intended.module_graph, intended.resolved_module_graph):
+        if isinstance(key, tuple):
+            if graph.has_edge(*key):
+                graph.edges[key]["metrics"][name] = value
+                return
+        elif graph.has_node(key):
+            graph.nodes[key]["metrics"][name] = value
+            return

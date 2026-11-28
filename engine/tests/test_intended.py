@@ -184,11 +184,12 @@ def test_build_dependency_graph_alone_reports_no_violations(tmp_path: Path) -> N
     assert {e.edge_type for e in graph.edges} == {"import"}
 
 
-def test_comparison_lists_unconstrained_modules_and_reserves_structure_fields(tmp_path: Path) -> None:
+def test_comparison_without_rules_marks_everything_unconstrained(tmp_path: Path) -> None:
     parsed, ctx = _repo(tmp_path, "java_unlayered")
     graph, _, comparison = analyze_architecture(tmp_path, parsed, ctx)
     assert comparison.unconstrained_modules == sorted(graph.module_graph.nodes)
     assert comparison.missing_expected_dependencies == [] and comparison.unexpected_module_edges == []
+    assert {m.status for m in comparison.module_edges} == {"unconstrained"}
 
 
 def test_comparison_is_idempotent_and_deterministic(tmp_path: Path) -> None:

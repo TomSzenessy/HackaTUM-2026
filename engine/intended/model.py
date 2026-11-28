@@ -23,10 +23,17 @@ class FileFacts:
     layer: str
     package: str | None
     class_name: str  # file stem, the public type of a Java file
+    module: str = ""  # the actual module (`engine.filters.infer_module`), node id of the actual module graph
 
     @classmethod
     def of(cls, pf: ParsedFile) -> FileFacts:
-        return cls(pf.source.rel_path, pf.source.layer, pf.package_name, PurePosixPath(pf.source.rel_path).stem)
+        return cls(
+            pf.source.rel_path,
+            pf.source.layer,
+            pf.package_name,
+            PurePosixPath(pf.source.rel_path).stem,
+            pf.source.module,
+        )
 
 
 @dataclass(frozen=True)
@@ -139,6 +146,11 @@ class IntendedArchitecture:
     `constraint` ("forbidden" | "allowed"), `rules` (rule names) and `metrics`. Nodes carry
     `metrics` too. File-level checks run through the rules' selectors during the
     comparison, so no file pairs are materialised; `file_graph` stays None for now.
+
+    `resolved_module_graph` is the same intent mapped onto the actual modules
+    (`engine.intended.mapping`): its nodes are exactly the nodes of `GraphAnalysis.module_graph`,
+    so the two graphs can be laid over each other. `selector_modules` records which actual
+    modules each selector label matched.
     """
 
     module_graph: nx.DiGraph
@@ -148,6 +160,8 @@ class IntendedArchitecture:
     has_declared_rules: bool
     files: dict[str, FileFacts] = field(default_factory=dict)
     file_graph: nx.DiGraph | None = None
+    resolved_module_graph: nx.DiGraph = field(default_factory=nx.DiGraph)
+    selector_modules: dict[str, list[str]] = field(default_factory=dict)
 
     def declared_origins(self) -> list[object]:
         """The providers' own declared rule objects, in provider order (hash and rule count)."""

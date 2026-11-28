@@ -28,7 +28,7 @@ def test_duplicate_vector_keys_upsert_to_one_row(tmp_path: Path) -> None:
 def test_bulk_insert_30k_rows_is_fast(tmp_path: Path) -> None:
     db = AnalysisDB(tmp_path / "a.duckdb")
     rows = [
-        (f"id{i}", "s", f"src/F{i}.java", "java:core", "java", "C", None, 1, 10, 10, 0.5, 1, 1, 0)
+        (f"id{i}", "s", f"src/F{i}.java", "java:core", "java", "C", None, 1, 10, 10, 0.5, 1, 1, 0, "service", 3)
         for i in range(30_000)
     ]
     start = time.perf_counter()
@@ -36,3 +36,9 @@ def test_bulk_insert_30k_rows_is_fast(tmp_path: Path) -> None:
     elapsed = time.perf_counter() - start
     assert db.conn.execute("SELECT COUNT(*) FROM files_and_methods").fetchone()[0] == 30_000
     assert elapsed < 5.0, elapsed
+
+
+def test_files_and_methods_carry_layer_and_complexity(tmp_path: Path) -> None:
+    db = AnalysisDB(tmp_path / "a.duckdb")
+    db.insert_files_and_methods([("s:file:A.java", "s", "A.java", "java:core", "java", "A", None, 1, 9, 9, 0.0, 0, 0, 0, "web", 4)])
+    assert db.conn.execute("SELECT layer, complexity FROM files_and_methods").fetchall() == [("web", 4)]
