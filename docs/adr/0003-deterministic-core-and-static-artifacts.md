@@ -24,7 +24,7 @@ streamed into a language model.
 3. **Zero live backend at demo time:** `engine/exporter.py` writes two static
    artifacts (`report.json` and `code_snippets.json`) per repository under
    `web/public/data/<repo>/`, strictly typed on both sides (`engine/models.py`
-   and `web/src/types/report.ts`).
+   and, through the `engine/ui_export.py` projection, `web/src/types.ts`).
 
 ## Consequences
 

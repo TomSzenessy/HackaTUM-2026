@@ -1,6 +1,6 @@
-# ArchJudge
+# checkGPT
 <!-- repoctl:description -->
-ArchJudge — Deterministic codebase architecture visualizer and LLM judge for CHECK24 HackaTUM: tree-sitter AST parsing, NetworkX Tarjan cycles, DuckDB forensics, selective embeddings, and a zero-backend React + Cytoscape.js interactive UI.
+checkGPT — Deterministic codebase architecture visualizer and LLM judge for CHECK24 HackaTUM: tree-sitter AST parsing, NetworkX Tarjan cycles, DuckDB forensics, selective embeddings, and a zero-backend React interactive UI.
 <!-- /repoctl:description -->
 
 ## Quick start
@@ -11,7 +11,8 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r engin
 .venv/bin/pytest -v engine/tests/
 
 # 2. Analyze any Java/TypeScript Git repository offline (optional --baseline-date for Pre/Post-March 2025 diff):
-.venv/bin/python -m engine.run --repo /path/to/Artemis --out web/public/data/artemis --baseline-date 2025-02-28 --no-llm
+.venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --baseline-date 2025-02-28 --no-llm
+.venv/bin/python -m engine.ui_export --report /tmp/out/artemis/report.json --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
 
 # 3. Launch the zero-backend interactive UI (ships with 3 flagship repos ready to explore):
 cd web && npm install && npm run dev
@@ -21,12 +22,12 @@ make verify
 ```
 <!-- /repoctl:quickstart -->
 <!-- repoctl:project-readme -->
-> Project initialized: **ArchJudge** (`web`). Built for the **CHECK24 HackaTUM**
+> Project initialized: **checkGPT** (`web`). Built for the **CHECK24 HackaTUM**
 > challenge (*"Visualise and judge a codebase"*).
 
 ## About
 
-**ArchJudge** visualizes and judges large (300k+ LOC) Java and TypeScript
+**checkGPT** visualizes and judges large (300k+ LOC) Java and TypeScript
 codebases by comparing **Intended Architecture** (folder hierarchy, layering
 rules, and existing `ArchUnit` rules) against **Actual Architecture** (real
 AST dependency graphs, Git co-change coupling, and selective semantic
@@ -43,8 +44,8 @@ embeddings).
 2. **Actionability Over Noise:** Ruthlessly ranks every detected issue into the
    Top 5–10 highest-impact findings instead of a 500-warning dump.
 3. **End-to-End Traceability:** Clicking any finding highlights its exact
-   nodes/edges in the interactive Cytoscape.js graph and opens the code viewer
-   drawer auto-scrolled to `file:start_line-end_line`.
+   modules and edges on the layered architecture map and opens its case file
+   with the cited `file:start_line-end_line` highlighted.
 4. **Zero Live Backend at Demo Time:** The offline Python engine exports static
    `report.json` + `code_snippets.json` bundles under `web/public/data/<repo>/`
    which the React UI loads directly.
@@ -57,7 +58,7 @@ embeddings).
 - [`VISION.md`](./VISION.md) — product direction, constraints, and success evidence.
 - [`docs/STACK-DECISION.md`](./docs/STACK-DECISION.md) — stack rationale (`engine/` + `web/`).
 - [`docs/architecture/engine.md`](./docs/architecture/engine.md) — deterministic Python pipeline, DuckDB 4-table schema, Gatekeeper embeddings, and Snapshot Diff.
-- [`docs/architecture/web.md`](./docs/architecture/web.md) — React + Cytoscape.js split-screen UI and static output contract.
+- [`docs/architecture/web.md`](./docs/architecture/web.md) — checkGPT editorial UI, routes, and the web data contract.
 - [`docs/adr/0003-deterministic-core-and-static-artifacts.md`](./docs/adr/0003-deterministic-core-and-static-artifacts.md) — ADR for the deterministic core & static artifact seam.
 - [`LICENSE`](./LICENSE) — MIT license.
 

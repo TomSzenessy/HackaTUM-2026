@@ -3,13 +3,13 @@
 <!-- index: operate | Accepted product direction, constraints, and success evidence | Starting a project or making a high-impact scope decision. -->
 
 Status: accepted
-Project: ArchJudge
+Project: checkGPT
 Owner: TomSzenessy
 Date: 2026-11-28
 
 ## Outcome
 
-ArchJudge is a codebase architecture visualizer and judge built for the CHECK24
+checkGPT is a codebase architecture visualizer and judge built for the CHECK24
 HackaTUM challenge ("Visualise and judge a codebase", targeting `ls1intum/Artemis`
 and two other 300k+ LOC repositories). A newcomer can grasp a 300k+ LOC system's
 intended vs. actual architecture in under 60 seconds, inspect the Top 5–10
@@ -57,5 +57,5 @@ source code.
   produce byte-identical `determinism_hash` values and populate all 4 DuckDB
   tables (`files_and_methods`, `dependency_edges`, `commit_history`, `vectors`).
 - Clicking any finding in the UI highlights its `affected_nodes` and
-  `affected_edges` in Cytoscape.js and opens the syntax-highlighted code viewer
+  `affected_edges` on the architecture map and opens the syntax-highlighted code viewer
   scrolled to `start_line–end_line`.

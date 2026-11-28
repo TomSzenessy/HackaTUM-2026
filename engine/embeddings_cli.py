@@ -121,7 +121,7 @@ def _cmd_test_live(
         f"vs. ParcelShippingService = {sim_shipping}"
     )
 
-    with tempfile.TemporaryDirectory(prefix="archjudge_emb_live_") as tmp:
+    with tempfile.TemporaryDirectory(prefix="checkgpt_emb_live_") as tmp:
         tmp_path = Path(tmp)
         repo = tmp_path / "demo_repo"
         repo.mkdir()
@@ -309,7 +309,7 @@ public class TrackingController {
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="ArchJudge DuckDB Embeddings Database CLI")
+    parser = argparse.ArgumentParser(description="checkGPT DuckDB Embeddings Database CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_stats = sub.add_parser("stats", help="Show vector table counts and dimensions")

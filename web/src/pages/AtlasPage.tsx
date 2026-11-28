@@ -1,0 +1,673 @@
+import { useEffect, useMemo, useState } from 'react'
+import type { RepoBundle, Route } from '../types'
+import { ArchitectureMap } from '../components/ArchitectureMap'
+import { ModuleFileMap } from '../components/ModuleFileMap'
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowUpRightIcon,
+  CloseIcon,
+  FileIcon,
+  LayersIcon,
+} from '../components/Icons'
+import { SeverityMark } from '../components/Primitives'
+import {
+  basename,
+  categoryShort,
+  cn,
+  dirname,
+  formatNumber,
+  healthTone,
+  lowerFirst,
+} from '../lib/format'
+import { useKeydown } from '../lib/hooks'
+
+interface AtlasPageProps {
+  bundle: RepoBundle
+  initialModuleId?: string
+  navigate: (route: Route) => void
+}
+
+export function AtlasPage({ bundle, initialModuleId, navigate }: AtlasPageProps) {
+  const { report, summary } = bundle
+  const { graph } = report
+  const initial = graph.modules.find((module) => module.id === initialModuleId)?.id ?? null
+  const [selectedModuleId, setSelectedModuleId] = useState<string | null>(initial)
+  const [fileView, setFileView] = useState(false)
+  const [selectedFileId, setSelectedFileId] = useState<string | null>(null)
+
+  const selectedModule = graph.modules.find((module) => module.id === selectedModuleId) ?? null
+  const selectedFile = graph.files.find((file) => file.id === selectedFileId) ?? null
+  const moduleFiles = useMemo(
+    () => graph.files.filter((file) => file.module_id === selectedModuleId),
+    [graph.files, selectedModuleId]
+  )
+
+  useEffect(() => {
+    setSelectedModuleId(initial)
+    setFileView(false)
+    setSelectedFileId(null)
+  }, [initial])
+
+  useKeydown(
+    (event) => {
+      if (event.key === 'Escape') {
+        if (selectedFileId) {
+          setSelectedFileId(null)
+        } else if (selectedModuleId) {
+          setSelectedModuleId(null)
+          setFileView(false)
+        }
+      }
+    },
+    [selectedFileId, selectedModuleId]
+  )
+
+  const markedCount = graph.edges.filter(
+    (edge) => edge.is_cycle || edge.is_layer_violation || edge.edge_type === 'co_change_hidden'
+  ).length
+  const weakest = [...graph.modules].sort((a, b) => a.health_score - b.health_score).slice(0, 4)
+
+  function selectModule(moduleId: string) {
+    if (moduleId === selectedModuleId) {
+      setSelectedModuleId(null)
+      setFileView(false)
+      setSelectedFileId(null)
+      return
+    }
+    setSelectedModuleId(moduleId)
+    setFileView(false)
+    setSelectedFileId(null)
+  }
+
+  function unfoldFiles(moduleId: string, fileId?: string) {
+    setSelectedModuleId(moduleId)
+    setFileView(true)
+    const firstFile = [...graph.files]
+      .filter((file) => file.module_id === moduleId)
+      .sort((a, b) => b.hotspot_score - a.hotspot_score)[0]
+    setSelectedFileId(fileId ?? firstFile?.id ?? null)
+  }
+
+  function selectFile(fileId: string) {
+    setFileView(true)
+    setSelectedFileId(fileId)
+  }
+
+  const selectedModuleFileFindings = selectedFile
+    ? report.findings.filter((finding) =>
+        finding.evidence_refs.some((ref) => ref.file_path === selectedFile.path)
+      )
+    : []
+
+  return (
+    <main className="page atlas-page">
+      <header className="atlas-head">
+        <div className="atlas-head__copy">
+          <div className="eyebrow-row">
+            <span className="eyebrow">System atlas / {summary.snapshot_label}</span>
+            <span className="atlas-head__note">
+              <span className="status-dot status-dot--quiet" /> interactive plate
+            </span>
+          </div>
+          <h1>
+            Every module. <em>Every seam.</em>
+          </h1>
+          <p>
+            Layers read top to bottom. Marked edges are the only anomalies — everything
+            else is a clean import. Select a module to open its dossier.
+          </p>
+        </div>
+        <div className="atlas-head__stats">
+          <div>
+            <span className="atlas-stat__value">{String(graph.modules.length).padStart(2, '0')}</span>
+            <span className="atlas-stat__label">Modules</span>
+          </div>
+          <div>
+            <span className="atlas-stat__value">
+              {String(
+                graph.edges.filter(
+                  (edge) =>
+                    graph.modules.some((module) => module.id === edge.source_id) &&
+                    graph.modules.some((module) => module.id === edge.target_id)
+                ).length
+              ).padStart(2, '0')}
+            </span>
+            <span className="atlas-stat__label">Couplings</span>
+          </div>
+          <div>
+            <span className="atlas-stat__value is-accent">{String(markedCount).padStart(2, '0')}</span>
+            <span className="atlas-stat__label">Marked</span>
+          </div>
+        </div>
+      </header>
+
+      <div className="atlas-toolbar">
+        <div className="atlas-breadcrumb">
+          <button
+            type="button"
+            className={cn('atlas-crumb', !selectedModule && 'is-active')}
+            onClick={() => {
+              setSelectedModuleId(null)
+              setFileView(false)
+              setSelectedFileId(null)
+            }}
+          >
+            All modules
+          </button>
+          {selectedModule && (
+            <>
+              <span className="atlas-breadcrumb__slash">/</span>
+              <button
+                type="button"
+                className={cn('atlas-crumb', !fileView && 'is-active')}
+                onClick={() => {
+                  setFileView(false)
+                  setSelectedFileId(null)
+                }}
+              >
+                {selectedModule.name}
+              </button>
+            </>
+          )}
+          {fileView && selectedModule && (
+            <>
+              <span className="atlas-breadcrumb__slash">/</span>
+              <span className="atlas-crumb is-current">files</span>
+            </>
+          )}
+        </div>
+
+        <div className="atlas-controls">
+          <div className="segmented" role="group" aria-label="Atlas view">
+            <button
+              type="button"
+              className={cn(!fileView && 'is-active')}
+              onClick={() => {
+                setFileView(false)
+                setSelectedFileId(null)
+              }}
+            >
+              <LayersIcon size={13} />
+              Modules
+            </button>
+            <button
+              type="button"
+              className={cn(fileView && 'is-active')}
+              onClick={() => {
+                if (selectedModule && moduleFiles.length) {
+                  const firstFile = [...moduleFiles].sort(
+                    (a, b) => b.hotspot_score - a.hotspot_score
+                  )[0]
+                  setFileView(true)
+                  setSelectedFileId(firstFile?.id ?? null)
+                }
+              }}
+              disabled={!selectedModule || moduleFiles.length === 0}
+              title={!selectedModule ? 'Select a module first' : undefined}
+            >
+              <FileIcon size={13} />
+              Files
+            </button>
+          </div>
+          {selectedModule && (
+            <button
+              type="button"
+              className="toolbar-clear"
+              onClick={() => {
+                setSelectedModuleId(null)
+                setFileView(false)
+                setSelectedFileId(null)
+              }}
+            >
+              Clear
+              <CloseIcon size={12} />
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="atlas-layout">
+        <section className={cn('atlas-stage', fileView && 'is-file-view')}>
+          {fileView && selectedModule ? (
+            <ModuleFileMap
+              module={selectedModule}
+              files={graph.files}
+              edges={graph.edges}
+              selectedFileId={selectedFileId}
+              onSelectFile={selectFile}
+              height={520}
+            />
+          ) : (
+            <ArchitectureMap
+              modules={graph.modules}
+              edges={graph.edges}
+              findings={report.findings}
+              selectedModuleId={selectedModuleId}
+              onSelectModule={selectModule}
+              height={520}
+            />
+          )}
+        </section>
+
+        <aside className="atlas-inspector" aria-label="Inspector">
+          {selectedFile ? (
+            <FileInspector
+              file={selectedFile}
+              moduleName={
+                graph.modules.find((module) => module.id === selectedFile.module_id)?.name ?? ''
+              }
+              onBack={() => setSelectedFileId(null)}
+              relatedFindings={selectedModuleFileFindings}
+              onOpenFinding={(findingId) =>
+                navigate({ repo: summary.slug, name: 'finding', findingId })
+              }
+            />
+          ) : selectedModule ? (
+            <ModuleInspector
+              module={selectedModule}
+              files={moduleFiles}
+              findings={report.findings}
+              onClose={() => {
+                setSelectedModuleId(null)
+                setFileView(false)
+              }}
+              onUnfold={() => unfoldFiles(selectedModule.id)}
+              onSelectFile={(fileId) => unfoldFiles(selectedModule.id, fileId)}
+              onOpenFinding={(findingId) =>
+                navigate({ repo: summary.slug, name: 'finding', findingId })
+              }
+            />
+          ) : (
+            <GuideInspector
+              modules={weakest}
+              findings={report.findings}
+              onSelectModule={selectModule}
+            />
+          )}
+        </aside>
+      </div>
+
+      <footer className="atlas-foot">
+        <span>
+          <span className="status-dot status-dot--quiet" />
+          Node health is normalized 0–100. Colored lines are computed from imports and git
+          co-change.
+        </span>
+        <button
+          type="button"
+          className="text-action text-action--small"
+          onClick={() => navigate({ repo: summary.slug, name: 'findings' })}
+        >
+          Open findings
+          <ArrowUpRightIcon size={13} />
+        </button>
+      </footer>
+    </main>
+  )
+}
+
+function GuideInspector({
+  modules,
+  findings,
+  onSelectModule,
+}: {
+  modules: RepoBundle['report']['graph']['modules']
+  findings: RepoBundle['report']['findings']
+  onSelectModule: (id: string) => void
+}) {
+  return (
+    <div className="inspector inspector--guide">
+      <header className="inspector__head">
+        <span className="eyebrow">Inspector</span>
+        <span className="mono muted">no selection</span>
+      </header>
+      <div className="inspector__scroll">
+        <div className="guide-intro">
+          <span className="eyebrow">Reading key</span>
+          <h2>
+            Follow the flow.
+            <br />
+            <em>Notice what breaks it.</em>
+          </h2>
+          <p>
+            Each horizontal band is a layer. Solid grey lines are declared imports;
+            everything colored is a structural exception worth a closer look.
+          </p>
+        </div>
+
+        <div className="guide-key">
+          <div className="guide-key__row">
+            <span className="guide-key__node">
+              <span className="health-dot good" />
+            </span>
+            <span>
+              <strong>Node</strong>
+              health dot, LOC and fan-in / out
+            </span>
+          </div>
+          <div className="guide-key__row">
+            <span className="guide-key__line guide-key__line--cycle" />
+            <span>
+              <strong>Cycle</strong>
+              reciprocal import path
+            </span>
+          </div>
+          <div className="guide-key__row">
+            <span className="guide-key__line guide-key__line--layer" />
+            <span>
+              <strong>Layer break</strong>
+              skips a declared boundary
+            </span>
+          </div>
+          <div className="guide-key__row">
+            <span className="guide-key__line guide-key__line--cochange" />
+            <span>
+              <strong>Co-change</strong>
+              git history, not imports
+            </span>
+          </div>
+        </div>
+
+        <div className="guide-weakest">
+          <div className="guide-weakest__head">
+            <span className="eyebrow">Lowest health</span>
+            <span className="mono">open</span>
+          </div>
+          {modules.map((module) => (
+            <button
+              type="button"
+              key={module.id}
+              className="weak-module"
+              onClick={() => onSelectModule(module.id)}
+            >
+              <span className={cn('health-dot', healthTone(module.health_score))} />
+              <span className="weak-module__name">{module.name}</span>
+              <span className="weak-module__layer">{lowerFirst(module.layer)}</span>
+              <span className="weak-module__score">{module.health_score}</span>
+              <ArrowUpRightIcon size={13} />
+            </button>
+          ))}
+        </div>
+
+        <div className="guide-note">
+          <SeverityMark severity="critical" withLabel={false} />
+          <span>
+            {findings.filter((finding) => finding.severity === 'critical').length} critical
+            finding
+            {findings.filter((finding) => finding.severity === 'critical').length === 1 ? '' : 's'}{' '}
+            in this snapshot. Critical nodes are marked with a count.
+          </span>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ModuleInspector({
+  module,
+  files,
+  findings,
+  onClose,
+  onUnfold,
+  onSelectFile,
+  onOpenFinding,
+}: {
+  module: RepoBundle['report']['graph']['modules'][number]
+  files: RepoBundle['report']['graph']['files']
+  findings: RepoBundle['report']['findings']
+  onClose: () => void
+  onUnfold: () => void
+  onSelectFile: (fileId: string) => void
+  onOpenFinding: (id: string) => void
+}) {
+  const sortedFiles = [...files].sort((a, b) => b.hotspot_score - a.hotspot_score)
+  const related = findings.filter((finding) =>
+    finding.affected_node_ids.includes(module.id)
+  )
+
+  return (
+    <div className="inspector inspector--module">
+      <header className="inspector__head">
+        <span className="eyebrow">Module / {lowerFirst(module.layer)}</span>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Clear selection">
+          <CloseIcon size={15} />
+        </button>
+      </header>
+      <div className="inspector__scroll">
+        <div className="module-intro">
+          <h2>{module.name}</h2>
+          <p>{module.full_name}</p>
+        </div>
+
+        <div className="module-health">
+          <div className="module-health__value">
+            <span className={cn('health-dot', healthTone(module.health_score))} />
+            {module.health_score}
+            <span>/100</span>
+          </div>
+          <span className="module-health__label">module health</span>
+          <div className="module-health__track">
+            <span
+              className={cn('module-health__fill', `is-${healthTone(module.health_score)}`)}
+              style={{ width: `${module.health_score}%` }}
+            />
+          </div>
+        </div>
+
+        <dl className="module-metrics">
+          <div>
+            <dt>LOC</dt>
+            <dd>{formatNumber(module.loc)}</dd>
+          </div>
+          <div>
+            <dt>Files</dt>
+            <dd>{module.file_count}</dd>
+          </div>
+          <div>
+            <dt>Fan in / out</dt>
+            <dd>{module.fan_in} / {module.fan_out}</dd>
+          </div>
+          <div>
+            <dt>Avg. churn</dt>
+            <dd>{module.avg_churn.toFixed(1)}</dd>
+          </div>
+        </dl>
+
+        <div className="module-flags">
+          <span className={cn('archunit-flag', module.has_archunit_rule && 'is-enforced')}>
+            <span className="archunit-flag__mark">A</span>
+            {module.has_archunit_rule ? 'ArchUnit enforced' : 'No ArchUnit rule'}
+          </span>
+          <span className="module-flags__layer">{module.layer}</span>
+        </div>
+
+        <div className="module-files">
+          <div className="module-files__head">
+            <span className="eyebrow">Key files</span>
+            <span className="mono">{module.file_count} total</span>
+          </div>
+          {sortedFiles.length ? (
+            <div className="module-file-list">
+              {sortedFiles.map((file) => (
+                <button
+                  type="button"
+                  key={file.id}
+                  className="module-file-row"
+                  onClick={() => onSelectFile(file.id)}
+                  title={file.path}
+                >
+                  <span className="module-file-row__top">
+                    <span className="module-file-row__name">{basename(file.path)}</span>
+                    <span className={cn('health-dot', healthTone(100 - file.hotspot_score))} />
+                  </span>
+                  <span className="module-file-row__path">{dirname(file.path)}</span>
+                  <span className="module-file-row__meta">
+                    <span>{formatNumber(file.loc)} LOC</span>
+                    <span className="module-file-row__hotspot">
+                      <span className="hotspot-label">H</span>
+                      {file.hotspot_score}
+                    </span>
+                    <span
+                      className={cn('test-dot', file.has_test_file && 'has-test')}
+                      title={file.has_test_file ? 'Has test file' : 'No test file'}
+                    />
+                  </span>
+                  <span className="module-file-row__track" aria-hidden>
+                    <span style={{ width: `${file.hotspot_score}%` }} />
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <p className="inspector-empty">No sampled files for this module.</p>
+          )}
+        </div>
+
+        {related.length > 0 && (
+          <div className="module-related">
+            <span className="eyebrow">Linked findings</span>
+            {related.slice(0, 2).map((finding) => (
+              <button
+                type="button"
+                key={finding.id}
+                className="module-related__row"
+                onClick={() => onOpenFinding(finding.id)}
+              >
+                <span className="module-related__rank">
+                  {String(finding.rank).padStart(2, '0')}
+                </span>
+                <span>{finding.title}</span>
+                <ArrowUpRightIcon size={13} />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+      <footer className="inspector__foot">
+        <button
+          type="button"
+          className="primary-button primary-button--wide"
+          onClick={onUnfold}
+          disabled={!sortedFiles.length}
+        >
+          Unfold {sortedFiles.length} file{sortedFiles.length === 1 ? '' : 's'}
+          <ArrowRightIcon size={15} />
+        </button>
+      </footer>
+    </div>
+  )
+}
+
+function FileInspector({
+  file,
+  moduleName,
+  onBack,
+  relatedFindings,
+  onOpenFinding,
+}: {
+  file: RepoBundle['report']['graph']['files'][number]
+  moduleName: string
+  onBack: () => void
+  relatedFindings: RepoBundle['report']['findings']
+  onOpenFinding: (id: string) => void
+}) {
+  return (
+    <div className="inspector inspector--file">
+      <header className="inspector__head">
+        <button type="button" className="back-link back-link--small" onClick={onBack}>
+          <span className="back-link__arrow">←</span> {moduleName}
+        </button>
+        <span className="file-inspector__tag">file lens</span>
+      </header>
+      <div className="inspector__scroll">
+        <div className="module-intro file-intro">
+          <span className="eyebrow">File / {file.language}</span>
+          <h2>{basename(file.path)}</h2>
+          <p className="file-intro__path">{dirname(file.path)}</p>
+        </div>
+
+        <div className="file-hotspot">
+          <div className="file-hotspot__head">
+            <span className="eyebrow">Hotspot score</span>
+            <span className="file-hotspot__value">{file.hotspot_score}</span>
+          </div>
+          <div className="file-hotspot__track">
+            <span style={{ width: `${file.hotspot_score}%` }} />
+          </div>
+          <span className="file-hotspot__note">
+            {file.hotspot_score >= 75
+              ? 'High churn and high reach — inspect carefully.'
+              : 'Moderate churn; not a primary hotspot.'}
+          </span>
+        </div>
+
+        <dl className="module-metrics file-metrics">
+          <div>
+            <dt>LOC</dt>
+            <dd>{formatNumber(file.loc)}</dd>
+          </div>
+          <div>
+            <dt>LCOM</dt>
+            <dd>{file.lcom.toFixed(2)}</dd>
+          </div>
+          <div>
+            <dt>Fan in</dt>
+            <dd>{file.fan_in}</dd>
+          </div>
+          <div>
+            <dt>Fan out</dt>
+            <dd>{file.fan_out}</dd>
+          </div>
+          <div>
+            <dt>Churn</dt>
+            <dd>{file.churn}</dd>
+          </div>
+          <div>
+            <dt>Tests</dt>
+            <dd className={cn(file.has_test_file ? 'is-positive' : 'is-negative')}>
+              {file.has_test_file ? 'present' : 'missing'}
+            </dd>
+          </div>
+        </dl>
+
+        <div className="file-related">
+          <div className="module-files__head">
+            <span className="eyebrow">Cited in</span>
+            <span className="mono">{relatedFindings.length}</span>
+          </div>
+          {relatedFindings.length ? (
+            relatedFindings.map((finding) => (
+              <button
+                type="button"
+                key={finding.id}
+                className="file-related__row"
+                onClick={() => onOpenFinding(finding.id)}
+              >
+                <span className={cn('file-related__index', `severity-${finding.severity}`)}>
+                  {String(finding.rank).padStart(2, '0')}
+                </span>
+                <span>
+                  <span className="file-related__cat">{categoryShort[finding.category]}</span>
+                  <span className="file-related__title">{finding.title}</span>
+                </span>
+                <ArrowUpRightIcon size={14} />
+              </button>
+            ))
+          ) : (
+            <p className="inspector-empty">
+              This file is not the direct evidence for a finding. Its role is visible in the
+              structural footprint above.
+            </p>
+          )}
+        </div>
+      </div>
+      <footer className="inspector__foot">
+        <button type="button" className="primary-button primary-button--wide" onClick={onBack}>
+          Back to module
+          <ArrowLeftIcon size={14} />
+        </button>
+      </footer>
+    </div>
+  )
+}

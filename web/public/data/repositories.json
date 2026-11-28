@@ -1,0 +1,18 @@
+[
+ {
+  "slug": "artemis",
+  "name": "ls1intum/Artemis",
+  "short_name": "Artemis",
+  "description": "Interactive learning platform for programming exercises, exams and automated assessment.",
+  "languages": [
+   "Java",
+   "TSX",
+   "Typescript"
+  ],
+  "snapshot_label": "d8fc",
+  "overall_score": 67.7,
+  "delta": 0.0,
+  "classification": "mixed",
+  "classification_label": "Mixed signals"
+ }
+]

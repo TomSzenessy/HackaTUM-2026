@@ -3,13 +3,13 @@
 <!-- index: operate | Framework/toolchain decision and rationale | Choosing a project stack or replacing an assumed tool. -->
 
 Status: accepted
-Project: ArchJudge
+Project: checkGPT
 Owner: TomSzenessy
 Date: 2026-11-28
 
 ## Decision
 
-ArchJudge splits cleanly into two surfaces connected by a strict static JSON
+checkGPT splits cleanly into two surfaces connected by a strict static JSON
 artifact contract (`report.json` + `code_snippets.json`):
 
 1. **Analysis Engine (`engine/`):** Python 3.11+ with `tree-sitter-language-pack`
@@ -19,8 +19,9 @@ artifact contract (`report.json` + `code_snippets.json`):
    `subprocess` `git` (fast single-pass `git log` forensics and detached
    `git worktree` snapshot diffs), and the `openai` SDK (OpenAI-compatible
    `temperature=0` LLM Judge and optional EmbeddingGemma 2 endpoint).
-2. **Interactive UI (`web/`):** React 18 + Vite 6 + TypeScript 5.7 (strict) +
-   Tailwind CSS v4 + Cytoscape.js + Lucide icons, loading static JSON bundles
+2. **Interactive UI (`web/`):** checkGPT, React 19 + Vite + strict TypeScript
+   with a hand-written design system and a custom SVG layered architecture map
+   (started from the "Strata" interface design), loading static JSON bundles
    directly from `web/public/data/<repo>/` with zero live backend required at
    demo time.
 
@@ -32,8 +33,8 @@ artifact contract (`report.json` + `code_snippets.json`):
   violation, and rank score is computed deterministically before any model call.
 - **Demo reliability:** Static JSON export decouples expensive 300k+ LOC offline
   analysis from instant browser rendering and repo switching.
-- **Shared contract:** `engine/models.py` (Pydantic v2) and
-  `web/src/types/report.ts` (TypeScript) mirror each other 1:1.
+- **Shared contract:** `engine/models.py` (Pydantic v2) is the native analysis;
+  `engine/ui_export.py` projects it into the web types (`web/src/types.ts`).
 
 ## Options considered
 
@@ -42,9 +43,10 @@ artifact contract (`report.json` + `code_snippets.json`):
   repo builds or dependency resolution.
 - **DuckDB vs. SQLite / Postgres:** DuckDB natively handles analytical queries
   and `DOUBLE[]` embedding arrays in a single embedded file (`analysis.duckdb`).
-- **Cytoscape.js vs. React Flow:** Cytoscape.js natively supports directed graph
-  styling, class-based dim/highlight transitions, and smooth subgraph fitting for
-  module-to-file drill-down.
+- **Custom SVG layered map vs. Cytoscape.js / React Flow:** a force or generic
+  graph turns into a hairball at 20+ modules; a measured top-to-bottom layered
+  plate with distributed edge ports stays readable and keyboard-accessible.
+  Cytoscape.js was used first and replaced for that reason.
 
 ## Confirmation
 

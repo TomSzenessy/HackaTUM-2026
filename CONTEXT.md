@@ -66,7 +66,7 @@ _Avoid_: copying skill or role text into a host directory.
 tier, and a fixed report format, used by the orchestrator for bounded work.
 _Avoid_: persona or ad-hoc prompt.
 
-## ArchJudge domain terms
+## checkGPT domain terms
 
 **Intended Architecture**: the module boundaries and dependency constraints
 implied by folder hierarchy, layer conventions (`web`, `service`, `repository`,
@@ -104,9 +104,9 @@ classifying architectural drift into **Healthy Evolution**, **AI-Induced Decay**
 or **Mixed**.
 
 **Static Output Contract**: the pair of static files (`report.json` +
-`code_snippets.json`) exported under `web/public/data/<repo>/` and shared 1:1
-between `engine/models.py` (Pydantic v2) and `web/src/types/report.ts`
-(TypeScript) so the UI needs zero live backend at demo time.
+`code_snippets.json`) under `web/public/data/<repo>/`, projected from the
+engine's native contract (`engine/models.py`) by `engine/ui_export.py` into the
+web types (`web/src/types.ts`) so the UI needs zero live backend at demo time.
 
 ## Resolution rule
 

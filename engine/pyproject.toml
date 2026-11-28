@@ -1,5 +1,5 @@
 [project]
-name = "archjudge-engine"
+name = "checkgpt-engine"
 version = "0.1.0"
 description = "Deterministic codebase architecture analyzer and LLM judge for CHECK24 HackaTUM"
 requires-python = ">=3.11"

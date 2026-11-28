@@ -1,38 +1,61 @@
 # Interactive Web UI (`web/`)
 
-<!-- index: design | React + Cytoscape.js interactive architecture visualizer, static data contract, and code viewer drawer | Changing the UI layout, Cytoscape graph, overlays, findings panel, code viewer, or static artifact loader. -->
-<!-- covers: web/src/** web/package.json web/vite.config.ts web/index.html web/tsconfig.json web/public/data/repos.json -->
+<!-- index: design | checkGPT editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. -->
+<!-- covers: web/src/** web/package.json web/vite.config.ts web/index.html web/tsconfig.json web/tsconfig.app.json web/tsconfig.node.json web/public/data/** web/scripts/** web/DESIGN.md -->
 
-`web/` is a zero-backend React 18 + Vite 6 + TypeScript (strict) + Tailwind CSS
-v4 + Cytoscape.js single-page application that loads static JSON artifacts
-directly from `web/public/data/`.
+`web/` is checkGPT's zero-backend single-page app: React 19 + Vite + strict
+TypeScript with a hand-written design system (`src/styles.css`, no UI framework)
+and a custom SVG architecture map. It started from the "Strata" interface design
+(rationale in [`web/DESIGN.md`](../../web/DESIGN.md)) and is renamed checkGPT.
+It only reads static JSON from `web/public/data/`; there is no server and no key.
 
-## Static data contract
+## Web data contract
 
-- `web/public/data/repos.json`: manifest powering the Top Bar 3-Repo Switcher.
-- `web/public/data/<repo>/report.json`: validated against
-  `web/src/types/report.ts` (exact 1:1 mirror of `engine/models.py`).
-- `web/public/data/<repo>/code_snippets.json`: map of
-  `{ "<repo_relative_path>": "<full source text>" }` for every file referenced
-  in `report.findings[].evidence_refs`.
+The engine's native `report.json` (`engine/models.py`) is the full analysis.
+The web app reads a smaller, presentation-shaped projection written by
+`engine/ui_export.py` (types in `web/src/types.ts`):
 
-## Component topology
+- `web/public/data/repositories.json` — switcher summaries (slug, name, score, drift class).
+- `web/public/data/<slug>/report.json` — `meta`, `health_scores`, `graph`
+  (at most 28 modules, smaller ones folded into one `other:<layer>` node per layer;
+  the 12 key files per module plus every cited file; module edges, co-change
+  edges, and up to 400 file edges), ranked `findings` with 0–100 `impact_score`,
+  and `snapshot_diff`.
+- `web/public/data/<slug>/code_snippets.json` — full source of every file a
+  finding cites, so every evidence line range resolves.
+
+Regenerate one repository:
+
+```bash
+.venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --no-llm
+.venv/bin/python -m engine.ui_export --report /tmp/out/artemis/report.json \
+  --snippets /tmp/out/artemis/code_snippets.json --repo-root /path/to/Artemis \
+  --slug artemis --name ls1intum/Artemis --description "..." --out web/public/data
+```
+
+## Routes and components
+
+Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<finding>`, `/evolution`.
 
 | File | Responsibility |
 |---|---|
-| `src/types/report.ts` | Strict TypeScript contract mirrored 1:1 from `engine/models.py`. |
-| `src/data/loader.ts` | Fetches `repos.json`, `report.json`, and `code_snippets.json` with structured error propagation. |
-| `src/components/TopBar.tsx` | 3-Repo Switcher, 0–100 Health Scorecard (Overall + Coupling/Cohesion/Modularity/Stability), Determinism SHA-256 + LLM €-cost badge, and Pre/Post-March 2025 Diff toggle. |
-| `src/components/SnapshotDiffBar.tsx` | Expandable Pre- vs. Post-March 2025 comparison banner showing delta KPIs, verdict (`Healthy Evolution` / `AI-Induced Decay` / `Mixed`), and hotspot shifts table. |
-| `src/components/ArchitectureGraph.tsx` | Cytoscape.js graph defaulting to layer-grouped modules; click to inspect, double-click (or button) to drill into files; overlay toggles (`Cycles`, `Violations`, `Hotspots`, `Co-Change`); synced dim/highlight & camera focus on selected finding. |
-| `src/components/FindingsPanel.tsx` | Top 10 Actionable Findings with category filters, `Severity × Reach × Churn` score breakdown, **Deterministic Facts first**, then LLM Judge Diagnosis & Actionable Fix, and clickable `file:start–end` evidence chips. |
-| `src/components/CodeViewerDrawer.tsx` | Auto-opening bottom slide-over code viewer with multi-file evidence tabs, deterministic Java/TS syntax highlighting (`src/utils/highlightCode.ts`), highlighted `start_line–end_line` band, smooth auto-scroll, expand toggle, and `Esc` close. |
-| `src/App.tsx` | Split-screen state orchestrator synchronizing repo selection, finding selection, evidence tab, module drill-down, and overlays. |
+| `src/App.tsx` | Shell, route and `⌘K` wiring, document title. |
+| `src/lib/data.ts` | Cached, de-duplicated loading of `repositories.json` and each repo bundle (respects `BASE_URL`). |
+| `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
+| `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |
+| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files. |
+| `src/pages/FindingsPage.tsx` | Ranked findings index. |
+| `src/pages/CasePage.tsx` | Case file: deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
+| `src/pages/EvolutionPage.tsx` | Baseline vs current drift. |
+| `src/components/ArchitectureMap.tsx` | SVG layered map (frontend → controller → service → repository bands), cycle/violation/co-change edge styles, hover isolate, keyboard focus. |
+| `src/components/CodeViewer.tsx` | Tokenised source with the cited range highlighted and revealed. |
+| `src/components/CommandPalette.tsx` | `⌘K` search across views, findings, modules and repos. |
 
 ## Verification
 
 ```bash
-cd web && npm install
-npm run build    # strict tsc -b && vite build
-npm run dev      # local preview at http://localhost:5173/
+cd web && npm ci
+npm run build                 # strict tsc -b && vite build
+npm run dev                   # http://localhost:4100
+node scripts/qa.mjs           # with the dev server running: every repo, view and case file
 ```

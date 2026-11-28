@@ -56,14 +56,14 @@ itself and this table cannot drift. Edit the line in the document, not here.
 | [`../CONTRIBUTING.md`](../CONTRIBUTING.md) | Human contribution and review flow | A person or agent prepares a branch or pull request. |
 | [`../SECURITY.md`](../SECURITY.md) | Vulnerability disclosure and security contact | A vulnerability or security-sensitive change is involved. |
 | [`../.security/threat-model.md`](../.security/threat-model.md) | STRIDE threat model and accepted trust boundaries | A security-sensitive tool, CI path, or agent permission is reviewed. |
-| [`design.md`](./design.md) | Visual direction, design tokens, and UX principles for ArchJudge | Designing, modifying, or reviewing any UI surface. |
+| [`design.md`](./design.md) | Visual direction, design tokens, and UX principles for checkGPT | Designing, modifying, or reviewing any UI surface. |
 | [`engineering.md`](./engineering.md) | Modular design, single source of truth, dependency, cleanup rules | Code changed, refactored, or reviewed; deep modules. |
 | [`model-integration.md`](./model-integration.md) | Confining a language model inside a product: code decides, the model reads and writes, votes, grounding, shadow mode, measured confidence | code calls a model at runtime or model output reaches a decision |
 | [`security.md`](./security.md) | Secure implementation baseline | Auth, secrets, CI, dependencies, deployment, or untrusted input changes. |
 | [`architecture/README.md`](./architecture/README.md) | Current structure, seams, kit module map, and design rules | Adding a surface, changing dependencies, or locating ownership. |
 | [`architecture/engine.md`](./architecture/engine.md) | Deterministic Python analysis engine, DuckDB schema, scoring, embeddings, diff, and LLM judge | Changing AST parsing, graph rules, DuckDB tables, scoring, embeddings, or snapshot diff. |
-| [`architecture/web.md`](./architecture/web.md) | React + Cytoscape.js interactive architecture visualizer, static data contract, and code viewer drawer | Changing the UI layout, Cytoscape graph, overlays, findings panel, code viewer, or static artifact loader. |
-| [`product/research.md`](./product/research.md) | Comparable architecture analysis tools, design references, and ArchJudge positioning | Scoping features or evaluating architectural visualization trade-offs. |
+| [`architecture/web.md`](./architecture/web.md) | checkGPT editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. |
+| [`product/research.md`](./product/research.md) | Comparable architecture analysis tools, design references, and checkGPT positioning | Scoping features or evaluating architectural visualization trade-offs. |
 
 ### Product, privacy, and launch
 

@@ -1,49 +1,48 @@
 # Visual direction and UX design
 
-<!-- index: design | Visual direction, design tokens, and UX principles for ArchJudge | Designing, modifying, or reviewing any UI surface. -->
-<!-- covers: web/src/index.css web/src/components/TopBar.tsx web/src/components/ArchitectureGraph.tsx web/src/components/FindingsPanel.tsx web/src/components/CodeViewerDrawer.tsx web/src/components/SnapshotDiffBar.tsx -->
+<!-- index: design | Visual direction, design tokens, and UX principles for checkGPT | Designing, modifying, or reviewing any UI surface. -->
+<!-- covers: web/src/styles.css web/src/components/** web/src/pages/** -->
 
 ## Aesthetic direction
 
-**Engineering Instrument (Dark-First).** ArchJudge presents dense architectural
-telemetry (300k+ LOC dependency graphs, Fan-In/LCOM metrics, Git churn, source
-code evidence) with the restraint of a precision developer tool rather than a
-marketing dashboard.
+**Swiss editorial technical archive.** checkGPT reads like a technical journal,
+not a SaaS dashboard: warm paper, ink, one vermilion signal colour, an
+instrument-serif display face, and Geist / Geist Mono for data. Flat panels,
+hairline rules, no gradients, no glow, no card soup. The full four-round
+designer/critic loop that produced this direction (originally named "Strata")
+lives in [`web/DESIGN.md`](../web/DESIGN.md).
 
-- **No decorative clutter:** Zero purple/neon gradients, zero glassmorphism
-  blurs on content cards, zero unranked warning dumps.
-- **Hierarchy:** One primary interactive canvas (Hierarchical Module Graph on
-  the left) paired with one prioritized action queue (Top 10 Findings on the
-  right) and an on-demand slide-over Code Viewer drawer anchored at the bottom.
-- **Evidence-first reading order:** Every finding card renders **Deterministic
-  Facts** above **LLM Judge Diagnosis** and **Actionable Fix**, followed by
-  clickable `file:start–end` evidence chips.
+Non-negotiables:
+
+1. Understand the system in 60 seconds (verdict headline, health instrument, layered plate).
+2. Finding → map → exact source with zero friction (case file puts the cited line next to the claim).
+3. Progressive disclosure: deterministic facts first, judge diagnosis second, fix third.
 
 ## Design tokens
 
-| Role | Token / Value | Usage |
+Defined once as CSS custom properties at the top of `web/src/styles.css`.
+
+| Role | Value | Usage |
 |---|---|---|
-| Ground | `slate-950` (`#020617`) | App background, graph canvas, code viewer |
-| Surface | `slate-900` (`#0f172a`) | Top bar, panel headers, cards, inspector |
-| Hairline border | `slate-800` / `slate-700` | Structural separation without heavy drop shadows |
-| Primary text | `slate-100` (`#f1f5f9`) | Headings, metrics, code identifiers |
-| Secondary text | `slate-400` (`#94a3b8`) | Metadata, labels, captions |
-| Selection & Co-Change | `sky-400` / `sky-500` (`#38bdf8`) | Active selection ring, co-change dashed edges, evidence chips |
-| Cycles & Critical / Decay | `rose-400` / `rose-500` (`#f43f5e`) | Tarjan SCC nodes/edges, critical severity, AI-Induced Decay |
-| Violations & High | `amber-300` / `amber-500` (`#f59e0b`) | Layering & ArchUnit violations, highlighted code band |
-| Healthy & Verified | `emerald-400` / `emerald-500` (`#10b981`) | Healthy scores (≥80), determinism badge, Healthy Evolution |
-| Numerals | `tabular-nums` | All health scores, LOC, Fan-In, LCOM, line numbers, € costs |
+| Paper | `#F2EFE7` · raised `#F8F5EE` · deep `#E4DED1` | Page, panels, plates |
+| Ink | `#141510` · muted `#716D62` · faint `#979083` | Text hierarchy |
+| Signal | vermilion `#E6532D` | Cycles, layer breaks, critical severity |
+| Healthy | moss `#335D46` | Improvements, healthy scores |
+| Hidden coupling | cobalt `#4267C7` | Git co-change edges |
+| Caution | amber `#A97319` | High severity, warnings |
+| Type | Instrument Serif (display), Geist Sans (interface), Geist Mono (evidence) | |
 
-## Interaction & accessibility invariants
+Corners 2–4 px; hover is quiet; numbers are tabular.
 
-- **60-second clarity:** Graph defaults to layer-grouped **Modules** (`client` →
-  `web` → `service` → `repository` → `domain` → `shared`); double-click or click
-  "Drill down" to inspect files with a single-click breadcrumb return.
-- **Synced click-through traceability:** Clicking any finding dims unrelated
-  graph elements, highlights `affected_nodes` and `affected_edges`, fits the
-  subgraph, and opens the Code Viewer drawer auto-scrolled to `start_line`.
-- **Keyboard & motion:** `Esc` closes the code viewer; all interactive controls
-  use native `<button>` / `<select>` with `aria-pressed` / `aria-label`; CSS
-  respects `prefers-reduced-motion: reduce`.
-- **Every screen state:** Explicit skeleton loading state, actionable retry
-  error state, empty category filter state, and missing-snippet fallback state.
+## Architecture map
+
+Four horizontal bands, top to bottom: surface (frontend) → interface
+(controller) → domain (service) → data (repository). Normal imports recede;
+cycles are vermilion dashes, layer breaks solid vermilion, co-change cobalt
+dots. The engine caps the plate at 28 modules and folds the rest into one
+"+N smaller" node per band so the plate stays legible on 300k+ LOC systems.
+
+## Accessibility
+
+Nodes and findings are keyboard focusable, the map honours
+`prefers-reduced-motion`, and text tokens target WCAG AA contrast on paper.

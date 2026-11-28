@@ -178,7 +178,7 @@ def compute_snapshot_diff(
 ) -> SnapshotDiff:
     """Run the exact same deterministic pipeline on `baseline_ref` in a clean temp git worktree."""
     repo_root = repo_root.resolve()
-    with tempfile.TemporaryDirectory(prefix="archjudge_baseline_") as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix="checkgpt_baseline_") as tmp_dir:
         wt_path = Path(tmp_dir) / "baseline"
         subprocess.run(
             ["git", "-C", str(repo_root), "worktree", "add", "--detach", str(wt_path), baseline_ref],

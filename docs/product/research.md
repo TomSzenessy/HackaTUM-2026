@@ -1,6 +1,6 @@
 # Product research and references
 
-<!-- index: design | Comparable architecture analysis tools, design references, and ArchJudge positioning | Scoping features or evaluating architectural visualization trade-offs. -->
+<!-- index: design | Comparable architecture analysis tools, design references, and checkGPT positioning | Scoping features or evaluating architectural visualization trade-offs. -->
 
 ## Target benchmark & reference sources
 
@@ -13,7 +13,7 @@
 2. **ArchUnit (Intended Architecture Rules for Java)** —
    https://www.archunit.org/
    - Industry standard for encoding intended package and layering constraints in
-     Java tests (`noClasses().that().resideInAPackage(...)`). ArchJudge parses
+     Java tests (`noClasses().that().resideInAPackage(...)`). checkGPT parses
      existing ArchUnit rules directly to surface intended-vs-actual violations
      in the dependency graph.
 3. **CodeScene (Behavioral Code Analysis & Change Coupling)** —
@@ -21,7 +21,7 @@
    - Pioneered combining structural complexity with Git churn and temporal
      change coupling ("hotspots" = complexity × churn). Users often note that
      raw hotspot lists still require manual inspection to explain *why* two
-     files couple—ArchJudge pairs deterministic facts with a bounded
+     files couple—checkGPT pairs deterministic facts with a bounded
      `temperature=0` LLM Judge on only the Top 10 findings.
 4. **SonarQube (Static Analysis Baseline)** —
    https://www.sonarsource.com/products/sonarqube/
@@ -35,9 +35,9 @@
      preset layered layouts, class-based dim/highlight transitions, and smooth
      subgraph camera fitting for large software dependency graphs.
 
-## ArchJudge positioning angle
+## checkGPT positioning angle
 
-| Gap in existing tools | ArchJudge solution |
+| Gap in existing tools | checkGPT solution |
 |---|---|
 | 500-warning linter dumps with no prioritization | Ruthless deterministic ranking via `Score = Severity × Reach (Fan-In) × Churn` showing only Top 5–10 findings |
 | Hallucinated LLM architecture reviews over raw code | 100% deterministic Stages 1–5 with SHA-256 `determinism_hash`; LLM receives ONLY Top 10 facts + exact line slices |

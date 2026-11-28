@@ -291,7 +291,7 @@ def main(argv: list[str] | None = None) -> int:
         else ""
     )
     print(
-        f"[archjudge] Analyzed {report.meta.repo_name} ({report.meta.commit_sha}): "
+        f"[checkgpt] Analyzed {report.meta.repo_name} ({report.meta.commit_sha}): "
         f"{report.meta.analyzed_files} files, {report.meta.analyzed_loc:,} LOC, "
         f"{report.meta.analyzed_modules} modules, {len(report.findings)} top findings | "
         f"Health={report.health_scores.overall}/100 | Hash={report.meta.determinism_hash} | "

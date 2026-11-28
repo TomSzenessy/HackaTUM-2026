@@ -19,15 +19,17 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run \
   --out web/public/data/artemis \
   --baseline-date 2025-02-28
 
-# Regenerate the 3 flagship mock datasets + repos.json manifest:
-.venv/bin/python -m engine.mock_data --out-root web/public/data
+# Project a native report into the checkGPT web bundle (see docs/architecture/web.md):
+.venv/bin/python -m engine.ui_export --report <out>/report.json --snippets <out>/code_snippets.json \
+  --repo-root /path/to/Artemis --slug artemis --name ls1intum/Artemis --out web/public/data
 ```
 
 ## Module map
 
 | Module | Responsibility |
 |---|---|
-| `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (1:1 mirror of `web/src/types/report.ts`). |
+| `models.py` | Strict Pydantic v2 contract for `report.json` & `code_snippets.json` (the full native analysis; the web app reads the `ui_export.py` projection). |
+| `ui_export.py` | Projects a native report into the web bundle (`web/src/types.ts`): caps the module plate at 28 (folding the rest per layer), keeps key files per module plus every cited file, normalises impact and hotspot scores to 0–100, and writes `repositories.json`. |
 | `config.py` | Aggressive exclusion lists, concrete layering rules, scoring weights, and LLM € pricing constants. |
 | `filters.py` | Deterministic sorted walker excluding generated code, `node_modules`, `i18n`, `liquibase`, tests; infers intended module & layer; discovers `*Architecture*.java` ArchUnit files. |
 | `parser.py` | `tree-sitter-language-pack` AST parser for Java & TypeScript/TSX extracting packages, imports with line numbers, classes, methods, exact line ranges, LOC, deterministic LCOM (accessors and constructors excluded, so entities are not god classes), and ArchUnit rules. |
@@ -52,5 +54,5 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run \
   `evidence_refs` line windows.
 - `diff.py` always cleans up its temporary `git worktree` and never mutates the
   target repository's working tree.
-- Any schema change in `models.py` must be mirrored in `web/src/types/report.ts`
+- Any schema change in `models.py` that the UI needs must be carried through `ui_export.py` into `web/src/types.ts`
   in the same commit.
