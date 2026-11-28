@@ -166,8 +166,9 @@ job = "issue-reference"
 reason = "validates a pull request event payload and queries the linked issue over the GitHub API; the PR body carries Fixes #N and the workflow checks it once"
 
 [security]
-contact = ""
-private_reporting = ""
+# Private vulnerability reporting (GitHub security advisories) for the repository owner.
+contact = "https://github.com/TomSzenessy/HackaTUM-2026/security/advisories/new"
+private_reporting = "https://github.com/TomSzenessy/HackaTUM-2026/security/advisories/new"
 
 [launch]
 legal_review = "pending"

@@ -2,20 +2,21 @@
 
 <!-- index: design | Vulnerability disclosure and security contact | A vulnerability or security-sensitive change is involved. -->
 
-This repository is a template, not a hosted service. **Initialization gate:**
-replace the contact and response expectations below before public launch.
+This policy covers checkGPT (`TomSzenessy/HackaTUM-2026`): an offline Python
+analysis engine (`engine/`) and a static React viewer (`web/`) with no backend
+and no secrets of its own.
 
-- **Private security contact:** `[REQUIRED: monitored email or private channel]`
-- **Private reporting route:** `[REQUIRED: platform private advisory URL or contact]`
-- **Response owner:** `[REQUIRED: person/team]`
+- **Private security contact:** https://github.com/TomSzenessy/HackaTUM-2026/security/advisories/new
+- **Private reporting route:** https://github.com/TomSzenessy/HackaTUM-2026/security/advisories/new (GitHub private vulnerability reporting)
+- **Response owner:** TomSzenessy (repository owner)
 
 ## Reporting a vulnerability
 
 Do not open a public issue for an unpatched vulnerability, exposed secret,
-personal-data incident, or exploitable dependency. Use the repository owner's
-private security contact or the hosting platform's private vulnerability
-reporting channel. If no private channel exists, ask the owner to establish one
-before public launch.
+personal-data incident, or exploitable dependency. Use GitHub private
+vulnerability reporting for this repository at the link above, or contact the
+repository owner `TomSzenessy` through GitHub. Do not send secrets (including
+the contents of your `.env`) in a report.
 
 Include a minimal description, affected version/commit, reproduction only in a
 private channel, impact, and suggested mitigation. Do not include real secrets,
@@ -40,4 +41,5 @@ private advisory contents; keep the advisory and exploit details out of band.
 Agents use least privilege and must not deploy, rotate production credentials,
 delete data, or publish artifacts without explicit authorization. CI receives
 read-only permissions by default; fork/untrusted changes do not receive secrets.
-See [`docs/security.md`](./docs/security.md) for the engineering threat model.
+See [`.security/threat-model.md`](./.security/threat-model.md) for the checkGPT
+threat model and [`docs/security.md`](./docs/security.md) for the engineering rules.
