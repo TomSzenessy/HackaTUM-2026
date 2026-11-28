@@ -70,13 +70,26 @@ _Avoid_: persona or ad-hoc prompt.
 
 **Intended Architecture**: the module boundaries and dependency constraints
 implied by folder hierarchy, layer conventions (`web`, `service`, `repository`,
-`domain`, `client`, `shared`), and existing `ArchUnit` rules.
+`domain`, `client`, `shared`), and existing `ArchUnit` rules. In code it is an
+`IntendedArchitecture` (`engine/intended/`): rules plus an intended graph in the
+shape of the actual one, mapped onto the actual modules (`resolved_module_graph`),
+checked against it per file edge by `compare_architectures`.
+
+**Intended-architecture provider**: an `IntendedSource` that reads one kind of
+declaration (ArchUnit tests, the layer convention, Markdown docs, later TypeScript
+boundary configs) into language-neutral `IntendedRule`s with selectors (layer,
+package, path glob, module). Rules from docs are not enforced: they shape the
+intended graph but never flag an edge. _Avoid_: rule parser, when the rules are not read from a file.
+
+**Intended-architecture metric**: an `IntendedMetric` that writes a named number
+onto intended-graph edges or nodes after all providers ran; it may read the
+actual graph.
 
 **Actual Architecture**: the real directed dependency graph resolved from AST
 imports combined with Git co-change coupling and selective semantic embeddings.
 
 **Deterministic Spine**: Stages 1–5 of `engine/` (filtering, AST parsing,
-dependency graph, Tarjan cycles, layering/ArchUnit rules, Git forensics,
+dependency graph, Tarjan cycles, intended-architecture comparison, Git forensics,
 DuckDB storage, and `Score = Severity × Reach × Churn` ranking) that execute
 with zero LLM calls and emit a reproducible SHA-256 `determinism_hash`.
 

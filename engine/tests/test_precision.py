@@ -118,8 +118,15 @@ def test_single_build_unit_keeps_package_modules(tmp_path: Path) -> None:
 
 
 def test_module_api_rule_is_read_from_archunit_hierarchy(tmp_path: Path) -> None:
-    from engine.graph import check_module_api_violation
+    from engine.intended.adapters import from_module_api_rule
+    from engine.intended.compare import first_violation
+    from engine.intended.model import FileFacts
     from engine.parser import extract_module_api_rules
+
+    def check_module_api_violation(src_pkg: str, tgt_pkg: str, tgt_class: str, rules) -> str | None:
+        src, tgt = FileFacts("S.java", "unknown", src_pkg, "S"), FileFacts("T.java", "unknown", tgt_pkg, tgt_class)
+        hit = first_violation([from_module_api_rule(r) for r in rules], src, tgt)
+        return hit.message if hit else None
 
     arch = tmp_path / "src/test/java/a/arch"
     arch.mkdir(parents=True)

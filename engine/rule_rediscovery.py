@@ -22,8 +22,9 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from engine.filters import discover_source_files
-from engine.graph import GraphAnalysis, build_dependency_graph
-from engine.parser import ModuleApiRule, ParsedFile, extract_archunit_rules, extract_module_api_rules, parse_source_file
+from engine.graph import GraphAnalysis
+from engine.intended import IntendedContext, analyze_architecture
+from engine.parser import ModuleApiRule, ParsedFile, parse_source_file
 
 INTERNAL_HINTS = ("service", "repository", "web", "internal", "impl", "config")
 
@@ -112,8 +113,8 @@ def main(argv: list[str] | None = None) -> int:
     repo = args.repo.resolve()
     archunit: list[Path] = []
     parsed = [parse_source_file(sf) for sf in discover_source_files(repo, archunit_out=archunit)]
-    rules = extract_module_api_rules(archunit, repo)
-    graph = build_dependency_graph(parsed, archunit_rules=extract_archunit_rules(archunit, repo), module_api_rules=rules)
+    graph, intended, _ = analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))
+    rules = [r for r in intended.declared_origins() if isinstance(r, ModuleApiRule)]
     result = rediscover(parsed, graph, rules)
     if args.json:
         args.json.write_text(json.dumps(result, indent=1) + "\n", encoding="utf-8")

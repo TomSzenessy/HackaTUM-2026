@@ -27,11 +27,17 @@ from engine.embeddings import (
 from engine.exporter import collect_code_snippets, export_static_artifacts
 from engine.filters import discover_doc_files, discover_source_files
 from engine.git_forensics import analyze_git_history
-from engine.graph import build_dependency_graph
 from engine.judge import run_llm_judge
 from engine.roles import classify_roles
 from engine.models import ArchitectureReport, ReportMeta
-from engine.parser import extract_archunit_rules, extract_module_api_rules, parse_source_file
+from engine.graph import build_dependency_graph
+from engine.intended import IntendedContext, build_intended_graph, compare_architectures
+from engine.intended.storage import (
+    edge_rule_names,
+    intended_module_edge_rows,
+    intended_rule_rows,
+)
+from engine.parser import parse_source_file
 from engine.scoring import (
     apply_precision_gate,
     build_architecture_graph,
@@ -73,16 +79,21 @@ def run_pipeline(
     archunit_files: list[Path] = []
     source_files = discover_source_files(repo_root, archunit_out=archunit_files)  # one walk (#30)
     doc_files = discover_doc_files(repo_root)
-    archunit_rules = extract_archunit_rules(archunit_files, repo_root)
-    module_api_rules = extract_module_api_rules(archunit_files, repo_root)
 
     # Stage 2: Deterministic AST parsing (tree-sitter-language-pack)
     parsed_files = [parse_source_file(sf) for sf in source_files]
 
-    # Stage 3: Dependency graph, Fan-In/Out, Tarjan SCC cycles, layering & ArchUnit checks
-    graph = build_dependency_graph(
-        parsed_files, archunit_rules=archunit_rules, module_api_rules=module_api_rules
+    # Stage 3: actual dependency graph (Fan-In/Out, Tarjan SCC cycles), intended architecture
+    # (ArchUnit, module API, layering, docs) mapped onto the actual modules, and the per-edge rule check (#39)
+    graph = build_dependency_graph(parsed_files)  # actual: imports only
+    intended = build_intended_graph(  # intended: rules from providers, mapped onto the actual modules
+        repo_root,
+        parsed_files,
+        IntendedContext(archunit_files=archunit_files, doc_files=[path for _, path in doc_files]),
+        actual=graph,
     )
+    comparison = compare_architectures(intended, graph)  # also flags the violating edges on `graph`
+    declared_rules = intended.declared_origins()
 
     # Stage 4: Git forensics (churn + hidden co-change coupling)
     tracked_set = {pf.source.rel_path for pf in parsed_files}
@@ -95,7 +106,7 @@ def run_pipeline(
         max_commits=max_commits,
     )
 
-    # Persist into single embedded DuckDB (4 tables) + run Phase 3 Gatekeeper, Commit Clustering & File Inspector
+    # Persist into single embedded DuckDB (core + intended-architecture tables) + run Phase 3 Gatekeeper, Commit Clustering & File Inspector
     extra_findings = []
     file_inspections = {}
     db = AnalysisDB(db_file)
@@ -107,6 +118,8 @@ def run_pipeline(
             fan_in = graph.file_fan_in.get(rel, 0)
             fan_out = graph.file_fan_out.get(rel, 0)
             churn = git_data.file_churn.get(rel, 0)
+            layer = pf.source.layer
+            file_complexity = sum(m.complexity for m in pf.methods) or 1
             fm_rows.append(
                 (
                     f"{snapshot}:file:{rel}",
@@ -123,6 +136,8 @@ def run_pipeline(
                     fan_in,
                     fan_out,
                     churn,
+                    layer,
+                    file_complexity,
                 )
             )
             for idx, m in enumerate(pf.methods):
@@ -142,10 +157,13 @@ def run_pipeline(
                         fan_in,
                         fan_out,
                         churn,
+                        layer,
+                        m.complexity,
                     )
                 )
         db.insert_files_and_methods(fm_rows)
 
+        broken = edge_rule_names(comparison)
         edge_rows = [
             (
                 snapshot,
@@ -157,10 +175,15 @@ def run_pipeline(
                 e.is_cycle,
                 e.is_layer_violation,
                 e.is_archunit_violation,
+                e.rule_violated,
+                *broken.get((e.source_file, e.target_file), (None, None)),
             )
             for e in graph.edges
         ]
         db.insert_dependency_edges(edge_rows)
+        # Intended architecture: its rules and its graph mapped onto the actual modules (#39)
+        db.insert_intended_rules(intended_rule_rows(snapshot, intended))
+        db.insert_intended_module_edges(intended_module_edge_rows(snapshot, intended))
         db.insert_commit_history(git_data.commit_rows)
 
         if enable_embeddings:
@@ -215,7 +238,7 @@ def run_pipeline(
     health_scores = compute_health_scores(parsed_files, graph, git_data)
     arch_graph = build_architecture_graph(parsed_files, graph, git_data)
     det_hash = compute_determinism_hash(
-        parsed_files, graph, det_findings, git_data, health_scores, archunit_rules + module_api_rules
+        parsed_files, graph, det_findings, git_data, health_scores, declared_rules
     )
 
     # Stage 6: LLM Judge (ONLY Top K findings + exact code slices)
@@ -243,7 +266,7 @@ def run_pipeline(
             llm_input_tokens=judge_result.input_tokens,
             llm_output_tokens=judge_result.output_tokens,
             llm_cost_eur=judge_result.cost_eur,
-            archunit_rules_detected=len(archunit_rules) + len(module_api_rules),
+            archunit_rules_detected=len(declared_rules),
             import_resolution=graph.import_resolution,
             generated_at=datetime.now(timezone.utc).isoformat(),
         ),

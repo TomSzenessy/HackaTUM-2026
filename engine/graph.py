@@ -1,4 +1,4 @@
-"""Dependency graph construction, Fan-In/Out, Tarjan SCC cycles, and layering/ArchUnit rules."""
+"""Actual dependency graph: import resolution, Fan-In/Out, Tarjan SCC cycles (rules: engine/intended, #39)."""
 
 from __future__ import annotations
 
@@ -10,8 +10,7 @@ from pathlib import Path, PurePosixPath
 
 import networkx as nx
 
-from engine.config import LAYER_RULES
-from engine.parser import ArchUnitRule, ModuleApiRule, ParsedFile
+from engine.parser import ParsedFile
 
 
 SAME_PACKAGE = "\x00same-package:"  # marker for Java same-package references (no import line)
@@ -259,74 +258,18 @@ def resolve_ts_workspace_import(source_rel: str, spec: str, ts_index: dict[str, 
     return None
 
 
-def _check_layer_violation(src_layer: str, tgt_layer: str) -> str | None:
-    for rule in LAYER_RULES:
-        if src_layer == rule.forbidden_source and tgt_layer == rule.forbidden_target:
-            return f"{rule.name}: {rule.description}"
-    return None
+def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
+    """Resolve imports into file & module DiGraphs and compute Fan-In/Out and cycles.
 
-
-def _check_archunit_violation(
-    src_pkg: str | None,
-    tgt_pkg: str | None,
-    archunit_rules: list[ArchUnitRule],
-) -> str | None:
-    if not src_pkg or not tgt_pkg:
-        return None
-    for rule in archunit_rules:
-        if (
-            rule.forbidden_source_pkg
-            and rule.forbidden_target_pkg
-            and rule.forbidden_source_pkg in src_pkg
-            and rule.forbidden_target_pkg in tgt_pkg
-        ):
-            return f"{rule.rule_name}: {rule.forbidden_source_pkg} must not depend on {rule.forbidden_target_pkg}"
-    return None
-
-
-def check_module_api_violation(
-    src_pkg: str | None,
-    tgt_pkg: str | None,
-    tgt_class: str,
-    rules: list[ModuleApiRule],
-) -> str | None:
-    """A cross-module dependency into a module's internals that its declared boundary forbids (#5)."""
-    if not src_pkg or not tgt_pkg:
-        return None
-    for rule in rules:
-        mod = rule.module_package
-        inside_target = tgt_pkg == mod or tgt_pkg.startswith(mod + ".")
-        inside_source = src_pkg == mod or src_pkg.startswith(mod + ".")
-        if not inside_target or inside_source:
-            continue
-        sub = tgt_pkg[len(mod) + 1:].split(".", 1)[0] if tgt_pkg != mod else ""
-        if sub in rule.allowed_subpackages or f"{tgt_pkg}.{tgt_class}" in rule.ignored_classes:
-            return None
-        allowed = "/".join(rule.allowed_subpackages)
-        return (
-            f"archunit:module-api({mod.rsplit('.', 1)[-1]}) {rule.file}:{rule.line}: "
-            f"outside code may only use {mod}.{{{allowed}}}"
-        )
-    return None
-
-
-def build_dependency_graph(
-    parsed_files: list[ParsedFile],
-    archunit_rules: list[ArchUnitRule] | None = None,
-    module_api_rules: list[ModuleApiRule] | None = None,
-) -> GraphAnalysis:
-    """Resolve imports into file & module DiGraphs, compute metrics, cycles, and rule violations."""
-    archunit_rules = archunit_rules or []
-    module_api_rules = module_api_rules or []
+    Edges come back as plain imports; `engine.intended.compare_architectures` sets the rule
+    fields (`is_layer_violation`, `is_archunit_violation`, `rule_violated`, `edge_type`).
+    """
     by_path: dict[str, ParsedFile] = {pf.source.rel_path: pf for pf in parsed_files}
     fqn_to_file, pkg_to_files = _build_java_index(parsed_files)
     ts_index = _build_ts_index(parsed_files)
 
     file_graph = nx.DiGraph()
     module_graph = nx.DiGraph()
-
-    layered = has_layered_convention(parsed_files)
-    declared_rules = bool(archunit_rules or module_api_rules)
 
     for pf in parsed_files:
         file_graph.add_node(pf.source.rel_path, module=pf.source.module, layer=pf.source.layer)
@@ -373,7 +316,6 @@ def build_dependency_graph(
     for pf in parsed_files:
         src_path = pf.source.rel_path
         src_mod = pf.source.module
-        src_layer = pf.source.layer
         pending = list(pf.imports)
         if pf.source.language == "java":
             pending += [f"{SAME_PACKAGE}{path}" for path in same_package_refs(pf)]
@@ -430,32 +372,14 @@ def build_dependency_graph(
                 seen_file_edges.add((src_path, tgt_path))
                 tgt_pf = by_path[tgt_path]
                 tgt_mod = tgt_pf.source.module
-                tgt_layer = tgt_pf.source.layer
-
-                layer_rule = _check_layer_violation(src_layer, tgt_layer) if layered else None
-                arch_rule = _check_archunit_violation(
-                    pf.package_name, tgt_pf.package_name, archunit_rules
-                ) or check_module_api_violation(
-                    pf.package_name, tgt_pf.package_name, PurePosixPath(tgt_path).stem, module_api_rules
-                )
-                is_layer_v = layer_rule is not None
-                is_arch_v = arch_rule is not None
-                edge_type = (
-                    "archunit_violation"
-                    if is_arch_v
-                    else ("layer_violation" if is_layer_v else "import")
-                )
 
                 edge = ResolvedEdge(
                     source_file=src_path,
                     target_file=tgt_path,
                     source_module=src_mod,
                     target_module=tgt_mod,
-                    edge_type=edge_type,
+                    edge_type="import",
                     import_line=imp_line,
-                    is_layer_violation=is_layer_v,
-                    is_archunit_violation=is_arch_v,
-                    rule_violated=arch_rule or layer_rule,
                 )
                 resolved_edges.append(edge)
                 file_graph.add_edge(src_path, tgt_path, edge=edge)
@@ -487,9 +411,6 @@ def build_dependency_graph(
         m: idx for idx, scc in enumerate(module_cycles) for m in scc
     }
 
-    layer_violations: list[ResolvedEdge] = []
-    archunit_violations: list[ResolvedEdge] = []
-
     for edge in resolved_edges:
         in_file_scc = (
             edge.source_file in file_scc_id
@@ -502,10 +423,6 @@ def build_dependency_graph(
         )
         if in_file_scc or in_mod_scc:
             edge.is_cycle = True
-        if edge.is_layer_violation:
-            layer_violations.append(edge)
-        if edge.is_archunit_violation:
-            archunit_violations.append(edge)
 
     file_fan_in = {n: int(file_graph.in_degree(n)) for n in file_graph.nodes}
     file_fan_out = {n: int(file_graph.out_degree(n)) for n in file_graph.nodes}
@@ -524,9 +441,6 @@ def build_dependency_graph(
         module_cycles=module_cycles,
         files_in_cycle=files_in_cycle,
         modules_in_cycle=modules_in_cycle,
-        layer_violations=layer_violations,
-        archunit_violations=archunit_violations,
         import_resolution={k: dict(v) for k, v in sorted(coverage.items())},
-        layered_convention=layered,
-        has_declared_rules=declared_rules,
+        layered_convention=has_layered_convention(parsed_files),
     )

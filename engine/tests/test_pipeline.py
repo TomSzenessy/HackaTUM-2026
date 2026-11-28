@@ -172,13 +172,20 @@ def test_end_to_end_cli_and_determinism(tmp_path: Path) -> None:
         for ref in finding.evidence_refs:
             assert ref.file in snippets1
 
-    # 6. Embedded DuckDB has all 4 tables populated
+    # 6. Embedded DuckDB has the 4 core tables populated, plus the intended-architecture tables (#39)
+    from engine.db import TABLES
+
     conn = duckdb.connect(str(out1 / "analysis.duckdb"), read_only=True)
     tables = {row[0] for row in conn.execute("SHOW TABLES").fetchall()}
-    assert tables == {"files_and_methods", "dependency_edges", "commit_history", "vectors"}
+    assert tables == set(TABLES)
     assert conn.execute("SELECT COUNT(*) FROM files_and_methods").fetchone()[0] > 6
     assert conn.execute("SELECT COUNT(*) FROM dependency_edges").fetchone()[0] >= 4
     assert conn.execute("SELECT COUNT(*) FROM commit_history").fetchone()[0] >= 8
+    modules = conn.execute("SELECT COUNT(DISTINCT source_module) + 0 FROM dependency_edges").fetchone()[0]
+    assert modules >= 1
+    assert conn.execute(
+        "SELECT COUNT(*) FROM files_and_methods WHERE method_name IS NOT NULL AND complexity < 1"
+    ).fetchone()[0] == 0
     conn.close()
 
 
