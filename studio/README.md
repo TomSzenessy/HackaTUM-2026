@@ -31,11 +31,11 @@ The map legend sits below the map on phones and lists every group for the select
 colour setting. Use its buttons to isolate any group.
 
 > Status: active. A check that cannot be measured is shown as **Not measured** and its weight is excluded from the overall total.
-> **Architecture rules weight:** `intended` has weight `1.0` (out of `10.1` total when all 15 checks are measured, i.e. ~10% of the overall score). When a repository states no enforced rules and has no detected layer convention, `intended` is marked not measured and excluded from the weighted average rather than penalized.
+> **Architecture rules weight**. `intended` has weight `1.0` out of `10.1` when all 15 checks are measured. The score uses the share of imports that break enforceable rules stated by the project. If no such rules are recognised, the check is marked **Not measured** and excluded from the weighted average. Folder conventions remain visible in findings.
 
 Intended architecture is read by `engine/intended`: ArchUnit tests; Biome, ESLint, dependency-cruiser and Nx
 import boundaries; workspace dependencies; import-linter, Tach, Python architecture tests and banned imports;
-Go `internal/`; CMake, Bazel and C/C++ `internal/`; and rules written in Markdown (shown in provenance and on the map, not enforced). A statement that is not fully understood is listed under unreadable rules, never guessed. Method, field and naming rules of architecture tests are not dependency rules and are not read.
+Go `internal/`; CMake, Bazel and C/C++ `internal/`; and rules written in Markdown (shown in provenance and on the map). **Source files** lists discovered inputs and marks files where no rule was recognised. Recognised rules the engine cannot enforce appear in the relevant documented or unreadable list. Architecture test statements about methods, fields and naming are outside the dependency analysis.
 
 ## What is deliberately not reported
 

@@ -65,11 +65,11 @@ def build_rule_provenance(root: Path, found_rules: dict[str, list[Path]], intend
         except ValueError:
             return str(path)
 
-    sources = [
-        {"kind": kind, "files": [rel(p) for p in paths]}
-        for kind, paths in sorted(found_rules.items())
-        if paths
-    ]
+    sources = {kind: {rel(path) for path in paths} for kind, paths in found_rules.items() if paths}
+    discovered = set().union(*sources.values())
+    for rule in intended.rules:
+        if rule.file and rule.file not in discovered:
+            sources.setdefault(rule.provider or "other", set()).add(rule.file)
 
     def row(r) -> dict:
         return {
@@ -96,11 +96,11 @@ def build_rule_provenance(root: Path, found_rules: dict[str, list[Path]], intend
                 list(data.get("rules", ()))[:6],
             ])
     return {
-        "sources": sources,
+        "sources": [{"kind": kind, "files": sorted(files)} for kind, files in sorted(sources.items())],
         "providers": list(intended.providers_used),
-        "rules": enforced[:120],
-        "documented": documented[:80],
-        "unreadable": unreadable[:80],
+        "rules": enforced,
+        "documented": documented,
+        "unreadable": unreadable,
         "intendedEdges": intended_edges[:300],
     }
 

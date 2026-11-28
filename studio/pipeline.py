@@ -634,7 +634,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     long_methods = sum(m["loc"] > par["longMethod"] for m in methods)
     risky = [p for p in paths if churn.get(p, 0) >= par["hotChurn"] and worst_cog[p] > limit]
     flows = []
-    active = [r for r in intended.rules if r.enforced and r.active]
+    stated_rules = [r for r in intended.rules if r.enforced and r.active and r.declared]
     by_flow = defaultdict(list)
     for v in comparison.violations:
         r, e = v.rule, v.edge
@@ -704,18 +704,17 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         why = f"Nothing to judge. {shared_scope}" if has_edges else "No imports between files were found."
     put("cycles", pct(len(in_cycle), n) if stated.edges else None, why,
         stats={"loops": len(sccs), "largest": len(sccs[0]) if sccs else 0, "modules": len(mcyc)})
-    if active:
-        put("intended", round(100 * len(comparison.violations) / max(1, fg.number_of_edges()), 2),
-            f"{len(comparison.violations):,} imports break one of {len(active)} rules ({sum(r.declared for r in active)} written down by the project, "
-            f"{sum(not r.declared for r in active)} from folder conventions).",
-            stats={"rules": provenance["rules"], "sources": provenance["sources"], "providers": provenance["providers"],
-                   "documented": provenance["documented"], "unreadable": provenance["unreadable"]})
+    rule_stats = {key: provenance[key] for key in ("rules", "sources", "providers", "documented", "unreadable")}
+    if stated_rules:
+        broken = sum(v.declared is not None for v in comparison.violations)
+        put("intended", round(100 * broken / max(1, fg.number_of_edges()), 2),
+            f"{broken:,} imports break one of {len(stated_rules)} enforceable rules stated by the project.",
+            stats=rule_stats)
     else:
         one_way = sorted(((x["w"], label[b], label[a]) for (a, b), x in medges.items() if (b, a) not in medges and x["w"] >= 3), reverse=True)[:5]
-        put("intended", None, "The project states no architecture rules (no architecture tests, module declarations or documented rules)."
+        put("intended", None, "No enforceable architecture rules stated by the project were found."
             + (" Write down the ones below so they stay true." if one_way else ""),
-            stats={"rules": [], "sources": provenance["sources"], "providers": provenance["providers"],
-                   "documented": provenance["documented"], "unreadable": provenance["unreadable"]},
+            stats=rule_stats,
             suggest=[f"“{low} must not import {high}” holds today ({count} imports go only the other way)." for count, high, low in one_way])
     put("duplication", pct(sum(dup_lines.values()), total_loc), f"{sum(dup_lines.values()):,} of {total_loc:,} lines are extra copies "
         f"({len(groups):,} group{'s' if len(groups) != 1 else ''} of copied methods).", stats={"groups": len(groups), "lines": sum(dup_lines.values())})

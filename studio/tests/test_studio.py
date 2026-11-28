@@ -332,6 +332,10 @@ class ArchitectureTest {
     assert intended["value"] > 0
     assert any(s["kind"] == "archunit" for s in intended["stats"]["sources"])
     assert any(r["declared"] and r["file"] and r["violations"] > 0 for r in intended["stats"]["rules"])
+    assert any(
+        data["files"]["path"][a].endswith("/Order.java") and line == 2
+        for flow in data["flows"] if flow["declared"] for a, line, _ in flow["examples"]
+    )
 
     plain = repository(tmp_path / "no-rules", {
         "pkg/alpha.py": "def a():\n    return 1\n",
@@ -340,6 +344,17 @@ class ArchitectureTest {
     })
     plain_data = report(pipeline.run(local=str(plain), overrides=OFFLINE))["main"]
     assert plain_data["criteria"]["intended"]["value"] is None
+
+    layered = repository(tmp_path / "layered-no-rules", {
+        "src/domain/Order.java": "package domain;\nimport web.Controller;\npublic class Order { Controller c; }\n",
+        "src/web/Controller.java": "package web;\npublic class Controller {}\n",
+        "src/service/Orders.java": "package service;\nimport domain.Order;\npublic class Orders { Order o; }\n",
+    })
+    layered_data = report(pipeline.run(local=str(layered), overrides=OFFLINE))["main"]
+    intended = layered_data["criteria"]["intended"]
+    assert intended["stats"]["rules"] and all(not rule["declared"] for rule in intended["stats"]["rules"])
+    assert any(not flow["declared"] for flow in layered_data["flows"])
+    assert intended["value"] is None
 
 
 def test_commit_topics_ai_evidence_duckdb_and_source_tokens(workspace, shop):

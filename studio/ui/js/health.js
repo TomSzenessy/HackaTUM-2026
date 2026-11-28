@@ -132,6 +132,7 @@
     rules(c, repo) {
       const rules = c.stats?.rules || [], stated = rules.filter((r) => r.declared);
       const sources = c.stats?.sources || [], documented = c.stats?.documented || [], unreadable = c.stats?.unreadable || [];
+      const recognisedFiles = new Set([...rules, ...documented, ...unreadable].map((r) => r.file));
       const from = [...new Set(stated.map((r) => r.file).filter(Boolean))];
       const broken = rules.filter((r) => r.violations).length;
       const measured = CG.criteria(repo).filter((x) => x.score !== null);
@@ -157,10 +158,13 @@
             unreadable.length ? h("span", { class: "chip watch" }, `${unreadable.length} unreadable`) : null,
             rules.length ? h("span", { class: "chip " + (broken ? "improve" : "good") }, broken ? `${broken} broken` : "all kept") : null)),
         h("p", { class: "small muted" }, weightNote),
-        sources.length ? h("div", { class: "row" }, sources.map((src) => h("span", { class: "chip mono", title: src.files.join("\n") }, `${src.kind}: ${plural(src.files.length, "file")}`)))
+        sources.length ? h("details", {}, h("summary", {}, "Source files"), sources.map((src) =>
+          h("div", { class: "stack tight" }, h("h3", {}, src.kind),
+            h("ul", { class: "plain" }, src.files.map((file) => h("li", { class: "wrap" }, file,
+              recognisedFiles.has(file) ? null : h("span", { class: "small muted" }, " · no rule recognised")))))))
           : from.length ? h("p", { class: "small muted" }, from.slice(0, 4).join(" · ") + (from.length > 4 ? ` · +${from.length - 4} more` : "")) : null,
-        rules.length ? h("details", { open: rules.length <= 12 ? true : null }, h("summary", {}, `Enforced rules (${rules.length})`), h("div", { class: "list" }, rules.map((r) => ruleRow(r, "enforced"))))
-          : h("p", { class: "small muted" }, "No enforced rules found. Add ArchUnit, ESLint/Biome/dependency-cruiser, import-linter/Tach, or CMake/Bazel boundaries to measure this check."),
+        rules.length ? h("details", { open: rules.length <= 12 ? true : null }, h("summary", {}, `Checked rules (${rules.length})`), h("div", { class: "list" }, rules.map((r) => ruleRow(r, "enforced")))) : null,
+        stated.length ? null : h("p", { class: "small muted" }, "Add enforceable project rules with ArchUnit, ESLint, import-linter, or CMake to measure this check. Folder conventions still appear as findings."),
         documented.length ? h("details", {}, h("summary", {}, `Documented in Markdown (${documented.length} — shapes map, not enforced)`), h("div", { class: "list" }, documented.map((r) => ruleRow(r, "doc")))) : null,
         unreadable.length ? h("details", {}, h("summary", {}, `Found but could not be parsed (${unreadable.length})`), h("div", { class: "list" }, unreadable.map((r) => ruleRow(r, "skip")))) : null,
         c.suggest?.length ? h("details", {}, h("summary", {}, "Suggested rules you could write down"), h("ul", { class: "plain" }, c.suggest.map((t) => h("li", {}, t)))) : null);
