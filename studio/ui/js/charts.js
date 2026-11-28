@@ -61,9 +61,8 @@
     };
     const cut = hops.findIndex((x) => x.from === cutFrom && x.to === cutTo);
     show(cut >= 0 ? cut : hops.reduce((best, x, k) => (x.n < hops[best].n ? k : best), 0));
-    const sentence = hops.map((x, k) => `${k ? "which needs " : name(x.from) + " needs "}${name(x.to)}`).join(", ");
     return h("div", { class: "stack" }, CG.loopRing(hops, level, cutFrom, cutTo, show),
-      h("p", {}, `${sentence}. That closes the circle, so none of them works without the others.`), h("p", { class: "how" }, "An arrow from A to B means A imports B. Click an arrow to see that line."), proof);
+      CG.legend([["var(--accent)", "A → B: A imports B"], ["var(--bad)", "import to remove"]]), proof);
   };
 
   /* Columns: how many methods or files fall into each range; red columns are over the limit. */

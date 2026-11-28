@@ -1,23 +1,16 @@
 /* The map: every file as a dot. Switch how they are grouped and coloured; dots travel to their new place. */
 (() => {
   const SIZE = 1000;
-  /* id, button, what a position on the map means */
-  const layouts = (repo) => [
-    ["module", "Folders", "Each large circle is a module (a folder). Lines between circles are imports between them; thicker means more."],
-    ["community", "Import groups", "Files that import each other a lot are put in one circle, whatever folder they are in."],
-    ...(repo.files.cluster ? [["topic", "Topics", "Files about the same subject are put in one circle, according to AI."], ["meaning", "By meaning", "Files that AI reads as similar sit close together. Distance, not circles, carries the meaning."]] : []),
-    ...(repo.files.layer.some((l) => l !== "unknown") ? [["layer", "Layers", "Files are grouped by the technical layer their folder names suggest."]] : []),
-  ];
+  const layouts = (repo) => [["module", "Modules"], ["community", "Import communities"], ...(repo.files.cluster ? [["topic", "Topics"], ["meaning", "Meaning map"]] : []), ...(repo.files.layer.some((l) => l !== "unknown") ? [["layer", "Layers"]] : [])];
 
-  const layerName = (v) => (v === "unknown" ? "no layer found" : v);
   const groupOf = (repo, layout, i) => {
     const f = repo.files;
     return layout === "module" ? f.mod[i] : layout === "community" ? f.community[i] : layout === "topic" ? f.cluster[i] : f.layer[i];
   };
   const groupName = (repo, layout, g, members) => {
     if (layout === "module") return repo.modules[g].name;
-    if (layout === "topic") return g < 0 ? "not read by AI" : repo.topics[g];
-    if (layout === "layer") return layerName(g);
+    if (layout === "topic") return g < 0 ? "not embedded" : repo.topics[g];
+    if (layout === "layer") return g;
     const count = new Map();
     for (const i of members) count.set(repo.files.mod[i], (count.get(repo.files.mod[i]) || 0) + 1);
     const [m, n] = [...count].sort((a, b) => b[1] - a[1])[0];
@@ -27,20 +20,20 @@
   const heat = (v) => (v <= 0 ? "--cx" : v < 0.34 ? "--c1" : v < 0.67 ? "--watch-fill" : "--bad");
   const colourings = (repo) => {
     const f = repo.files, p = repo.meta.options;
-    const cats = (label, values, name) => { const c = CG.colors(values); return { label, of: (i) => c.of(values[i]), legend: c.ordered.slice(0, 12).map(([v, n]) => [v, name(v), c.of(v), n]), value: (i) => values[i] }; };
-    const scale = (label, level, legend) => ({ label, of: level, legend: legend.map(([token, text]) => [token, text, token]), value: level });
+    const cats = (key, values, label, legendName) => { const c = CG.colors(values); return { label, of: (i) => c.of(values[i]), legend: c.ordered.slice(0, 12).map(([v, n]) => [v, legendName(v), c.of(v), n]), value: (i) => values[i] }; };
+    const scale = (label, level, legend) => ({ label, of: (i) => level(i), legend: legend.map(([token, text]) => [token, text, token]), value: (i) => level(i) });
     const maxChurn = d3.quantile(f.churn.filter((c) => c > 0).sort(d3.ascending), 0.95) || 1;
     return {
-      module: cats("Folder", f.mod, (v) => repo.modules[v].name),
-      risk: scale("Bug risk", (i) => (f.churn[i] >= p.hotChurn && f.cog[i] > p.cognitiveLimit ? "--bad" : f.cog[i] > p.cognitiveLimit ? "--watch-fill" : "--cx"), [["--bad", "hard to read and changed often"], ["--watch-fill", "hard to read"], ["--cx", "fine"]]),
-      loops: scale("Circles", (i) => (f.cycle[i] === 1 ? "--bad" : f.cycle[i] ? "--watch-fill" : "--cx"), [["--bad", "in the largest circle of imports"], ["--watch-fill", "in a smaller circle"], ["--cx", "in no circle"]]),
+      module: cats("module", f.mod, "Module", (v) => repo.modules[v].name),
+      language: cats("language", f.lang, "File type", (v) => v),
+      layer: cats("layer", f.layer, "Layer", (v) => v),
+      ...(f.cluster ? { topic: cats("topic", f.cluster, "Topic", (v) => repo.topics[v]) } : {}),
+      community: cats("community", f.community, "Import community", (v) => "community " + (v + 1)),
+      risk: scale("Risk", (i) => (f.churn[i] >= p.hotChurn && f.cog[i] > p.cognitiveLimit ? "--bad" : f.cog[i] > p.cognitiveLimit ? "--watch-fill" : "--cx"), [["--bad", "complex and busy"], ["--watch-fill", "complex"], ["--cx", "fine"]]),
+      churn: scale("Changes", (i) => heat(f.churn[i] / maxChurn), [["--bad", "changes constantly"], ["--watch-fill", "often"], ["--c1", "sometimes"], ["--cx", "never"]]),
       tests: scale("Tests", (i) => (!f.testable[i] ? "--cx" : f.test[i] ? "--good" : "--bad"), [["--good", "a test uses it"], ["--bad", "no test"], ["--cx", "nothing to test"]]),
-      docs: scale("Descriptions", (i) => (!(f.declares ?? f.testable)[i] ? "--cx" : f.doc[i] ? "--good" : "--bad"), [["--good", "has a describing comment"], ["--bad", "no description"], ["--cx", "nothing to describe"]]),
-      churn: scale("How often changed", (i) => heat(f.churn[i] / maxChurn), [["--bad", "constantly"], ["--watch-fill", "often"], ["--c1", "sometimes"], ["--cx", "never"]]),
-      language: cats("File type", f.lang, (v) => v),
-      ...(f.cluster ? { topic: cats("Topic", f.cluster, (v) => repo.topics[v] || "not read by AI") } : {}),
-      community: cats("Import group", f.community, (v) => "group " + (v + 1)),
-      layer: cats("Layer", f.layer, layerName),
+      docs: scale("Docs", (i) => (!(f.declares ?? f.testable)[i] ? "--cx" : f.doc[i] ? "--good" : "--bad"), [["--good", "has a describing comment"], ["--bad", "no description"], ["--cx", "nothing to describe"]]),
+      loops: scale("Loops", (i) => (f.cycle[i] === 1 ? "--bad" : f.cycle[i] ? "--watch-fill" : "--cx"), [["--bad", "in the biggest loop"], ["--watch-fill", "in a smaller loop"], ["--cx", "no loop"]]),
     };
   };
 
@@ -74,24 +67,22 @@
 
   CG.views.map = (arg) => {
     const repo = CG.state.repo, f = repo.files, n = f.path.length;
-    const state = { layout: "module", color: "module", size: "loc", links: true, selected: null, blast: false, isolate: null, finding: null, hits: null };
+    const state = { layout: "module", color: "module", size: "loc", links: true, selected: null, blast: false, isolate: null, query: "", finding: null, hover: null, hits: null };
     const [kind, ...restParts] = (arg || "").split(":");
     const rest = restParts.join(":");
     if (kind === "layout") state.layout = rest;
     if (kind === "loops") state.color = "loops";
-    if (kind === "file" && f.path[Number(rest)]) state.selected = Number(rest);
+    if (kind === "file") state.selected = Number(rest);
     if (kind === "finding") state.finding = CG.findings(repo).all.find((x) => x.id === rest) || null;
+    if (state.finding) state.selected = null;
 
-    const shapes = layouts(repo);
-    if (!shapes.some(([id]) => id === state.layout)) state.layout = "module";
     const colour = colourings(repo);
     let layout = place(repo, state.layout, state.size);
     let current = Float32Array.from(layout.pos), anim = 0;
-    const canvas = h("canvas", { role: "img", "aria-label": "Map of all files. The Files page lists the same files as text." });
-    const legend = h("details", { class: "overlay left small", open: !matchMedia("(max-width: 700px)").matches });
+    const canvas = h("canvas", { "aria-label": "Map of all files. Use the file list for a text version." });
+    const legend = h("div", { class: "overlay left small" });
     const side = h("div", { class: "overlay right stack", hidden: true });
     const wrap = h("div", { class: "mapwrap" }, canvas, legend, side);
-    const reading = h("p", { class: "how" });
     const view = { k: 1, x: 0, y: 0 };
     let W = 800, H = 600, fitted = false;
 
@@ -124,11 +115,6 @@
       return null;
     };
 
-    const label = (ctx, text, x, y, tone, size) => {
-      ctx.font = `600 ${size / view.k}px Inter, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.lineWidth = 4 / view.k; ctx.lineJoin = "round"; ctx.strokeStyle = tone("--panel"); ctx.strokeText(text, x, y); ctx.fillStyle = tone("--ink"); ctx.fillText(text, x, y);
-    };
-
     const draw = () => {
       const ctx = canvas.getContext("2d"), ratio = window.devicePixelRatio || 1;
       ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -149,13 +135,13 @@
         return [mx, my];
       };
       const arrow = (from, to, color, size) => {
-        const a = Math.atan2(to[1] - from[1], to[0] - from[0]), len = size / view.k;
-        ctx.beginPath(); ctx.moveTo(to[0], to[1]); ctx.lineTo(to[0] - len * Math.cos(a - 0.45), to[1] - len * Math.sin(a - 0.45)); ctx.lineTo(to[0] - len * Math.cos(a + 0.45), to[1] - len * Math.sin(a + 0.45)); ctx.fillStyle = color; ctx.fill();
+        const a = Math.atan2(to[1] - from[1], to[0] - from[0]), s_ = size / view.k;
+        ctx.beginPath(); ctx.moveTo(to[0], to[1]); ctx.lineTo(to[0] - s_ * Math.cos(a - 0.45), to[1] - s_ * Math.sin(a - 0.45)); ctx.lineTo(to[0] - s_ * Math.cos(a + 0.45), to[1] - s_ * Math.sin(a + 0.45)); ctx.fillStyle = color; ctx.fill();
       };
       if (grouped && state.links && state.layout === "module" && state.selected === null && !state.finding) {
         const by = new Map(layout.groups.map((g) => [g.g, g]));
-        const strong = [...repo.medges].sort((a, b) => (b[3] > 0) - (a[3] > 0) || b[2] - a[2]).slice(0, 140);
-        const max = Math.max(1, ...strong.map((e) => e[2]));
+        const strong = [...repo.medges].sort((a, b) => b[2] - a[2]).slice(0, 140);
+        const max = strong[0]?.[2] || 1;
         for (const [a, b, w, bad] of strong) { const A = by.get(a), B = by.get(b); if (A && B) line([A.x, A.y], [B.x, B.y], tone(bad ? "--bad" : "--muted"), 0.6 + 5 * Math.sqrt(w / max), bad ? 0.6 : 0.16); }
       }
       for (let i = 0; i < n; i++) {
@@ -198,18 +184,22 @@
         const placed = [];
         for (const g of layout.groups) {
           if (grouped && g.r * view.k < 22) continue;
-          const size = clamp(grouped ? g.r * view.k / 6 : 12, 10, 14);
-          const sx = g.x * view.k + view.x, sy = (grouped ? g.y - g.r * 0.72 : g.y) * view.k + view.y, w = CG.textWidth(g.name || "", size, 600);
-          if (placed.some((q) => Math.abs(q[0] - sx) < (q[2] + w) / 2 + 4 && Math.abs(q[1] - sy) < size + 4)) continue;
+          const text = g.name, size = clamp(grouped ? g.r * view.k / 6 : 12, 10, 14);
+          const sx = g.x * view.k + view.x, sy = (grouped ? g.y - g.r * 0.72 : g.y) * view.k + view.y, w = text.length * size * 0.58;
+          if (placed.some((q) => Math.abs(q[0] - sx) < (q[2] + w) / 2 && Math.abs(q[1] - sy) < size + 4)) continue;
           placed.push([sx, sy, w]);
-          label(ctx, g.name || "", g.x, grouped ? g.y - g.r * 0.72 : g.y, tone, size);
+          label(ctx, text, g.x, grouped ? g.y - g.r * 0.72 : g.y, tone, size);
         }
       }
       if (state.selected !== null) label(ctx, base(f.path[state.selected]), current[state.selected * 3], current[state.selected * 3 + 1] - current[state.selected * 3 + 2] - 12 / view.k, tone, 13);
     };
+    const label = (ctx, text, x, y, tone, size) => {
+      ctx.font = `600 ${size / view.k}px Inter, sans-serif`; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.lineWidth = 4 / view.k; ctx.lineJoin = "round"; ctx.strokeStyle = tone("--panel"); ctx.strokeText(text, x, y); ctx.fillStyle = tone("--ink"); ctx.fillText(text, x, y);
+    };
 
     const moveTo = (target) => {
-      cancelAnimationFrame(anim);
+      cancelAnimationFrame(anim); clearTimeout(anim.timer);
       const from = Float32Array.from(current), start = performance.now(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const step = (now) => {
         const t = still ? 1 : Math.min(1, (now - start) / 750), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -225,41 +215,31 @@
       setTimeout(() => { if (layout.pos === target) { current.set(target); draw(); } }, 900);
     };
 
-    /* The key: what position, size, lines and colours mean right now. */
     const drawLegend = () => {
       const c = colour[state.color];
-      const sizeText = { loc: "more lines of code", dep: "more files depend on it", churn: "changed more often" }[state.size];
-      const lines = [["●", `One dot is one file. Bigger: ${sizeText}.`]];
-      if (state.layout === "module" && state.links) lines.push(["―", "Grey line: imports between two folders."], ...(repo.medges.some((e) => e[3]) ? [["―", "Red line: some of these imports break a rule.", "var(--bad)"]] : []));
-      legend.replaceChildren(h("summary", {}, h("b", {}, "Key")), h("div", { class: "stack tight", style: "margin-top:8px" },
-        lines.map(([mark, text, color]) => h("span", { class: "keyline" }, h("i", { style: color ? `color:${color}` : null }, mark), text)),
-        h("b", { style: "margin-top:6px" }, `Colour: ${c.label.toLowerCase()}`),
-        c.legend.map(([value, text, token, count]) => h("button", { class: "row nowrap keyline", "aria-pressed": String(state.isolate === value), style: `opacity:${state.isolate === null || state.isolate === value ? 1 : 0.4}`, onclick: () => { state.isolate = state.isolate === value ? null : value; drawLegend(); draw(); } },
-          h("span", { class: "dot", style: `background:var(${token})` }), h("span", { class: "ellipsis" }, text), count ? h("span", { class: "muted num" }, fmt(count)) : null)),
-        h("span", { class: "muted" }, "Click a colour to show only those files.")));
-      reading.textContent = `${shapes.find(([id]) => id === state.layout)[2]} Hover a dot to see what it is, click it to see its imports. Drag to move, scroll to zoom.`;
+      legend.replaceChildren(h("b", {}, c.label), h("div", { class: "stack", style: "gap:2px;margin-top:6px" }, c.legend.map(([value, text, token, count]) =>
+        h("button", { class: "row", style: `gap:7px;flex-wrap:nowrap;opacity:${state.isolate === null || state.isolate === value ? 1 : 0.4}`, onclick: () => { state.isolate = state.isolate === value ? null : value; drawLegend(); draw(); } },
+          h("span", { class: "dot", style: `background:var(${token})` }), h("span", { class: "ellipsis" }, text), count ? h("span", { class: "muted num" }, fmt(count)) : null))),
+        h("p", { class: "muted", style: "margin-top:6px" }, state.layout === "meaning" ? "Close dots read alike." : "Click a colour to isolate it. Scroll to zoom."));
     };
 
-    const close = () => h("button", { class: "chip", "aria-label": "Close", onclick: () => { state.selected = null; state.blast = false; state.finding = null; drawSide(); draw(); } }, "✕");
     const drawSide = () => {
       const i = state.selected;
       if (i !== null) {
         const d = state.blast ? blastSet(i) : null;
-        const count = (level) => fmt([...d.values()].filter((x) => x === level).length);
-        const flags = CG.flags(i);
-        side.replaceChildren(h("div", { class: "row between nowrap" }, h("b", { class: "wrap" }, base(f.path[i])), close()),
-          h("p", { class: "small muted" }, `in ${CG.moduleName(i)}`),
-          CG.facts([["It imports", repo.out[i].length], ["Imported by", repo.in[i].length], ["Could affect", f.dep[i]]]),
-          d ? h("p", { class: "small" }, `Red: ${count(1)} files import it directly. Amber: ${count(2)} are one step further. Yellow: the rest that could be affected.`) : h("p", { class: "small muted" }, "Blue lines go to files it imports. Amber lines come from files that import it."),
-          h("button", { class: "chip", "aria-pressed": String(state.blast), onclick: () => { state.blast = !state.blast; drawSide(); draw(); } }, "Show everything a change could affect"),
-          flags.length ? h("div", { class: "row" }, flags.map((x) => h("span", { class: "chip " + x.kind }, x.text))) : null,
-          h("a", { class: "btn sm", href: CG.fileHref(i) }, "Open this file →"));
+        side.replaceChildren(h("div", { class: "row between" }, h("b", { style: "overflow-wrap:anywhere" }, base(f.path[i])), h("button", { class: "chip", "aria-label": "Close", onclick: () => { state.selected = null; state.blast = false; drawSide(); draw(); } }, "✕")),
+          h("p", { class: "small muted" }, CG.moduleName(i)),
+          CG.facts([["Needs", repo.out[i].length], ["Used by", repo.in[i].length], ["Affects", f.dep[i]]]),
+          h("button", { class: "chip", "aria-pressed": String(state.blast), onclick: () => { state.blast = !state.blast; drawSide(); draw(); } }, "Show blast radius"),
+          d ? h("p", { class: "small" }, `Red: direct users (${fmt([...d.values()].filter((x) => x === 1).length)}). Amber: one step further (${fmt([...d.values()].filter((x) => x === 2).length)}). Yellow: the rest.`) : h("p", { class: "small muted" }, "Blue lines: what it needs. Amber: who needs it."),
+          h("div", { class: "row" }, CG.flags(i).map((x) => h("span", { class: "chip " + x.kind }, x.text))),
+          h("a", { class: "btn sm", href: CG.fileHref(i) }, "Inspect file →"));
       } else if (state.finding) {
         const x = state.finding;
-        side.replaceChildren(h("div", { class: "row between nowrap" }, h("span", { class: "chip " + x.crit.status }, x.crit.title), close()),
-          h("b", { class: "wrap" }, x.title), h("p", { class: "small" }, x.why),
-          x.loop ? h("p", { class: "small muted" }, "Arrows follow the imports around the circle. The dashed red one is the import to remove.") : x.pair ? h("p", { class: "small muted" }, "The dashed line joins the two files this is about.") : h("p", { class: "small muted" }, "The files this is about are highlighted."),
-          h("a", { class: "btn sm", href: CG.href("fix", x.id) }, "How to fix it →"));
+        side.replaceChildren(h("div", { class: "row between" }, h("span", { class: "chip " + x.crit.status }, x.crit.title), h("button", { class: "chip", "aria-label": "Close", onclick: () => { state.finding = null; drawSide(); draw(); } }, "✕")),
+          h("b", {}, x.title), h("p", { class: "small" }, x.why),
+          x.loop ? h("p", { class: "small muted" }, "Arrows follow the imports around the loop. The dashed red one is the link to cut.") : null,
+          h("a", { class: "btn sm", href: CG.href("fix", x.id) }, "How to fix →"));
       }
       side.hidden = i === null && !state.finding;
     };
@@ -273,21 +253,18 @@
       }
       return dist * view.k < 6 ? best : null;
     };
-    const pickGroup = (mx, my) => {
-      if (state.layout === "meaning") return null;
-      const x = (mx - view.x) / view.k, y = (my - view.y) / view.k;
-      return layout.groups.find((g) => Math.hypot(g.x - x, g.y - y) <= g.r) || null;
-    };
+    /* what is under the pointer: a file, or the circle around a group of files */
     const describe = (mx, my) => {
       const i = pick(mx, my);
       if (i !== null) return { key: "f" + i, card: () => CG.fileCard(i, { hint: "Click to see its imports" }) };
-      const g = pickGroup(mx, my);
-      if (!g) return null;
-      return { key: "g" + g.g, card: () => (state.layout === "module" ? CG.moduleCard(repo.modules[g.g], { hint: "" }) : { title: g.name, text: [plural(g.ids.length, "file")] }) };
+      if (state.layout === "meaning") return null;
+      const x = (mx - view.x) / view.k, y = (my - view.y) / view.k;
+      const g = layout.groups.find((q) => Math.hypot(q.x - x, q.y - y) <= q.r);
+      return g ? { key: "g" + g.g, card: () => (state.layout === "module" ? CG.moduleCard(repo.modules[g.g], { hint: "" }) : { title: String(g.name), text: [plural(g.ids.length, "file")] }) } : null;
     };
-
     let drag = null, hovered = null;
-    canvas.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; canvas.setPointerCapture(e.pointerId); CG.card.hide(); hovered = null; });
+    const leave = () => { CG.card.hide(); hovered = null; };
+    canvas.addEventListener("pointerdown", (e) => { drag = { x: e.clientX, y: e.clientY, vx: view.x, vy: view.y, moved: false }; canvas.setPointerCapture(e.pointerId); leave(); });
     canvas.addEventListener("pointermove", (e) => {
       const box = canvas.getBoundingClientRect(), mx = e.clientX - box.left, my = e.clientY - box.top;
       if (drag) {
@@ -298,7 +275,7 @@
       }
       const found = describe(mx, my);
       canvas.style.cursor = found?.key[0] === "f" ? "pointer" : "grab";
-      if (!found) { CG.card.hide(); hovered = null; return; }
+      if (!found) return leave();
       if (hovered !== found.key) { hovered = found.key; CG.card.show(canvas, found.card(), e.clientX, e.clientY); } else CG.card.move(canvas, e.clientX, e.clientY);
     });
     canvas.addEventListener("pointerup", (e) => {
@@ -306,7 +283,7 @@
       if (drag && !drag.moved) { state.selected = pick(e.clientX - box.left, e.clientY - box.top); state.blast = false; state.finding = null; drawSide(); draw(); }
       drag = null;
     });
-    canvas.addEventListener("pointerleave", () => { CG.card.hide(); hovered = null; });
+    canvas.addEventListener("pointerleave", leave);
     canvas.addEventListener("dblclick", () => { if (state.selected !== null) CG.openFile(state.selected); });
     const zoom = (factor, mx = W / 2, my = H / 2) => {
       const k = clamp(view.k * factor, 0.2, 30);
@@ -314,23 +291,23 @@
     };
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); const box = canvas.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * 0.0016), e.clientX - box.left, e.clientY - box.top); }, { passive: false });
 
-    const relayout = () => { layout = place(repo, state.layout, state.size); drawLegend(); moveTo(layout.pos); };
-    const search = h("input", { type: "search", placeholder: "Highlight files by name…", "aria-label": "Highlight files by name" });
+    const relayout = () => { layout = place(repo, state.layout, state.size); moveTo(layout.pos); };
+    const search = h("input", { type: "search", placeholder: "Highlight files…", "aria-label": "Highlight files" });
     search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); state.hits = q ? new Set(d3.range(n).filter((i) => f.path[i].toLowerCase().includes(q))) : null; state.selected = null; state.finding = null; drawSide(); draw(); });
     search.addEventListener("keydown", (e) => { if (e.key === "Enter" && state.hits?.size) { state.selected = [...state.hits].sort((a, b) => f.rank[b] - f.rank[a])[0]; state.hits = null; drawSide(); draw(); } });
     const pickColor = h("select", { class: "pick", "aria-label": "Colour by" }, Object.entries(colour).map(([id, c]) => h("option", { value: id }, "Colour: " + c.label)));
     pickColor.value = state.color;
     pickColor.addEventListener("change", () => { state.color = pickColor.value; state.isolate = null; drawLegend(); draw(); });
-    const pickSize = h("select", { class: "pick", "aria-label": "Dot size" }, [["loc", "Size: lines"], ["dep", "Size: files affected"], ["churn", "Size: changes"]].map(([v, t]) => h("option", { value: v }, t)));
+    const pickSize = h("select", { class: "pick", "aria-label": "Dot size" }, [["loc", "Size: lines"], ["dep", "Size: affected files"], ["churn", "Size: changes"]].map(([v, t]) => h("option", { value: v }, t)));
     pickSize.addEventListener("change", () => { state.size = pickSize.value; relayout(); });
-    const links = h("button", { class: "chip", "aria-pressed": "true", onclick: () => { state.links = !state.links; links.setAttribute("aria-pressed", String(state.links)); drawLegend(); draw(); } }, "Folder links");
+    const links = h("button", { class: "chip", "aria-pressed": "true", onclick: () => { state.links = !state.links; links.setAttribute("aria-pressed", String(state.links)); draw(); } }, "Module links");
     const toolbar = h("div", { class: "row between" },
-      h("div", { class: "row" }, h("span", { class: "small muted" }, "Group by"), CG.segment(shapes, state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; relayout(); })),
+      CG.segment(layouts(repo), state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; relayout(); }),
       h("div", { class: "row" }, h("div", { class: "field" }, search), pickColor, pickSize, links,
         h("button", { class: "chip", "aria-label": "Zoom in", onclick: () => zoom(1.4) }, "+"), h("button", { class: "chip", "aria-label": "Zoom out", onclick: () => zoom(0.7) }, "−"), h("button", { class: "chip", onclick: () => { fit(); draw(); } }, "Fit")));
     links.hidden = state.layout !== "module";
 
-    const root = h("div", { class: "view mapview" }, CG.intro("Map of the code", "The whole repository in one picture: which parts exist, how large they are and how they connect."), toolbar, reading, wrap);
+    const root = h("div", { class: "view", style: "gap:12px" }, toolbar, wrap);
     root.onMount = () => {
       const resize = () => {
         const box = wrap.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;

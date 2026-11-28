@@ -11,14 +11,14 @@ import resolver, architecture rules and Git analysis, and adds more languages an
 |---|---|
 | Overview | How healthy is the repository, and what should be fixed first? |
 | Fix first | For each action: why it matters, the steps, and the exact lines |
-| Files, one file, its code | What does a file need, who needs it, and which lines have problems? |
+| Files, one file, its code | What does a file import, who imports it, and which lines have problems? |
 | Map | Which parts exist, how large are they and how do they connect? |
-| Explore | Topics, look-alike files, missing documents, files in the wrong folder, search |
+| Similarity | Topics, look-alikes, documentation gaps, misplaced files, search, and two whole files compared |
 | History | Where do bugs become likely, and which files change together without an import? |
-| Compare | Two files in full, with their links and shared passages shaded |
 
-Words and numbers on the page explain themselves: every check says what it measures, why it matters and
-what to do, and counts from Git history name the time span they cover.
+The page stays short: explanations sit in hover cards and closed sections, so a reader opens them only when
+wanted. Arrows on a file page run from what it imports, through the file, to what imports it. Counts from Git
+history name the time span they cover.
 
 > Status: in progress. A check that cannot be measured is shown as such and does not count towards the score.
 > Architecture rules are only scored when the repository states some or follows a known layering.

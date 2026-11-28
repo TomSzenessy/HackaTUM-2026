@@ -1,8 +1,8 @@
 /* Header, routing and the quick-find palette. */
 (() => {
-  const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Explore"], ["history", "History"], ["compare", "Compare"]];
+  const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Similarity"], ["history", "History"]];
   /* pages that belong to a tab without having their own */
-  const UNDER = { c: "overview", file: "files", code: "files" };
+  const UNDER = { c: "overview", file: "files", code: "files", compare: "similar" };
   const bar = document.getElementById("bar"), main = document.getElementById("main");
   let mounted = null, ticket = 0, current = "overview";
 
@@ -21,13 +21,14 @@
       h("div", { class: "tablewrap" }, h("table", {}, h("thead", {}, h("tr", {}, ["Model", "Tokens in", "Tokens out", "Full price", "Paid last run"].map((t) => h("th", {}, t)))),
         h("tbody", {}, m.usage.rows.map((r) => h("tr", {}, h("td", {}, r.model), h("td", { class: "num" }, fmt(r.input + r.reused)), h("td", { class: "num" }, fmt(r.output + r.reusedOutput)), h("td", { class: "num" }, money(r.fullUsd)), h("td", { class: "num" }, money(r.usd))))))),
       CG.facts([["Total", money(m.usage.fullUsd)], ["Paid last run", money(m.usage.usd)], ["Files embedded", m.embedded], ["Run time", `${m.seconds} s`]]),
-      m.usage.unpriced.length ? h("p", { class: "note-line" }, "No price configured for " + m.usage.unpriced.join(", ")) : null,
+      m.usage.unpriced.length ? h("p", { class: "chip watch" }, "No price configured for " + m.usage.unpriced.join(", ")) : null,
       h("p", { class: "small muted" }, "Cached answers are free on a rerun. ", prices.note, " ", h("a", { href: prices.source, target: "_blank", rel: "noopener" }, "Source"), `, ${prices.date}.`),
-      h("p", { class: "small muted" }, "AI writes module descriptions, topic names, suggested comments and second opinions. Embeddings drive the checks marked as AI. All other scores, rankings and code proofs are computed without it.")));
+      h("p", { class: "small muted" }, "AI writes module descriptions, topic names and the review boxes. Every score, ranking and proof is computed without it.")));
     box.addEventListener("close", () => box.remove());
     document.body.append(box); box.showModal();
   };
 
+  const magnifier = () => s("svg", { class: "magnifier", viewBox: "0 0 24 24", "aria-hidden": "true" }, s("circle", { cx: 11, cy: 11, r: 7 }), s("path", { d: "M20 20l-3.8-3.8" }));
   const palette = () => {
     const repo = CG.state.repo;
     if (!repo || document.querySelector("dialog[open]")) return;
@@ -46,7 +47,7 @@
       const match = (t) => words.every((w) => t.toLowerCase().includes(w));
       const files = words.length ? f.path.map((_, i) => i).filter((i) => match(f.path[i])).sort((a, b) => Number(match(base(f.path[b]))) - Number(match(base(f.path[a]))) || f.rank[b] - f.rank[a]).slice(0, 12).map((i) => ({ kind: "File", text: base(f.path[i]), sub: dir(f.path[i]), go: CG.fileHref(i) })) : [];
       hits = [...files, ...items.filter((x) => match(x.text)).slice(0, 14)];
-      list.replaceChildren(...hits.map((x) => h("a", { class: "item", href: x.go, onclick: () => box.close() }, h("span", { class: "chip" }, x.kind), h("span", { class: "stack tight" }, h("span", { class: "ellipsis" }, x.text), x.sub ? h("span", { class: "small muted ellipsis" }, x.sub) : null), h("span"))));
+      list.replaceChildren(...hits.map((x) => h("a", { class: "item", href: x.go, onclick: () => box.close() }, h("span", { class: "chip" }, x.kind), h("span", { class: "stack", style: "gap:0" }, h("span", { class: "ellipsis" }, x.text), x.sub ? h("span", { class: "small muted ellipsis" }, x.sub) : null), h("span"))));
     };
     const box = h("dialog", {}, input, list);
     input.addEventListener("input", draw);
@@ -77,11 +78,11 @@
     const repo = CG.state.repo, index = CG.state.index;
     const pick = h("select", { class: "pick", "aria-label": "Repository" }, index.repos.map((r) => h("option", { value: r.slug }, `${r.name} · ${r.score ?? "–"}`)));
     if (repo) pick.value = repo.meta.slug;
-    pick.addEventListener("change", () => { location.hash = `#/${pick.value}/${TABS.some(([id]) => id === current) ? current : "overview"}`; });
+    pick.addEventListener("change", () => { location.hash = `#/${pick.value}/${["overview", "fix", "files", "map", "similar", "history"].includes(current) ? current : "overview"}`; });
     bar.replaceChildren(h("div", { class: "bar-row" },
       h("a", { class: "logo", href: repo ? CG.href("overview") : "#/new" }, "check", h("b", {}, "GPT")), index.repos.length ? pick : null,
       h("nav", { class: "tabs" }, repo ? TABS.map(([id, text]) => h("a", { href: CG.href(id), "aria-current": id === (UNDER[current] || current) ? "page" : null }, text)) : null),
-      repo ? h("button", { class: "chip", title: "Quick find (⌘K)", "aria-label": "Quick find", onclick: palette }, "⌕", h("span", { class: "wide" }, "Find ⌘K")) : null, aiChip(),
+      repo ? h("button", { class: "searchbox", "aria-label": "Search files, modules and actions", onclick: palette }, magnifier(), h("span", {}, "Search"), h("kbd", {}, "⌘K")) : null, aiChip(),
       themeSwitch, h("a", { class: "btn sm", href: "#/new" }, "+ Analyse")));
     /* on a narrow screen the tabs scroll sideways: keep the open one visible */
     const tabs = bar.querySelector("nav.tabs"), open = tabs.querySelector("[aria-current]");

@@ -9,9 +9,8 @@
     const per = (pick) => sum(runs.map((r) => sum(r.usage.rows.filter(pick).map((x) => x.fullUsd || 0)))) / sum(runs.map((r) => r.files));
     const meaning = o.meaning ? per((x) => x.model.includes("embed")) * 1000 : 0;
     const written = runs.map((r) => sum(r.usage.rows.filter((x) => !x.model.includes("embed")).map((x) => x.fullUsd || 0))).filter(Boolean);
-    const parts = [o.meaning ? `about ${money(meaning)} per 1,000 files to compare meaning` : null,
-      o.ai ? (written.length ? `about ${money(sum(written) / written.length)} for AI explanations` : "a few cents at most for AI explanations (shown live during the run)") : null];
-    return `Expected cost: ${parts.filter(Boolean).join(", plus ")}. Based on list prices and earlier runs here.`;
+    const ai = !o.ai ? "" : written.length ? ` plus ${money(sum(written) / written.length)} for AI text` : " plus a few cents at most for AI text";
+    return `Expected cost: about ${money(meaning)} per 1,000 files for embeddings${ai}, based on earlier runs here.`;
   };
 
   const setup = () => {
@@ -64,17 +63,17 @@
       h("div", { class: "row", style: "flex-wrap:nowrap" }, h("div", { class: "grow" }, url), submit), error,
       live?.running ? h("a", { class: "chip blue", href: "#/new/" + live.running.id }, "A run is in progress: watch it →") : null,
       h("div", { class: "grid2" },
-        toggle("meaning", "Compare meaning (embeddings)", "Needed to find look-alike files, topics, code in the wrong place and missing docs, and to search in your own words. Cheap, and unchanged files are never paid twice."),
-        toggle("ai", "AI explanations", `${live?.llm || index.llm} describes the modules, drafts missing comments and gives a second opinion on the top actions. Scores and rankings never come from AI.`)),
+        toggle("meaning", "Embeddings", "Finds look-alike files, topics, misplaced code, method outliers and documentation gaps. Cheap, and unchanged files are never paid twice."),
+        toggle("ai", "AI explanations", `Lets ${live?.llm || index.llm} describe modules and review the top findings. Scores and rankings never come from AI.`)),
       note,
-      h("details", { class: "card" }, h("summary", {}, h("b", {}, "Choose which files are read"), h("span", { class: "muted small" }, " · optional, the defaults suit most repositories")), h("div", { class: "stack", style: "margin-top:12px" },
-        known.length ? h("div", { class: "stack" }, h("h3", {}, "File types whose meaning is compared"), chips) : null,
-        h("div", { class: "grid3" }, number("minLoc", "Skip files shorter than (lines)"), number("maxEmbeddedFiles", "Read at most (files)"), h("label", { class: "field" }, "Embedding model", model), h("label", { class: "field" }, "Vector size", dims)),
+      h("div", { class: "card stack" }, h("h2", {}, "Which files get embedded"),
+        languages.length ? h("div", { class: "stack" }, h("h3", {}, "File types"), chips) : null,
+        h("div", { class: "grid3" }, number("minLoc", "Skip files shorter than (lines)"), number("maxEmbeddedFiles", "Embed at most (files)"), h("label", { class: "field" }, "Embedding model", model), h("label", { class: "field" }, "Vector size", dims)),
         h("div", { class: "row", style: "gap:20px" }, flag("embedDocs", "Include Markdown docs"), flag("embedBoilerplate", "Include barrel and constant files")),
-        h("label", { class: "field" }, "Leave these paths out of the whole analysis", exclude))),
-      h("details", { class: "card" }, h("summary", {}, h("b", {}, "Change the limits"), h("span", { class: "muted small" }, " · when is a file too long, a method too hard")), h("div", { class: "grid3", style: "margin-top:12px" },
+        h("label", { class: "field" }, "Leave these paths out of the whole analysis", exclude)),
+      h("details", { class: "card" }, h("summary", {}, h("b", {}, "History and limits")), h("div", { class: "grid3", style: "margin-top:12px" },
         number("maxCommits", "Commits to read", { min: 20 }), number("cloneDepth", "Clone depth", { min: 2 }), number("cognitiveLimit", "Complexity limit per method"), number("longFile", "A file is long above (lines)"),
-        number("longMethod", "A method is long above (lines)"), number("blastShare", "Wide ripple effect from (% of files)"), number("hotChurn", "Changed often from (commits)"), number("aiFindings", "Actions reviewed by AI")),
+        number("longMethod", "A method is long above (lines)"), number("blastShare", "Wide blast radius from (% of files)"), number("hotChurn", "Busy from (changes)"), number("aiFindings", "Findings reviewed by AI")),
         h("button", { type: "button", class: "btn ghost sm", style: "margin-top:12px", onclick: () => { store.set("options", {}); CG.render(); } }, "Back to defaults")),
       h("p", { class: "small muted" }, "Source excerpts are sent to the API configured in .env when embeddings or AI are on. Prices: ", h("a", { href: index.prices.source, target: "_blank", rel: "noopener" }, "list prices"), ` of ${index.prices.date}; your provider may bill differently.`));
     update();

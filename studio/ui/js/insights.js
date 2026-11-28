@@ -1,14 +1,30 @@
-/* What AI embeddings and Git history add: topics, look-alikes, undocumented files, search, and how the code changes. */
+/* What embeddings and Git add: topics, look-alikes, documentation gaps, comparison, search, history. */
 (() => {
   const fileSide = (i) => {
     const f = CG.state.repo.files;
     return CG.hover(h("a", { class: "stack tight plainlink", href: CG.fileHref(i) },
-      h("span", { class: "row nowrap" }, CG.moduleDot(i), h("span", { class: "ellipsis strong" }, base(f.path[i]))), h("span", { class: "small muted ellipsis" }, CG.moduleName(i))), () => CG.fileCard(i));
+      h("span", { class: "row nowrap" }, CG.moduleDot(i), h("span", { class: "ellipsis strong" }, base(f.path[i]))), h("span", { class: "small muted ellipsis" }, `${CG.moduleName(i)} · ${f.lang[i]}`)), () => CG.fileCard(i));
   };
-  /* Two files, what they have in common, and the way to see it. */
-  const pairRow = (a, b, share, note, extra) => h("div", { class: "item pairrow" }, fileSide(a),
-    h("span", { class: "stack tight middle" }, h("span", { class: "small num" }, note), CG.meter(share * 100, "var(--ai)"), extra || null),
-    fileSide(b), h("a", { class: "btn ghost sm", href: CG.compareHref(a, b) }, "Compare"));
+  /* Two files, how much they share, and the way to see it. */
+  const pairRow = (a, b, sim, note, extra, open = true) => h("div", { class: "item pairrow" }, fileSide(a),
+    h("span", { class: "stack tight middle" }, h("span", { class: "small num" }, note), CG.meter(sim * 100, "var(--ai)"), extra || null),
+    fileSide(b), open ? h("a", { class: "btn ghost sm", href: CG.compareHref(a, b) }, "Compare") : h("span"));
+
+  /* A type-ahead over all files. */
+  const filePicker = (label, current, onpick) => {
+    const f = CG.state.repo.files;
+    /* files often share a name, so the folder is what tells them apart */
+    const folder = (i) => f.path[i].split("/").slice(0, -1).join("/") || "top folder";
+    const input = h("input", { type: "search", placeholder: "Type a file name…", value: current === null ? "" : base(f.path[current]), "aria-label": label });
+    const options = h("div", { class: "list", style: "max-height:220px;overflow:auto" });
+    input.addEventListener("input", () => {
+      const q = input.value.toLowerCase();
+      const hits = q.length < 2 ? [] : f.path.map((_, i) => i).filter((i) => f.path[i].toLowerCase().includes(q)).sort((a, b) => f.rank[b] - f.rank[a]).slice(0, 8);
+      options.replaceChildren(...hits.map((i) => h("button", { class: "item", onclick: () => onpick(i) }, CG.moduleDot(i), h("span", { class: "ellipsis" }, base(f.path[i])), h("span", { class: "small muted ellipsis", title: f.path[i] }, folder(i)))));
+    });
+    return h("div", { class: "stack" }, h("label", { class: "field" }, label, input),
+      current === null ? null : h("span", { class: "small muted ellipsis", title: f.path[current] }, folder(current)), options);
+  };
 
   const tabs = {
     topics: ["Topics", async () => {
@@ -19,62 +35,83 @@
         let covered = 0, spread = 0;
         while (covered < 0.8 * ids.length) covered += byModule[spread++][1];
         return { name, ids, byModule, spread };
-      }).filter((c) => c.ids.length).sort((a, b) => b.spread - a.spread);
-      const segmentCard = (m, k, total) => () => ({ title: repo.modules[m].name, rows: [["Files about this topic", `${fmt(k)} of ${fmt(total)}`]], hint: "Click to list the module's files" });
-      return [h("p", { class: "how" }, "AI grouped the files by what they are about, whatever folder they are in. The coloured strip shows which modules a topic lives in: one colour means it has one home, many colours mean you have to look in many places."),
+      }).sort((a, b) => b.spread - a.spread);
+      return [h("p", { class: "muted" }, "Files grouped by what they are about, regardless of folder. A topic spread over many modules means one idea lives in many places."),
         h("div", { class: "grid3" }, cards.map((c) => h("div", { class: "card stack" },
-          h("div", { class: "row between" }, h("h2", {}, c.name), h("span", { class: "chip " + (c.spread > 6 ? "watch" : "") }, c.spread === 1 ? "mostly 1 module" : `spread over ${c.spread} modules`)),
-          h("div", { class: "strip" }, c.byModule.slice(0, 9).map(([m, k]) => CG.hover(h("a", { href: CG.href("files", "module:" + repo.modules[m].id), "aria-label": `${repo.modules[m].name}: ${k} files`, style: `flex:${k};background:var(${repo.moduleColors.of(m)})` }), segmentCard(m, k, c.ids.length))),
-            c.byModule.length > 9 ? h("span", { style: `flex:${sum(c.byModule.slice(9).map((x) => x[1]))};background:var(--cx)` }) : null),
-          h("p", { class: "small muted" }, `${plural(c.ids.length, "file")}, mostly in ${c.byModule.slice(0, 2).map(([m]) => repo.modules[m].name).join(" and ")}. Typical ones:`),
+          h("div", { class: "row between" }, h("h2", {}, c.name), h("span", { class: "chip " + (c.spread > 6 ? "improve" : c.spread > 2 ? "watch" : "good") }, `in ${plural(c.spread, "module")}`)),
+          h("div", { class: "strip" }, c.byModule.slice(0, 9).map(([m, k]) => CG.hover(h("a", { href: CG.href("files", "module:" + repo.modules[m].id), "aria-label": `${repo.modules[m].name}: ${k} files`, style: `flex:${k};background:var(${repo.moduleColors.of(m)})` }), () => ({ title: repo.modules[m].name, rows: [["Files about this topic", `${fmt(k)} of ${fmt(c.ids.length)}`]], hint: "Click to list the module" }))), c.byModule.length > 9 ? h("span", { style: `flex:${sum(c.byModule.slice(9).map((x) => x[1]))};background:var(--cx)` }) : null),
+          h("div", { class: "small muted" }, `${fmt(c.ids.length)} files · mostly ${c.byModule.slice(0, 2).map(([m]) => repo.modules[m].name).join(", ")}`),
           h("div", { class: "row" }, [...c.ids].sort((a, b) => f.rank[b] - f.rank[a]).slice(0, 4).map(CG.fileChip)))))];
     }],
-    alike: ["Look-alikes", async () => {
+    bridges: ["Hidden bridges", async () => {
       const repo = CG.state.repo;
-      if (!repo.bridges.length) return [h("div", { class: "card" }, CG.empty("No two files in different modules look alike without being connected."))];
       const kinds = [...new Set(repo.bridges.map((b) => b.kind))].sort();
       const list = h("div", { class: "list" });
-      const draw = (kind) => list.replaceChildren(...repo.bridges.filter((b) => kind === "all" || b.kind === kind).sort((a, b) => b.sim - a.sim).slice(0, 60).map((b) => pairRow(b.a, b.b, b.sim, `${Math.round(b.sim * 100)}% alike`)));
+      const draw = (kind) => list.replaceChildren(...repo.bridges.filter((b) => kind === "all" || b.kind === kind).sort((a, b) => b.sim - a.sim).slice(0, 60).map((b) => pairRow(b.a, b.b, b.sim, Math.round(b.sim * 100) + "% alike")));
       draw("all");
-      return [CG.panel("Files that look alike but are not connected", "Both files are about almost the same thing, sit in different modules and never import each other. That can be copied code, the same data described twice, or one rule written two times. Press Compare to see which.",
-        kinds.length > 1 ? CG.segment([["all", `All ${repo.bridges.length}`], ...kinds.map((k) => [k, `${k} ${repo.bridges.filter((b) => b.kind === k).length}`])], "all", draw) : null, list)];
+      return [h("p", { class: "muted" }, "Files in different modules that read almost the same but do not import each other: copies, mirrored types, or the same rule implemented twice."),
+        h("div", { class: "card stack" }, kinds.length > 1 ? CG.segment([["all", `All ${repo.bridges.length}`], ...kinds.map((k) => [k, `${k} ${repo.bridges.filter((b) => b.kind === k).length}`])], "all", draw) : null, list, repo.bridges.length ? null : CG.empty("No look-alike pairs above the threshold."))];
     }],
-    docs: ["Missing docs", async () => {
+    docs: ["Doc gaps", async () => {
       const repo = CG.state.repo, f = repo.files;
       const d = await CG.loadDetail(repo.meta.slug);
-      const rows = repo.docGaps || [];
-      return [CG.panel("Important files that no written document explains", "Ordered by importance: many files depend on them, and the closest document is a weak match. Write or extend a document for the top ones.",
-        rows.length ? h("div", { class: "list" }, rows.slice(0, 40).map((g, k) => CG.hover(h("a", { class: "item gap", href: CG.fileHref(g.file) },
-          h("span", { class: "rank" }, k + 1), h("span", { class: "stack tight" }, h("span", { class: "ellipsis strong" }, base(f.path[g.file])), h("span", { class: "small muted" }, `${plural(f.dep[g.file], "file")} could be affected by it · ${g.comment ? "has a comment in the code" : "no comment in the code"}`)),
-          h("span", { class: "stack tight small muted" }, h("span", { class: "ellipsis" }, d.chunks[g.chunk]?.heading ? `Closest text: “${d.chunks[g.chunk].heading}”` : "No related text"), h("span", {}, `${d.chunks[g.chunk] ? base(d.chunks[g.chunk].path) + " · " : ""}${g.mentioned ? "mentions the file" : "never mentions the file"}`))), () => CG.fileCard(g.file))))
-          : CG.empty("The repository has no written documents to compare with."))];
+      const rows = repo.docGaps || [], max = Math.max(1, ...rows.map((g) => g.score));
+      return [h("p", { class: "muted" }, "Important files that no document explains, most important first."),
+        h("div", { class: "card list" }, rows.slice(0, 40).map((g, k) => CG.hover(h("a", { class: "item gap", href: CG.fileHref(g.file) },
+          h("span", { class: "rank" }, k + 1), h("span", { class: "stack", style: "gap:0" }, h("span", { class: "ellipsis", style: "font-weight:550" }, base(f.path[g.file])), h("span", { class: "small muted" }, `${fmt(f.dep[g.file])} files depend on it · ${g.comment ? "has a code comment" : "no code comment"}`)),
+          CG.meter((100 * g.score) / max, "var(--bad)"),
+          h("span", { class: "stack small muted", style: "gap:0" }, h("span", { class: "ellipsis", title: d.chunks[g.chunk]?.path }, `closest: ${d.chunks[g.chunk]?.heading || "none"}`), h("span", {}, `${Math.round(g.sim * 100)}% match${g.mentioned ? " · names it" : " · never names it"}`))), () => CG.fileCard(g.file))), rows.length ? null : CG.empty("No Markdown documentation was embedded."))];
     }],
-    misplaced: ["Wrong folder?", async () => {
-      const repo = CG.state.repo;
-      return [CG.panel("Files that may belong in another folder", "Two signals have to agree: the file's content reads like another module's files, and it imports that module more than its own. Check before moving.",
-        repo.misplaced.length ? h("div", { class: "list" }, repo.misplaced.map((m) => h("div", { class: "item moved" }, fileSide(m.file),
-          h("span", { class: "row" }, h("span", { class: "chip" }, `now: ${CG.moduleName(m.file)}`), "→", h("span", { class: "chip blue" }, `fits: ${CG.moduleById(m.to)}`)),
-          h("span", { class: "small muted" }, `${plural(m.similar, "similar file")} there · ${m.links[0]} imports there, ${m.links[1]} at home`))))
-          : CG.empty("No file looks misplaced."))];
+    misplaced: ["Misplaced files", async () => {
+      const repo = CG.state.repo, f = repo.files;
+      return [h("p", { class: "muted" }, "Both signals agree: the file reads like another module and imports it more than its own."),
+        h("div", { class: "card list" }, repo.misplaced.map((m) => h("div", { class: "item moved" }, fileSide(m.file),
+          h("span", { class: "row", style: "flex-wrap:nowrap" }, h("span", { class: "chip ellipsis" }, CG.moduleName(m.file)), "→", h("span", { class: "chip blue ellipsis" }, CG.moduleById(m.to))),
+          h("span", { class: "small muted" }, `${plural(m.similar, "look-alike")} there · ${m.links[0]} imports there, ${m.links[1]} at home`))), repo.misplaced.length ? null : CG.empty("No file looks misplaced."))];
     }],
-    search: ["Search", async () => {
+    compare: ["Compare", async (a, b) => {
+      const repo = CG.state.repo, f = repo.files;
+      const go = (x, y) => CG.go("similar", `compare:${x ?? ""}:${y ?? ""}`);
+      const pickers = h("div", { class: "grid2" }, h("div", { class: "card" }, filePicker("First file", a, (i) => go(i, b))), h("div", { class: "card" }, filePicker("Second file", b, (i) => go(a, i))));
+      if (a === null || b === null || a === b) {
+        const mutual = repo.edges.filter(([x, y]) => x < y && repo.out[y].some(([k]) => k === x)).slice(0, 6).map(([x, y]) => [x, y, "import each other"]);
+        const found = repo.findings.filter((x) => x.pair).map((x) => [x.pair[0], x.pair[1], x.c === "hidden" ? "change together, no import" : "share a name"]);
+        const pairs = [...mutual, ...found].slice(0, 10);
+        return [pickers, pairs.length ? h("div", { class: "card stack" }, h("h2", {}, "Pairs worth a look"), h("div", { class: "list" }, pairs.map(([x, y, why]) => h("a", { class: "item", href: CG.compareHref(x, y) }, CG.moduleDot(x), h("span", { class: "wrap" }, `${base(f.path[x])} and ${base(f.path[y])}`), h("span", { class: "small muted" }, why))))) : null];
+      }
+      const d = await CG.loadDetail(repo.meta.slug);
+      const out = (i) => new Set(repo.out[i].map((e) => e[0])), into = (i) => new Set(repo.in[i].map((e) => e[0]));
+      const shared = (x, y) => [...x].filter((v) => y.has(v));
+      const needs = shared(out(a), out(b)), users = shared(into(a), into(b));
+      const sim = d.near?.[a]?.find(([j]) => j === b)?.[1] ?? d.near?.[b]?.find(([j]) => j === a)?.[1];
+      const pair = repo.cochange.find(([x, y]) => (x === a && y === b) || (x === b && y === a));
+      const relation = out(a).has(b) && out(b).has(a) ? "both ways" : out(a).has(b) || out(b).has(a) ? "one way" : "none";
+      const names = (i) => new Set(d.symbols[i].filter((x) => x[3] !== null).map((x) => x[0]));
+      const common = shared(names(a), names(b));
+      const list = (title, ids) => h("div", { class: "card stack" }, h("h3", {}, `${title}: ${ids.length}`), h("div", { class: "row" }, ids.slice(0, 30).map(CG.fileChip), ids.length ? null : h("span", { class: "small muted" }, "none")));
+      return [pickers, h("div", { class: "card stack" }, pairRow(a, b, sim ?? 0, sim === undefined ? "not close" : Math.round(sim * 100) + "% alike", null, false),
+        CG.facts([["Meaning", sim === undefined ? "far apart" : `${Math.round(sim * 100)}%`], ["Imports between them", relation], ["Changed together", pair ? plural(pair[2], "commit") : "rarely", pair ? repo.window.phrase : null], ["Method names in common", common.length]]),
+        common.length ? h("details", {}, h("summary", { class: "small muted" }, `Show the ${plural(common.length, "shared method name")}`), h("div", { class: "row", style: "margin-top:10px;max-height:220px;overflow:auto" }, common.map((n) => h("span", { class: "chip mono" }, n)))) : null),
+        await CG.comparison(a, b), h("div", { class: "grid2" }, list("Both import", needs), list("Both are imported by", users))];
+    }],
+    search: ["Search by meaning", async () => {
       const repo = CG.state.repo, f = repo.files;
       const d = await CG.loadDetail(repo.meta.slug);
-      const byMeaning = Boolean(CG.state.live && repo.topics);
-      const results = h("div", { class: "list" });
-      const note = h("p", { class: "how" }, byMeaning ? "Describe in your own words what the code does, then press Enter." : "Searches file names and code comments. Searching by meaning needs the local server and an analysis with embeddings.");
-      const input = h("input", { class: "url", type: "search", placeholder: "For example: where are passwords checked?", "aria-label": "Search the code" });
-      const show = (hits, scale) => { results.replaceChildren(...hits.map(([i, score]) => h("a", { class: "item hit", href: CG.fileHref(i) }, fileSide(i),
-        CG.meter((100 * score) / scale, "var(--ai)"), h("span", { class: "small muted clamp" }, d.about[i] || d.symbols[i].slice(0, 5).map((x) => x[0]).join(", "))))); if (!hits.length) results.replaceChildren(CG.empty("Nothing found. Try other words.")); };
+      const results = h("div", { class: "card list", hidden: true });
+      const note = h("p", { class: "small muted" }, CG.state.live && repo.topics ? "Describe what the code does, then press Enter." : "Keyword match on names and doc comments. Searching by meaning needs the local server. Press Enter.");
+      const input = h("input", { class: "url", type: "search", placeholder: "e.g. where are payments refunded?", "aria-label": "Search the code" });
+      const show = (hits, scale) => (results.hidden = false) || results.replaceChildren(...hits.map(([i, score]) => h("button", { class: "item hit", onclick: () => CG.openFile(i) },
+        h("span", { class: "stack", style: "gap:0" }, h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, CG.moduleDot(i), h("span", { class: "ellipsis", style: "font-weight:550" }, base(f.path[i]))), h("span", { class: "small muted ellipsis" }, CG.moduleName(i))),
+        CG.meter((100 * score) / scale, "var(--ai)"), h("span", { class: "small muted ellipsis" }, d.about[i] || d.symbols[i].slice(0, 5).map((x) => x[0]).join(", ")))), hits.length ? "" : CG.empty("Nothing found."));
       const run = async () => {
         const q = input.value.trim();
         if (!q) return;
-        if (byMeaning) {
+        if (CG.state.live && repo.topics) {
           note.textContent = "Searching…";
           try {
             const r = await CG.api(`/api/search?repo=${encodeURIComponent(repo.meta.slug)}&q=${encodeURIComponent(q)}`);
             const hits = r.hits.map(([p, score]) => [repo.byPath.get(p), score]).filter((x) => x[0] !== undefined);
-            note.textContent = `Matched by meaning. This search cost ${money(r.usd)}.`;
+            note.textContent = `Matched by meaning through the embedding API · this search cost ${money(r.usd)}.`;
             show(hits, Math.max(0.01, hits[0]?.[1] || 1));
           } catch (e) { note.textContent = e.message; }
           return;
@@ -84,28 +121,31 @@
           const name = base(p).toLowerCase(), text = `${p} ${d.about[i]} ${d.symbols[i].map((x) => x[0]).join(" ")}`.toLowerCase();
           return [i, sum(words.map((w) => (name.includes(w) ? 3 : text.includes(w) ? 1 : 0)))];
         }).filter((x) => x[1]).sort((a, b) => b[1] - a[1] || f.rank[b[0]] - f.rank[a[0]]).slice(0, 30);
+        note.textContent = "Keyword match on names and doc comments. Searching by meaning needs the local server.";
         show(hits, Math.max(1, hits[0]?.[1] || 1));
       };
-      return [h("div", { class: "card stack" }, h("form", { class: "row nowrap", onsubmit: (e) => { e.preventDefault(); run(); } }, input, h("button", { class: "btn", type: "submit" }, "Search")), note, results)];
+      return [h("form", { class: "stack", onsubmit: (e) => { e.preventDefault(); run(); } }, input), note, results];
     }],
   };
 
   CG.views.similar = async (arg) => {
     const repo = CG.state.repo;
-    const available = Object.keys(tabs).filter((k) => repo.topics || k === "search");
-    const tab = available.includes(arg) ? arg : available[0];
-    const content = await tabs[tab][1]();
-    return h("div", { class: "view" },
-      CG.intro("Explore by meaning", "AI compared what every file is about. Use it to find where a topic lives, spot look-alikes, and search without knowing any file names.",
-        h("div", { class: "segment" }, available.map((k) => h("button", { "aria-pressed": String(k === tab), onclick: () => CG.go("similar", k) }, tabs[k][0])))),
-      repo.topics ? null : h("p", { class: "note-line" }, "This analysis ran without AI embeddings, so only the keyword search is available. ", h("a", { href: "#/new" }, "Run it again with embeddings on.")), content);
+    const [kind = "", x, y] = (arg || "").split(":");
+    const available = Object.keys(tabs).filter((k) => repo.topics || k === "search" || k === "compare");
+    const tab = available.includes(kind) ? kind : available[0];
+    const index = (v) => (v === undefined || v === "" || !repo.files.path[Number(v)] ? null : Number(v));
+    const content = await tabs[tab][1](index(x), index(y));
+    const root = h("div", { class: "view" },
+      h("div", { class: "row between" }, h("h1", {}, "Similarity"), h("div", { class: "segment" }, available.map((k) => h("button", { "aria-pressed": String(k === tab), onclick: () => CG.go("similar", k) }, tabs[k][0])))),
+      repo.topics ? null : h("p", { class: "note-line" }, "This run had embeddings switched off."), content);
+    root.onMount = () => root.querySelector(".sidebyside")?.onShown?.();
+    return root;
   };
 
   CG.views.history = () => {
-    const repo = CG.state.repo, f = repo.files, crit = CG.criteria(repo), p = repo.meta.options;
-    const intro = CG.intro("How the code changes", repo.meta.commits ? `Read from ${fmt(repo.meta.commits)} commits that touch the analysed files, ${repo.window.phrase}.` : "This analysis has no Git history, so nothing can be shown here.");
+    const repo = CG.state.repo, f = repo.files, crit = CG.criteria(repo);
+    const intro = h("div", {}, h("h1", {}, "History"), h("p", { class: "muted" }, repo.meta.commits ? `${fmt(repo.meta.commits)} commits that touch the analysed files, ${repo.window.phrase}.` : "This analysis has no Git history."));
     if (!repo.meta.commits) return h("div", { class: "view" }, intro);
-
     const months = repo.monthly.slice(-24);
     const timeline = CG.responsive((W) => {
       const bw = W / Math.max(1, months.length), max = Math.max(1, ...months.map((m) => m[1])), every = Math.ceil(52 / bw);
@@ -118,37 +158,29 @@
           () => ({ title: month, text: [plural(count, "commit")] }));
       }));
     });
-
     const changed = f.path.map((_, i) => i).filter((i) => f.churn[i]);
-    const risky = changed.filter((i) => f.churn[i] >= p.hotChurn && f.cog[i] > p.cognitiveLimit).sort((a, b) => f.churn[b] * f.cog[b] - f.churn[a] * f.cog[a]);
-    const risk = changed.length ? CG.panel("Where bugs are most likely", "Each dot is a file that changed. Further right: changed more often. Higher: harder to read. The shaded corner is both.",
-      CG.riskChart(changed),
-      risky.length ? [h("h3", { class: "section" }, `${plural(risky.length, "file is", "files are")} hard to read and changed often`),
-        CG.bars(risky.slice(0, 8).map((i) => ({ label: base(f.path[i]), sub: `changed ${f.churn[i]} times · hardest method scores ${f.cog[i]}`, share: (100 * f.churn[i] * f.cog[i]) / (f.churn[risky[0]] * f.cog[risky[0]]), color: "var(--bad)", value: "simplify →", onclick: () => CG.openFile(i), card: () => CG.fileCard(i) }))),
-        crit.some((c) => c.key === "churn") ? h("a", { href: CG.href("c", "churn") }, "See what to do about them →") : null]
-        : h("p", {}, `No file is both changed ${p.hotChurn} or more times and harder than ${p.cognitiveLimit}. Good.`)) : null;
-
-    const busy = [...changed].sort((a, b) => f.churn[b] - f.churn[a]).slice(0, 10);
-    const most = busy.length ? CG.panel("Most changed files", `Number of commits that touched the file, ${repo.window.phrase}.`,
-      CG.bars(busy.map((i) => ({ label: base(f.path[i]), sub: CG.moduleName(i), share: (100 * f.churn[i]) / f.churn[busy[0]], value: `${plural(f.churn[i], "change")} · ${short(f.changed[i])} lines`, onclick: () => CG.openFile(i), card: () => CG.fileCard(i) })))) : null;
-
+    const busy = [...changed].sort((a, b) => f.churn[b] - f.churn[a]).slice(0, 12);
     const hidden = crit.find((c) => c.key === "hidden");
-    const pairs = repo.cochange, unlinked = pairs.filter((c) => !c[4]), linked = pairs.length - unlinked.length;
+    /* the ring, the filter and the examples belong together */
+    const all = repo.cochange, unlinked = all.filter((c) => !c[4]).length, linked = all.length - unlinked;
     const list = h("div", { class: "list" });
-    const nothing = { hidden: "Every pair that changes together is connected by an import: the code shows what belongs together.", linked: "No pair that changes together is connected by an import.", all: "No two files were changed together often enough." };
     const draw = (which) => {
-      const rows = pairs.filter((c) => which === "all" || c[4] === (which === "linked" ? 1 : 0));
-      list.replaceChildren(...rows.slice(0, 25).map(([a, b, n, conf, link]) => pairRow(a, b, conf, `${plural(n, "shared commit")}`, h("span", { class: "chip " + (link ? "" : "watch") }, link ? "connected by import" : "no import"))));
-      if (!rows.length) list.replaceChildren(CG.empty(nothing[which]));
-      else if (rows.length > 25) list.append(h("p", { class: "small muted" }, `${fmt(rows.length - 25)} more pairs are not shown.`));
+      const rows = all.filter((c) => which === "all" || c[4] === (which === "linked" ? 1 : 0));
+      list.replaceChildren(...rows.slice(0, 25).map(([a, b, n, conf, link]) => pairRow(a, b, conf, plural(n, "shared commit"), h("span", { class: "chip " + (link ? "" : "watch") }, link ? "linked by import" : "no import"))));
+      if (!rows.length) list.replaceChildren(CG.empty(which === "hidden" ? "Every pair that changes together is linked by an import." : "No such pair."));
     };
-    const start = unlinked.length ? "hidden" : "all";
+    const start = unlinked ? "hidden" : "all";
     draw(start);
-    const together = CG.panel("Files that change together", `Two files often edited in the same commit depend on each other. If neither imports the other, nothing warns you when you change one and forget the other. The bar shows how often: of the rarer file's commits, the share that also touched the other.`,
-      pairs.length ? h("p", {}, h("b", {}, `${fmt(unlinked.length)} of ${fmt(pairs.length)} such pairs`), ` have no import between them${linked ? `; ${fmt(linked)} are connected` : ""}.`) : null,
-      CG.segment([["hidden", "Without import"], ["linked", "With import"], ["all", "All pairs"]], start, draw), list,
-      hidden?.status && hidden.status !== "good" && hidden.status !== "none" ? h("a", { href: CG.href("c", "hidden") }, "See what to do about them →") : null);
-
-    return h("div", { class: "view" }, intro, CG.panel("Commits per month", months.length < repo.monthly.length ? "The last 24 months. Hover a column for the number." : "Hover a column for the number.", timeline), risk, together, most);
+    const together = h("div", { class: "card stack" }, h("h2", {}, "Files that change together"),
+      all.length ? [h("div", { class: "row", style: "gap:18px" }, CG.ring((100 * linked) / all.length, 84, 9),
+          h("p", { class: "grow" }, h("b", {}, `${fmt(linked)} of ${fmt(all.length)} pairs`), " are linked by an import. The others depend on each other without the code showing it.")),
+        CG.segment([["hidden", `No import ${unlinked}`], ["linked", `Linked ${linked}`], ["all", "All"]], start, draw), list,
+        hidden && hidden.status !== "good" && hidden.status !== "none" ? h("a", { href: CG.href("c", "hidden") }, "What to do about them →") : null]
+        : CG.empty("No two files were changed together often enough."));
+    return h("div", { class: "view" }, intro,
+      h("div", { class: "card stack" }, h("h2", {}, "Commits per month"), timeline),
+      changed.length ? h("div", { class: "card stack" }, h("h2", {}, "Where change meets complexity"), CG.riskChart(changed)) : null,
+      together,
+      busy.length ? h("div", { class: "card stack" }, h("h2", {}, "Most changed files"), CG.bars(busy.map((i) => ({ label: base(f.path[i]), sub: CG.moduleName(i), share: (100 * f.churn[i]) / f.churn[busy[0]], value: `${plural(f.churn[i], "change")} · ${short(f.changed[i])} lines`, onclick: () => CG.openFile(i), card: () => CG.fileCard(i) })))) : null);
   };
 })();

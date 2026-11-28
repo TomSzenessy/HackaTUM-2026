@@ -1,4 +1,4 @@
-/* Shared helpers, data model and common pieces. Repository text is only ever inserted as text nodes. */
+/* Shared helpers, data model and charts. Repository text is only ever inserted as text nodes. */
 const CG = { views: {}, state: { index: null, repo: null, detail: {}, repos: {}, code: {}, live: null } };
 
 CG.add = (el, kids) => {
@@ -57,13 +57,11 @@ CG.colors = (values) => {
   const map = new Map(ordered.map(([v], i) => [v, i < PALETTE.length ? PALETTE[i] : "--cx"]));
   return { of: (v) => map.get(v) || "--cx", ordered };
 };
-
-/* ---------- scores ---------- */
 const STATUS = { good: "Good", watch: "Could be better", improve: "Needs work", none: "Not measured" };
 const statusColor = (st) => ({ good: "var(--good)", watch: "var(--watch-fill)", improve: "var(--bad)", none: "var(--none)" })[st];
 const statusOf = (score) => (score === null ? "none" : score >= 80 ? "good" : score >= 50 ? "watch" : "improve");
 
-/* Same formulas as score_of in pipeline.py, so thresholds can be changed here. */
+/* ---------- scoring: same formulas as score_of in pipeline.py, so thresholds can be changed here ---------- */
 CG.thresholds = (c) => ({ good: c.good, watch: c.watch, ...(store.get("limits", {})[c.key] || {}) });
 CG.score = (c, value) => {
   if (value === null || value === undefined) return null;
@@ -141,6 +139,7 @@ CG.loadRepo = async (slug) => {
   return CG.state.repos[slug];
 };
 CG.loadDetail = async (slug) => (CG.state.detail[slug] ||= await CG.json(`data/${slug}-files.json`));
+
 /* Sources stored with the report, used when no local server can read them. */
 CG.loadCode = async (slug) => (CG.state.code[slug] ||= await CG.json(`data/${slug}-code.json`).catch(() => ({ files: {}, compare: {} })));
 const query = (params) => Object.entries(params).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
@@ -169,20 +168,20 @@ CG.compareFiles = async (i, j) => {
   return { a, b, links: flip(swapped.links), same: swapped.same.map((p) => ({ ...p, a: p.b, b: p.a })), share: [...swapped.share].reverse(), text };
 };
 
-/* ---------- navigation ---------- */
+/* ---------- navigation and common pieces ---------- */
 CG.href = (...parts) => "#/" + [CG.state.repo?.meta.slug, ...parts].filter((p) => p !== undefined).map(encodeURIComponent).join("/");
 CG.go = (...parts) => { location.hash = CG.href(...parts); };
 CG.fileHref = (i) => CG.href("file", CG.state.repo.files.path[i]);
 CG.openFile = (i) => { location.hash = CG.fileHref(i); };
 CG.codeHref = (path, from, to) => CG.href("code", from ? `${path}:L${from}-${to || from}` : path);
-CG.compareHref = (i, j) => CG.href("compare", `${i}-${j}`);
+CG.compareHref = (i, j) => CG.href("similar", `compare:${i}:${j}`);
 CG.github = (path, line) => {
   const m = CG.state.repo.meta;
   return m.url ? `${m.url}/blob/${m.sha}/${path.split("/").map(encodeURIComponent).join("/")}${line ? "#L" + line : ""}` : null;
 };
 CG.moduleName = (i) => CG.state.repo.modules[CG.state.repo.files.mod[i]].name;
 CG.moduleById = (id) => CG.state.repo.modules.find((m) => m.id === id)?.name || id;
-
+CG.moduleDot = (i) => h("span", { class: "dot", style: `background:var(${CG.state.repo.moduleColors.of(CG.state.repo.files.mod[i])})` });
 /* ---------- hover cards: what something is, in words, wherever it is drawn ---------- */
 CG.card = (() => {
   const box = h("div", { class: "hovercard", role: "tooltip", hidden: true });
@@ -231,14 +230,8 @@ CG.moduleCard = (m, extra = {}) => ({ title: m.name, sub: "a module: the files o
     ["Files with a test", m.tested === null || m.tested === undefined ? "–" : `${fmt(m.tested)}%`], ["Files explained", m.docs === null || m.docs === undefined ? "–" : `${fmt(m.docs)}%`]],
   hint: "Click to list its files", ...extra });
 
-/* ---------- common pieces ---------- */
-CG.moduleDot = (i) => h("span", { class: "dot", style: `background:var(${CG.state.repo.moduleColors.of(CG.state.repo.files.mod[i])})` });
 CG.fileChip = (i) => CG.hover(h("a", { class: "chip", href: CG.fileHref(i) }, CG.moduleDot(i), base(CG.state.repo.files.path[i])), () => CG.fileCard(i));
-/* The top of a view: what it answers and what to do with it. */
-CG.intro = (title, lead, ...aside) => h("header", { class: "intro" }, h("div", {}, h("h1", {}, title), h("p", {}, lead)), aside.length ? h("div", { class: "row" }, aside) : null);
-/* A titled card that says how to read what it shows. */
-CG.panel = (title, how, ...body) => h("section", { class: "card stack" }, h("div", {}, h("h2", {}, title), how ? h("p", { class: "how" }, how) : null), body);
-CG.legend = (items) => h("div", { class: "legend" }, items.map(([color, text]) => h("span", {}, h("i", { style: `background:${color}` }), text)));
+
 CG.ring = (score, size = 56, width = 6) => {
   const r = (size - width) / 2, len = 2 * Math.PI * r;
   const color = statusColor(statusOf(score));
@@ -257,6 +250,8 @@ CG.segment = (options, current, onpick) => h("div", { class: "segment", role: "g
 /* [label, value, context]: the context says what the number is measured against or over which time. */
 CG.facts = (pairs) => h("div", { class: "facts" }, pairs.map(([k, v, context]) => h("div", { class: "fact" }, h("b", {}, typeof v === "number" ? fmt(v) : v), h("span", {}, k), context ? h("small", {}, context) : null)));
 CG.empty = (text) => h("div", { class: "empty" }, text);
+CG.legend = (items) => h("div", { class: "legend" }, items.map(([color, text]) => h("span", {}, h("i", { style: `background:${color}` }), text)));
+
 /* Rows with a bar: [{label, sub, share, value, color, onclick, card}] */
 CG.bars = (rows) => h("div", { class: "list" }, rows.map((r) => {
   const row = h("button", { class: "item bar", onclick: r.onclick },
