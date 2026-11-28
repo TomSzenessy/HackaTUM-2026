@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { RepoBundle, RepoSummary } from '../types'
+import { assertReport, assertSnippets, assertSummaries } from './validate'
 
 const bundleCache = new Map<string, RepoBundle>()
 const inFlight = new Map<string, Promise<RepoBundle>>()
@@ -27,6 +28,7 @@ export function useRepositories(): {
     let alive = true
     fetchJson<RepoSummary[]>('data/repositories.json')
       .then((data) => {
+        assertSummaries(data)
         if (!alive) return
         setRepositories(data)
         setLoading(false)
@@ -57,6 +59,9 @@ export async function loadBundle(slug: string): Promise<RepoBundle> {
     fetchJson<RepoSummary[]>('data/repositories.json'),
   ])
     .then(([report, snippets, summaries]) => {
+      assertReport(report)
+      assertSnippets(snippets)
+      assertSummaries(summaries)
       const summary = summaries.find((item) => item.slug === slug)
       if (!summary) throw new Error(`Unknown repository: ${slug}`)
       const bundle = { report, snippets, summary }

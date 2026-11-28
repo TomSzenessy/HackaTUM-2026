@@ -40,7 +40,14 @@ afterEach(() => {
 })
 
 const reportUrl = (slug: string) => `/data/${slug}/report.json`
-const release = (slug: string, body: unknown = { meta: { slug } }, status = 200) =>
+const validReport = (slug: string) => ({
+  meta: { slug, name: slug },
+  health_scores: { overall_score: 50 },
+  graph: { modules: [], files: [], edges: [] },
+  findings: [],
+  snapshot_diff: {},
+})
+const release = (slug: string, body: unknown = validReport(slug), status = 200) =>
   act(async () => {
     pending.get(reportUrl(slug))!(json(body, status))
     await Promise.resolve()

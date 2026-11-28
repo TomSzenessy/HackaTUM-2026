@@ -79,3 +79,15 @@ def test_blast_radius_is_transitive() -> None:
     graph = SimpleNamespace(edges=[edge("b1", "a1"), edge("c1", "b1"), edge("d1", "c1"), edge("a1", "d1")], files=files)
     radius = blast_radius(graph, ["a1"], lambda m: m)["a1"]
     assert radius == {"files": 3, "direct": 1, "modules": ["m:b", "m:c", "m:d"]}
+
+
+def test_manifest_entry_rejects_bad_rows(tmp_path: Path) -> None:
+    from pydantic import ValidationError
+
+    from engine.ui_export import write_ui_bundle
+
+    bad = {"slug": "Bad Slug", "name": "x", "short_name": "x", "description": "", "languages": [], "snapshot_label": "1",
+           "overall_score": 50, "delta": 0, "classification": "mixed", "classification_label": "Mixed"}
+    with pytest.raises(ValidationError):
+        write_ui_bundle(tmp_path, {}, {}, bad)
+    assert not (tmp_path / "repositories.json").exists()

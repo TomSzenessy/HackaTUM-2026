@@ -20,9 +20,11 @@ import os
 import re
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
-from typing import Any
+from typing import Any, Literal
 
 from engine.cost import naive_llm_baseline
+from pydantic import BaseModel, Field
+
 from engine.models import ArchitectureReport, CodeSnippets
 
 MAX_MODULES = 28  # beyond this the layered plate stops being readable; the rest fold per layer
@@ -452,8 +454,24 @@ def build_ui_bundle(
     return ui_report, ui_snippets, summary
 
 
+class RepoManifestEntry(BaseModel):
+    """One row of web/public/data/repositories.json (#29); mirrors RepoSummary in web/src/types.ts."""
+
+    slug: str = Field(min_length=1, pattern=r"^[a-z0-9][a-z0-9._-]*$")
+    name: str = Field(min_length=1)
+    short_name: str
+    description: str
+    languages: list[str]
+    snapshot_label: str
+    overall_score: float = Field(ge=0.0, le=100.0)
+    delta: float
+    classification: Literal["healthy_evolution", "mixed", "ai_induced_decay"]
+    classification_label: str
+
+
 def write_ui_bundle(out_root: Path, report: dict[str, Any], snippets: dict[str, str], summary: dict[str, Any]) -> None:
     """Write <out_root>/<slug>/{report,code_snippets}.json and upsert repositories.json."""
+    summary = RepoManifestEntry.model_validate(summary).model_dump()
     slug = summary["slug"]
     target = out_root / slug
     target.mkdir(parents=True, exist_ok=True)

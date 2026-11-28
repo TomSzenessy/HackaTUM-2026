@@ -46,6 +46,7 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/find
 | `src/lib/format.ts`, `src/lib/hooks.ts` | Category labels and shared formatting; element-size and media-query hooks. |
 | `src/lib/tokenize.ts` | Stateful whole-file tokenizer for the code viewer: block comments/Javadoc, regex literals, multi-line template strings and text blocks, hex/underscore numbers, `try/catch/readonly/type/as/...` keywords. |
 | `src/lib/contrast.ts` | WCAG contrast maths used by `contrast.test.ts`. |
+| `src/lib/validate.ts` | Runtime contract checks (`assertReport`, `assertSummaries`, `assertSnippets`): a file that parses but misses fields the views dereference raises `ContractError` and shows the error screen. |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
 | `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |
 | `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with the blast radius (transitive dependents, precomputed on the full graph) and a button that highlights the affected modules on the plate (#14). |
