@@ -22,6 +22,7 @@ Flags below are the live `argparse` definitions; `--help` prints the same.
 | `--db PATH` | `<out>/analysis.duckdb` | DuckDB database to write; rows are replaced per `--snapshot`. |
 | `--snapshot LABEL` | `HEAD` | Snapshot label used as the key of every DuckDB row and the report. Analysis reads the checkout and its HEAD history. Use `--baseline` or `--baseline-date` for historical comparison. |
 | `--cycle-exception ID` | none | Mark a reported dependency cycle as an accepted exception. Repeat for multiple IDs. |
+| `--blast-path-limit N` | `20` | Maximum reverse-dependency paths stored per file. Zero keeps only counts and direct dependents. |
 | `--max-commits N` | `2000` | Positive bound for the non-merge Git history scanned by forensics, Commit topics, and snapshot diff. |
 | `--top-k N` | `10` | Findings kept in the ranked list; must be `>= 1`. |
 | `--no-llm` | off | Skip the LLM Judge; the deterministic fallback text is used and no request is made. |
@@ -155,6 +156,21 @@ create a module cycle. File self-imports are listed separately. Unresolved inter
 and unmatched exception IDs are recorded. Resolution totals by language remain in
 `meta.import_resolution`. The report covers resolved static dependencies and may miss runtime
 relationships. Accepted exceptions remain visible with `excepted: true`.
+
+## Change reach (#51)
+
+`report.json.change_reach` version 1 is computed from every file in the analyzed
+snapshot, before UI sampling. An import `A → B` means A depends on B, so a change
+to B can reach A. For each file, the report lists direct dependents, the count of
+unique reachable dependents, affected components, and Blast Ratio. The denominator
+is the number of analyzed files minus one, clamped at zero. The starting file is
+excluded, even when it belongs to a cycle. A zero denominator gives ratio zero.
+
+Path examples follow imports in reverse. Breadth-first search selects shortest paths
+and breaks ties by sorting predecessor paths. Exports keep at most the configured
+number of examples per file and flag truncation. The path limit does not affect
+total counts or affected components. Static import resolution totals and external
+import counts describe the graph's coverage. Runtime relationships can be missing.
 
 ## Commit topics (#50)
 

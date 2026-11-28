@@ -46,6 +46,7 @@ class GraphAnalysis:
     has_declared_rules: bool = False
     unresolved_imports: list[ImportSite] = field(default_factory=list)
     self_imports: list[ImportSite] = field(default_factory=list)
+    external_import_count: int = 0
 
 
 CORE_LAYERS: tuple[str, ...] = ("web", "service", "repository", "domain")
@@ -91,6 +92,7 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
     self_imports: set[tuple[str, int]] = set()
     resolvers = {}  # one per language plugin, each indexing the parsed files once
 
+    external_import_count = 0
     for pf in parsed_files:
         src_path = pf.source.rel_path
         src_mod = pf.source.module
@@ -104,6 +106,8 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
                 coverage[plugin.coverage_key]["resolved"] += 1 if imp.targets else 0
                 if not imp.targets:
                     unresolved_imports.add((src_path, imp.line))
+            else:
+                external_import_count += 1
             if src_path in imp.targets:
                 self_imports.add((src_path, imp.line))
             for tgt_path in imp.targets:
@@ -185,4 +189,5 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
         layered_convention=has_layered_convention(parsed_files),
         unresolved_imports=[ImportSite(file=path, line=line) for path, line in sorted(unresolved_imports)],
         self_imports=[ImportSite(file=path, line=line) for path, line in sorted(self_imports)],
+        external_import_count=external_import_count,
     )
