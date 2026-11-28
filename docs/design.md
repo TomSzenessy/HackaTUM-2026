@@ -1,19 +1,19 @@
 # Visual direction and UX design
 
-> The primary UI is now checkGPT Studio (`studio/`, #62); the legacy `web/` UI
-> this document's tokens were written for is deprecated until its removal on 2026-12-31.
+> **Outdated:** the tokens and components below were written for the former
+> `web/` UI, which has been removed (#62). checkGPT Studio (`studio/ui/app.css`)
+> uses its own tokens; this document still needs to be rewritten for Studio.
 
 <!-- index: design | Visual direction, design tokens, and UX principles for checkGPT | Designing, modifying, or reviewing any UI surface. -->
-<!-- covers: web/src/styles.css web/src/components/** web/src/pages/** -->
+<!-- covers: studio/ui/app.css -->
 
 ## Aesthetic direction
 
 **Swiss editorial technical archive.** checkGPT reads like a technical journal,
 not a SaaS dashboard: warm paper, ink, one vermilion signal colour, an
 instrument-serif display face, and Geist / Geist Mono for data. Flat panels,
-hairline rules, no gradients, no glow, no card soup. The full four-round
-designer/critic loop that produced this direction (originally named "Strata")
-lives in [`web/DESIGN.md`](../web/DESIGN.md).
+hairline rules, no gradients, no glow, no card soup. The direction was
+originally named "Strata".
 
 Non-negotiables:
 
@@ -28,9 +28,8 @@ direct imports so a reviewer can judge the file's role in context.
 
 ## Design tokens
 
-Defined once as CSS custom properties in the `:root` block at the top of
-`web/src/styles.css`; this table lists the colour and type tokens with their
-real values. The contrast guard is `web/src/lib/contrast.test.ts`.
+These were CSS custom properties in the former `web/` UI; this table lists
+the colour and type tokens with their values.
 
 | Role | Token | Value | Usage |
 |---|---|---|---|

@@ -12,8 +12,7 @@ Maintain one table when the project has more than one surface:
 
 | Surface | Path | Owner | Interface / entry point | Quality oracle | Verification |
 |---|---|---|---|---|---|
-| `engine` | [`engine/`](../../engine/) | `TomSzenessy` | `python -m engine.run --repo <path> --out web/public/data/<name>` ([`engine.md`](./engine.md)) | Deterministic pytest suite (AST, Tarjan SCC, layering/ArchUnit, DuckDB, Gatekeeper, worktree diff) | `python3 -m pytest -q tests` |
-| `web` | [`web/`](../../web/) | `TomSzenessy` | **Deprecated, replaced by `studio` (#62, removal by 2026-12-31).** Static SPA loading `web/public/data/<repo>/report.json` & `code_snippets.json` ([`web.md`](./web.md)) | Strict `tsc -b && vite build` + interactive graph/findings/code-drawer inspection | `npm run build` |
+| `engine` | [`engine/`](../../engine/) | `TomSzenessy` | `python -m engine.run --repo <path> --out <dir>` ([`engine.md`](./engine.md)) | Deterministic pytest suite (AST, Tarjan SCC, layering/ArchUnit, DuckDB, Gatekeeper, worktree diff) | `python3 -m pytest -q tests` |
 | `studio` | [`studio/`](../../studio/) | `TomSzenessy` | **Primary UI.** `python3 -m studio.pipeline --add <repo>`, then `python3 -m studio.server`, a local page that clones, analyses and explains a repository; reuses `engine` ([`studio/README.md`](../../studio/README.md)) | Pytest over a fixture repository plus a visual review of the page against a real analysis | `python3 -m pytest -q tests` |
 
 `project.toml` is the machine-readable source for paths and commands. This table

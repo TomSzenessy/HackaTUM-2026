@@ -1,8 +1,8 @@
 """CLI entry point for the deterministic codebase architecture analyzer & LLM judge.
 
 Usage:
-    python -m engine.run --repo <path> --out web/public/data/<name>
-    python -m engine.run --repo <path> --out web/public/data/<name> --baseline-date 2025-02-28
+    python -m engine.run --repo <path> --out out/<name>
+    python -m engine.run --repo <path> --out out/<name> --baseline-date 2025-02-28
 """
 
 from __future__ import annotations
@@ -327,7 +327,7 @@ def main(argv: list[str] | None = None) -> int:
         description="Analyze a codebase deterministically and export static report.json + code_snippets.json"
     )
     parser.add_argument("--repo", required=True, type=Path, help="Path to target git repository")
-    parser.add_argument("--out", required=True, type=Path, help="Output directory (e.g. web/public/data/artemis)")
+    parser.add_argument("--out", required=True, type=Path, help="Output directory (e.g. out/artemis)")
     parser.add_argument("--db", type=Path, default=None, help="Optional path to analysis.duckdb")
     parser.add_argument("--snapshot", default="HEAD", help="Report and database snapshot label (default: HEAD)")
     parser.add_argument("--max-commits", type=_positive_int, default=2000, help="Max git commits to scan")

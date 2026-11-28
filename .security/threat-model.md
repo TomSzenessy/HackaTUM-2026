@@ -3,7 +3,7 @@
 <!-- index: design | STRIDE threat model and accepted trust boundaries | A security-sensitive tool, CI path, or agent permission is reviewed. -->
 
 **Last Updated:** 2026-11-28
-**Version:** 2.0.0
+**Version:** 2.2.0
 **Methodology:** STRIDE + natural-language analysis
 
 ## 1. System overview
@@ -26,10 +26,6 @@ surfaces:
   analysed repository. Optional OpenAI-compatible embedding and chat calls use
   the operator's `.env`. `engine/tools/embedding_lab.py --serve` is a second
   localhost-only server (`127.0.0.1:8787`) for the embedding explorer.
-- **`web/`** — deprecated (#62); a static React + Vite app. It fetches
-  `web/public/data/<slug>/report.json` and `code_snippets.json` from the same
-  origin and renders source text and snippets. It has no backend, no
-  authentication, no database and no secrets.
 
 The governance kit (`AGENTS.md`, `tools/`, `.github/`, CI and issue adapters)
 is also in the repository. Its own threat model is the same STRIDE analysis
@@ -47,14 +43,11 @@ kept in the version history of this file (1.x); its controls still apply.
 | `engine/evaluation/judge.py` | Optional LLM judge over the top findings (OpenAI-compatible client) | High | Network, `OPENAI_API_KEY` |
 | `engine/core/envfile.py` | Reads the gitignored `.env` as plain data (never sourced) | High | Local file |
 | `engine/evaluation/embedding_backends.py`, `engine/tools/embeddings_cli.py` | Embeddings: local SentenceTransformers, Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, or local TF-IDF | Medium/High | Network when configured |
-| `engine/export/exporter.py`, `engine/export/ui_export.py` | Writes `report.json` and `code_snippets.json` into `web/public/data/` | High | Local files, source text |
+| `engine/export/exporter.py` | Writes `report.json` and `code_snippets.json` into the `--out` directory | High | Local files, source text |
 | `studio/server.py` | Local HTTP server: runs, status, file/compare/search APIs, static page and reports | High | `127.0.0.1` socket, browser requests |
 | `studio/pipeline.py` | Clones a GitHub link (`git clone --depth`), analyses it, writes `studio/data/` | High | Subprocess, untrusted repo content |
 | `studio/api.py` | Optional OpenAI-compatible embeddings and chat, cached in `studio/cache/` | High | Network, `OPENAI_API_KEY` |
 | `engine/tools/embedding_lab.py --serve` | Localhost explorer with live semantic search | Medium | `127.0.0.1:8787` socket |
-| `web/src/lib/data.ts` | Same-origin `fetch` of the static JSON bundle | Low | Browser |
-| `web/src/components/CodeViewer.tsx` | Renders snippet text from the bundle | Medium | Browser DOM |
-| `web/public/data/` | Committed analysis output, including source excerpts | Medium | Repository and static hosting |
 
 ### Data flows
 
@@ -63,7 +56,7 @@ kept in the version history of this file (1.x); its controls still apply.
    untrusted input.
 2. Parsing produces a symbol and import graph. Deterministic metrics and
    findings are computed. Results go to the DuckDB file (`--db`) and to the JSON
-   bundle under `web/public/data/<slug>/`.
+   report files in the `--out` directory.
 3. With an LLM key available, the judge sends a bounded set of line windows
    for the top findings to `OPENAI_BASE_URL` (or the OpenAI default). Without a
    key, or with `--no-llm`, the deterministic fallback is used.
@@ -72,8 +65,6 @@ kept in the version history of this file (1.x); its controls still apply.
    `ollama` and `openai` send texts to `EMBEDDING_BASE_URL`.
 5. The baseline snapshot creates a temporary detached `git worktree` of the
    baseline ref, analyses it, then removes it.
-6. `web/` loads the static JSON from its own origin and renders it. Nothing is
-   sent back to any server.
 
 ## 2. Trust boundaries and security zones
 
@@ -88,7 +79,7 @@ the judge, and paths or symlinks can point outside the repository.
 
 The operator's machine holds `.env` (gitignored) with `OPENAI_API_KEY`,
 optional `OPENAI_BASE_URL` and `EMBEDDING_API_KEY`, the DuckDB file, and the
-generated bundle. The engine runs with the operator's file permissions.
+generated report files. The engine runs with the operator's file permissions.
 
 ### Zone C — external providers
 
@@ -98,8 +89,9 @@ configured; the engine does not check its host.
 
 ### Zone D — browser
 
-The viewer runs in the reader's browser with no secrets, no cookies it sets
-itself, and no remote calls. It displays data from the bundle.
+Studio's page runs in the operator's browser with no secrets and no cookies it
+sets itself; it talks to the local Studio server (T16–T20) and displays data
+from the report files.
 
 ## 3. Threats and mitigations
 
@@ -140,7 +132,7 @@ itself, and no remote calls. It displays data from the bundle.
 - **T5 — Symlink or path escape when exporting snippets.** The exporter reads
   each file named in the report relative to the repository root
   (`engine/export/exporter.py`, `collect_code_snippets`). A tracked symlink could point
-  outside the repository and copy its contents into the public bundle.
+  outside the repository and copy its contents into `code_snippets.json`.
   *Mitigation:* the set of paths is limited to files referenced by findings,
   and `is_file()` is the only check. *Residual:* there is no containment check
   and `read_text` follows symlinks; resolve the path and reject anything outside
@@ -195,33 +187,15 @@ itself, and no remote calls. It displays data from the bundle.
 
 - **T11 — Dependency compromise.** `engine/requirements.txt` uses lower-bound
   pins (`>=`), so a new malicious release could be installed. *Mitigation:*
-  install into a virtual environment and review upgrades; the lock file for
-  the web app is `web/package-lock.json`. *Residual:* add exact pins or a lock
+  install into a virtual environment and review upgrades. *Residual:* add exact pins or a lock
   file for the Python engine before a public release.
 
-### Web: static rendering of untrusted text
+### Retired: static web viewer
 
-- **T12 — Cross-site scripting from repository text.** Source files, identifiers
-  and comments from the analysed repository appear in the UI. *Mitigations:*
-  React escapes text by default; `web/src` does not use `dangerouslySetInnerHTML`
-  or `innerHTML`; snippets are rendered as text in `CodeViewer.tsx`. Keep it
-  that way: a change that adds raw HTML rendering needs a new review.
-- **T13 — Tampered data bundle.** Someone could change the committed JSON to
-  show false findings or a link to a malicious page. *Mitigations:* the bundle
-  is committed and reviewed like code; the viewer makes no requests besides
-  its own static files; no secrets are in the bundle. *Residual:* the report is
-  only as trustworthy as the run that produced it; review the bundle's
-  `commit_sha` and generation inputs before publishing it.
-- **T14 — Disclosure of analysed source in the public bundle.** `web/public/data/`
-  contains source excerpts of the analysed repositories and their history.
-  *Mitigations:* analyse only public repositories or ones the operator is
-  allowed to publish; `.env` is not in the bundle. *Residual:* the operator
-  must confirm licence and privacy before committing a bundle for a
-  third-party repository.
-- **T15 — Data handling in the browser.** The viewer has no backend, login or
-  storage of personal data. Nothing is sent to a third party. No threat beyond
-  the standard static-hosting risks (TLS, headers and cache) was identified;
-  those belong to the hosting platform.
+- **T12–T14** covered the static React viewer `web/` (XSS from repository text,
+  tampered committed bundles, source excerpts in the public bundle). `web/` and
+  its bundle export were removed in 2.2.0; Studio's own rendering and report
+  files are covered by T16–T20.
 
 ### Studio: local HTTP server
 
@@ -257,9 +231,9 @@ itself, and no remote calls. It displays data from the bundle.
 | Category | Main threats | Controls | Open follow-ups |
 |---|---|---|---|
 | Spoofing | Fake provider endpoint receives code (T7, T9) | Operator-chosen endpoint, opt-in network features | Document the endpoint trust rule |
-| Tampering | Hostile repo config or hooks (T1); tampered bundle (T13); hostile DuckDB file (T10) | Argument-list subprocess, no shell, parameterised values, reviewed bundle | Override hooks and fsmonitor for engine git calls (T1) |
-| Repudiation | Unclear provenance of a bundle | Bundle carries the analysed snapshot's commit SHA; committed and reviewed | Record engine version and input hash in the bundle |
-| Information disclosure | Secrets (T6); code to an LLM or embedding endpoint (T7, T9); source in the public bundle (T14) | `.env` gitignored and read as data, placeholders ignored, redacted warnings, opt-in network | Document which repositories may be published |
+| Tampering | Hostile repo config or hooks (T1); hostile DuckDB file (T10) | Argument-list subprocess, no shell, parameterised values | Override hooks and fsmonitor for engine git calls (T1) |
+| Repudiation | Unclear provenance of a report | Report carries the analysed snapshot's commit SHA | Record engine version and input hash in the report |
+| Information disclosure | Secrets (T6); code to an LLM or embedding endpoint (T7, T9) | `.env` gitignored and read as data, placeholders ignored, redacted warnings, opt-in network | Document which repositories may be published |
 | Denial of service | Huge history or files (T3); crafted input to the parser (T4) | Commit cap, subprocess timeouts | Per-file size cap in the parser (T3) |
 | Elevation of privilege | Native parser bug (T4); option injection (T2) | Pinned grammars, argument lists, operator-supplied refs | Validate refs before git calls (T2) |
 
@@ -269,15 +243,17 @@ itself, and no remote calls. It displays data from the bundle.
    hooks, or runs the engine in an isolated environment (T1, T4).
 2. The operator trusts the configured LLM and embedding endpoints with the code
    they receive (T7, T9).
-3. The `web/` viewer is static: the hosting platform provides TLS, headers and
-   cache policy, and checkGPT provides no authentication (the bundle is public
-   by design).
-4. The deterministic analysis is the source of truth; LLM output is advisory
+3. The deterministic analysis is the source of truth; LLM output is advisory
    and is labelled as such in the UI (T8).
-5. Secret detection is limited to the `.env` handling above; no dedicated secret
+4. Secret detection is limited to the `.env` handling above; no dedicated secret
    scanner runs in the engine.
 
 ## 6. Changelog
+
+### 2.2.0 — 2026-11-28
+
+- Removed the deprecated `web/` viewer and the engine's web bundle export
+  (`ui_export.py`, `enrich_bundles.py`); T12–T14 retired (#62).
 
 ### 2.1.0 — 2026-11-28
 

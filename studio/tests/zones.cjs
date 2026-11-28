@@ -2,7 +2,7 @@
    reduced motion. Run against Studio with an analysis that has at least three zones:
    node studio/tests/zones.cjs <studio-url> [slug] */
 const assert = require("node:assert/strict");
-const { chromium } = require("../../web/node_modules/playwright");
+const { chromium } = require("playwright");
 
 const [url, slugArg] = process.argv.slice(2);
 assert(url, "usage: node studio/tests/zones.cjs <studio-url> [slug]");

@@ -216,9 +216,7 @@ def test_duckdb_vector_upsert_and_sql_cosine_search(tmp_path: Path) -> None:
         db.close()
 
 
-def test_file_inspections_populated_with_docs_and_exported(tmp_path: Path) -> None:
-    from engine.export.ui_export import build_ui_bundle
-
+def test_file_inspections_populated_with_docs(tmp_path: Path) -> None:
     repo = tmp_path / "docrepo"
     repo.mkdir()
     _git(repo, "init")
@@ -257,7 +255,3 @@ def test_file_inspections_populated_with_docs_and_exported(tmp_path: Path) -> No
     insp = report.file_inspections[svc_id]
     assert any(d.file_id == ctrl_id for d in insp.imported_by)
     assert any(d.path == "docs/billing.md" for d in insp.related_docs)
-
-    ui_report, _, _ = build_ui_bundle(report, {}, slug="docrepo", name="DocRepo", description="Demo")
-    assert svc_id in ui_report["file_inspections"]
-    assert any(d["path"] == "docs/billing.md" for d in ui_report["file_inspections"][svc_id]["related_docs"])

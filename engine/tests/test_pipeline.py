@@ -10,7 +10,6 @@ from gittools import run_git
 
 import duckdb
 
-from engine.export.ui_export import build_ui_bundle, write_ui_bundle
 from engine.core.models import ArchitectureReport
 from engine.run import main as cli_main
 
@@ -187,39 +186,6 @@ def test_end_to_end_cli_and_determinism(tmp_path: Path) -> None:
         "SELECT COUNT(*) FROM files_and_methods WHERE method_name IS NOT NULL AND complexity < 1"
     ).fetchone()[0] == 0
     conn.close()
-
-
-def test_ui_bundle_contract_from_real_run(tmp_path: Path) -> None:
-    """The web bundle is a valid projection of a real engine run (#2): ids resolve, line ranges fit."""
-    repo = _create_synthetic_repo(tmp_path)
-    out = tmp_path / "out"
-    assert cli_main(["--repo", str(repo), "--out", str(out), "--no-llm"]) == 0
-    report = ArchitectureReport.model_validate_json((out / "report.json").read_text())
-    snippets = json.loads((out / "code_snippets.json").read_text())
-    ui, ui_snippets, summary = build_ui_bundle(
-        report, snippets, slug="demo", name="acme/demo", description="d", repo_root=repo
-    )
-    node_ids = {m["id"] for m in ui["graph"]["modules"]} | {f["id"] for f in ui["graph"]["files"]}
-    edge_ids = {e["id"] for e in ui["graph"]["edges"]}
-    module_ids = {m["id"] for m in ui["graph"]["modules"]}
-    assert ui["findings"], "real run must produce findings"
-    assert {f["module_id"] for f in ui["graph"]["files"]} <= module_ids
-    for e in ui["graph"]["edges"]:
-        assert e["source_id"] in node_ids and e["target_id"] in node_ids
-    for finding in ui["findings"]:
-        assert 0 <= finding["impact_score"] <= 99
-        assert set(finding["affected_node_ids"]) <= node_ids
-        assert set(finding["affected_edge_ids"]) <= edge_ids
-        for ref in finding["evidence_refs"]:
-            lines = ui_snippets[ref["file_path"]].splitlines()
-            assert 1 <= ref["start_line"] <= ref["end_line"] <= len(lines)
-    for f in ui["graph"]["files"]:
-        radius = f["blast_radius"]
-        assert radius["files"] >= radius["direct"] >= 0
-        assert set(radius["modules"]) <= module_ids
-    write_ui_bundle(tmp_path / "data", ui, ui_snippets, summary)
-    index = json.loads((tmp_path / "data" / "repositories.json").read_text())
-    assert [e["slug"] for e in index] == ["demo"]
 
 
 def test_snapshot_label_uses_checkout_history_and_attributes_lcom(tmp_path: Path) -> None:

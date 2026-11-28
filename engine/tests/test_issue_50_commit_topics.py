@@ -1,6 +1,5 @@
 """Offline topic analysis and publication for the Findings history window."""
 
-import json
 import subprocess
 from pathlib import Path
 
@@ -9,7 +8,6 @@ from engine.core.config import COCHANGE_MAX_FILES_PER_COMMIT
 from engine.evaluation.embedding_backends import EmbeddingBatchResult
 from engine.analysis.git_forensics import GitForensics, HistoryCommit
 from engine.run import run_pipeline
-from engine.export.ui_export import main as export_ui
 
 
 def _git(repo: Path, *args: str) -> str:
@@ -57,26 +55,10 @@ def test_export_commit_topics_from_real_git_history(tmp_path: Path) -> None:
     assert "Billing.ts" in topics.commits[5].files
     assert topics.files["config/settings.ts"].role == "config"
 
-    assert export_ui([
-        "--report", str(out / "report.json"), "--snippets", str(out / "code_snippets.json"),
-        "--slug", "history", "--name", "example/history", "--out", str(tmp_path / "web"),
-    ]) == 0
-    bundle = tmp_path / "web" / "history"
-    assert json.loads((bundle / "report.json").read_text())["commit_topics_available"] is True
-    assert json.loads((bundle / "commit_topics.json").read_text()) == topics.model_dump(mode="json")
     assert run_pipeline(
         repo, tmp_path / "repeat", max_commits=7, use_llm=False, embedding_backend="local-tfidf", ai_since=None,
     ).commit_topics == topics
 
-    legacy = report.model_copy(update={"commit_topics": None})
-    legacy_path = out / "legacy.json"
-    legacy_path.write_text(legacy.model_dump_json(exclude_none=True))
-    assert export_ui([
-        "--report", str(legacy_path), "--snippets", str(out / "code_snippets.json"),
-        "--slug", "history", "--name", "example/history", "--out", str(tmp_path / "web"),
-    ]) == 0
-    assert not (bundle / "commit_topics.json").exists()
-    assert "commit_topics_available" not in json.loads((bundle / "report.json").read_text())
 
 
 def test_commit_embeddings_deduplicate_subjects_and_skip_invalid_vectors(tmp_path: Path, monkeypatch) -> None:

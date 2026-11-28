@@ -22,12 +22,8 @@ artifact contract (`report.json` + `code_snippets.json`):
    `temperature=0` LLM Judge and optional EmbeddingGemma 2 endpoint).
 2. **Interactive UI (`studio/`, primary):** checkGPT Studio, a local Python
    server plus page (Overview, Fix first, Files/Code, Map, Similarity, History)
-   that reuses the engine; it replaces `web/` (#62, owner decision 2026-11-28).
-   **Legacy UI (`web/`, deprecated, removal by 2026-12-31):** checkGPT, React 19 + Vite + strict TypeScript
-   with a hand-written design system and a custom SVG layered architecture map
-   (started from the "Strata" interface design), loading static JSON bundles
-   directly from `web/public/data/<repo>/` with zero live backend required at
-   demo time.
+   that reuses the engine. It replaced the earlier React + Vite app `web/`
+   (#62, owner decision 2026-11-28), which has since been removed.
 
 ## Decision criteria
 
@@ -37,8 +33,8 @@ artifact contract (`report.json` + `code_snippets.json`):
   violation, and rank score is computed deterministically before any model call.
 - **Demo reliability:** Static JSON export decouples expensive 300k+ LOC offline
   analysis from instant browser rendering and repo switching.
-- **Shared contract:** `engine/core/models.py` (Pydantic v2) is the native analysis;
-  `engine/export/ui_export.py` projects it into the web types (`web/src/types.ts`).
+- **Shared contract:** `engine/core/models.py` (Pydantic v2) is the native analysis
+  that `report.json` follows.
 
 ## Options considered
 

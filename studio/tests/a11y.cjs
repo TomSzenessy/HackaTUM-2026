@@ -5,7 +5,7 @@
    3. No page puts more than MAX_TAB_STOPS elements into the Tab order.
    4. Quick find moves with the arrow keys; both dialogs close on a click on the backdrop. */
 const assert = require("node:assert/strict");
-const { chromium } = require("../../web/node_modules/playwright");
+const { chromium } = require("playwright");
 
 const [url, slugArg] = process.argv.slice(2);
 assert(url, "usage: node studio/tests/a11y.cjs <studio-url> [slug]");
