@@ -66,18 +66,67 @@ On `features/claude`:
   (`engine/languages/resolvers.py`); moving Studio's name-based resolution into the engine
   plugins would leave one owner.
 
-## In flight when I stopped (agents' work, NOT pushed)
+## Stopped agents and their jobs (unfinished, NOT committed, NOT reviewed)
 
-Two implementer agents were still running in isolated worktrees. Check whether they committed;
-if yes, review and cherry-pick onto `features/claude`, run the gates, push.
+Two implementer agents were **stopped on the owner's request** before they finished. Their work
+exists only as uncommitted files in their worktrees. It was never reviewed: read it fully before
+using any of it, or redo the job from the brief below.
 
-| Work | Branch | Worktree | Contract |
-|---|---|---|---|
-| #41 HTTP calls → backend routes | `claude-41-http` | `.claude/worktrees/agent-a1f3c35d93480fead` | New `studio/http_flow.py`: `http_edges(paths, text_of) -> [{from, line, to, targetLine, method, route, framework}]`, tests in `studio/tests/test_http_flow.py`, hand-check 10 edges each on cal.com / Artemis / keycloak (≥ 8/10). |
-| #44 history compare | `claude-44-history` | `.claude/worktrees/agent-a99d6f0913eda32c7` | `GET /api/commits`, `POST /api/history-compare` (job + cache), History tab picker with static fallback; threat model T16/T18 updated. |
+### Job 1 — #41: link frontend HTTP calls to backend routes
 
-`git worktree list` shows them; `git -C <worktree> log --oneline -3` shows whether they committed.
-If a worktree is gone or empty, redo the task from the contract above.
+- **Worktree / branch:** `.claude/worktrees/agent-a1f3c35d93480fead` / `claude-41-http`
+  (based on `features/claude` @ `f3bb04d`).
+- **State at stop:** untracked `studio/http_flow.py` (660 lines) and
+  `studio/tests/test_http_flow.py` (142 lines); its 12 tests pass. Not done: the validation on real
+  repositories (it was writing the validation script), the hand-check, the commit.
+- **Brief (contract to keep):**
+  - `http_edges(paths: list[str], text_of: Callable[[str], str | None]) -> list[dict]`, pure,
+    deterministic, sorted, skips files > 1 MB. Each edge:
+    `{"from", "line", "to", "targetLine", "method" ("GET"… or "ANY"), "route" (normalised, params → "{}"),
+    "framework" ("spring"|"jaxrs"|"nestjs"|"next"|"trpc"|"express")}`.
+  - Backends: Spring (class + method mappings), JAX-RS (`@Path` + `@GET`…), NestJS
+    (`@Controller` + `@Get`…), Next.js API routes (`pages/api/**`, `app/**/route.ts`), tRPC
+    (router nesting → `a.b`, client `trpc.a.b.useQuery/query/mutate`), Express/Koa `app.get`.
+  - Callers: `fetch`, `axios` (methods and config form), Angular `HttpClient`, `$http`, `ky`;
+    template literals with base URLs; strip query strings; external absolute URLs never link.
+  - Tests per framework plus negatives (external URL, unmatched call, backend-only repo).
+  - Validate on shallow clones of cal.com, ls1intum/Artemis and keycloak: edge counts, runtime,
+    hand-check 10 random edges per repo (≥ 8/10 correct).
+- **Then (my part, not started):** call it from `studio/pipeline.py` (report field such as
+  `httpEdges`), draw dashed "HTTP" arrows in `studio/ui/js/map.js` (aggregated between zones,
+  file-level inside open zones), add a test that HTTP edges never feed cycles, layering, scores or
+  findings, document in `studio/README.md`, close #41.
+
+### Job 2 — #44: compare the current snapshot with a chosen commit
+
+- **Worktree / branch:** `.claude/worktrees/agent-a99d6f0913eda32c7` / `claude-44-history`
+  (based on `features/claude` @ `c1c00d7`).
+- **State at stop:** new `studio/history.py` (80 lines); changes to `studio/engine_bridge.py`,
+  `studio/server.py`, `studio/tests/test_studio.py` (+173/−4); studio tests pass (67). Not done:
+  the History tab UI in `studio/ui/js/insights.js` (it had just started), the browser check, the
+  threat-model update, the commit.
+- **Brief:**
+  - Server (localhost-only, `trusted()` = Host/Origin + `X-CheckGPT: 1`):
+    `GET /api/commits?repo=<slug>` lists about eight quarterly commits of the analysed repo's
+    default branch plus the configured baseline (`{sha, date, subject}`);
+    `POST /api/history-compare {repo, sha}` (JSON) accepts only a listed sha, runs
+    `engine_bridge.extract_snapshot_evolution` as a background job (one at a time), caches per
+    (repo, sha, HEAD sha) in `studio/cache/`; `GET /api/history-compare/<id>` returns status/result.
+    Unknown repo/sha → 400/404; git never gets user-controlled arguments other than a listed sha.
+  - History tab: commit picker (current vs chosen), headline numbers (LOC, health, new/resolved
+    cycles, new/resolved rule violations), details in collapsed `<details>`, progress while running;
+    a static copy without the server shows only the stored baseline evolution with a notice.
+  - Tests: pytest for list / unlisted sha rejected / job runs and caches (small dated git repo
+    fixture); a browser check for picker → result and the static fallback (block `/api/*`);
+    keep `runtime.cjs`, `a11y.cjs`, `navigation.cjs`, `zones.cjs` green.
+  - Name the new endpoints in `.security/threat-model.md` T16/T18 and in `studio/README.md`.
+- **Still mine afterwards (not started):** the #44 Layers view in `map.js` (see "What I would
+  have done next", step 2).
+
+**How to pick them up:** `git -C <worktree> status` shows the files. To reuse them, copy them
+onto a fresh branch from `features/claude`, review every line, run the gates, commit. The
+worktrees can be removed with `git worktree remove --force <path>` once their files are saved or
+judged not worth keeping.
 
 ## Evidence already collected
 
@@ -123,7 +172,7 @@ If a worktree is gone or empty, redo the task from the contract above.
 
 ## What I would have done next (in this order)
 
-1. Integrate the two in-flight branches; for #41 wire `http_flow.http_edges` into
+1. Finish the two stopped jobs above (review their files first); for #41 wire `http_flow.http_edges` into
    `studio/pipeline.py` (report field e.g. `httpEdges`), draw dashed "HTTP" arrows between zones
    (aggregated) and files (open zones) in `studio/ui/js/map.js`; never let them feed cycles,
    scores or findings (add a test for that); document in `studio/README.md`; close #41.
