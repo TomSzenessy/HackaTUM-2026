@@ -1,0 +1,825 @@
+<!DOCTYPE html><html lang="en"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Strata — Architecture Graph &amp; Inspector (Light)</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config">
+    globalThis.tailwind = globalThis.tailwind || {};
+    globalThis.tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            'primary': '#026AA2',
+            'on-primary': '#FFFFFF',
+            'primary-container': '#035380',
+            'on-primary-container': '#FFFFFF',
+            'secondary': '#6D28D9',
+            'on-secondary': '#FFFFFF',
+            'tertiary': '#0F7655',
+            'on-tertiary': '#FFFFFF',
+            'error': '#B91C1C',
+            'on-error': '#FFFFFF',
+            'error-container': '#FEE2E2',
+            'on-error-container': '#7F1D1D',
+            'background': '#F8FAFC',
+            'on-background': '#0F172A',
+            'surface': '#F8FAFC',
+            'surface-dim': '#E2E8F0',
+            'surface-bright': '#CBD5E1',
+            'surface-container-lowest': '#F1F5F9',
+            'surface-container-low': '#FFFFFF',
+            'surface-container': '#FFFFFF',
+            'surface-container-high': '#E2E8F0',
+            'surface-container-highest': '#CBD5E1',
+            'on-surface': '#0F172A',
+            'surface-variant': '#E2E8F0',
+            'on-surface-variant': '#475569',
+            'outline': '#475569',
+            'outline-variant': '#CBD5E1',
+            'module-core': '#0369A1',
+            'module-api': '#6D28D9',
+            'module-data': '#047857',
+            'module-ui': '#B45309',
+            'module-infra': '#BE123C',
+            'module-shared': '#475569',
+          },
+          borderRadius: {
+            'sm': '4px',
+            'DEFAULT': '8px',
+            'md': '12px',
+            'lg': '16px',
+            'full': '9999px',
+          },
+          spacing: {
+            'gutter-xs': '4px',
+            'gutter-sm': '8px',
+            'gutter-md': '12px',
+            'gutter-lg': '16px',
+            'gutter-xl': '24px',
+            'section': '32px',
+            'page-margin': '24px',
+          },
+          fontFamily: {
+            'display': ['"Archivo"', 'sans-serif'],
+            'headline': ['"Archivo"', 'sans-serif'],
+            'title': ['"Reddit Sans"', 'sans-serif'],
+            'body': ['"Reddit Sans"', 'sans-serif'],
+            'label': ['"Reddit Sans"', 'sans-serif'],
+            'mono': ['"Source Code Pro"', 'monospace'],
+          },
+          fontSize: {
+            'display-lg': ['36px', { lineHeight: '44px', letterSpacing: '-0.5px', fontWeight: '700' }],
+            'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '700' }],
+            'headline-lg': ['24px', { lineHeight: '30px', letterSpacing: '-0.25px', fontWeight: '600' }],
+            'headline-md': ['18px', { lineHeight: '24px', letterSpacing: '-0.1px', fontWeight: '600' }],
+            'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '600' }],
+            'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0px', fontWeight: '400' }],
+            'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.1px', fontWeight: '400' }],
+            'label-lg': ['13px', { lineHeight: '18px', letterSpacing: '0.2px', fontWeight: '600' }],
+            'label-sm': ['11px', { lineHeight: '14px', letterSpacing: '0.4px', fontWeight: '600' }],
+            'mono-md': ['13px', { lineHeight: '18px', letterSpacing: '0px', fontWeight: '500' }],
+            'mono-sm': ['11px', { lineHeight: '16px', letterSpacing: '0px', fontWeight: '500' }],
+          },
+          transitionDuration: {
+            'state-change': '100ms',
+            'surface-enter': '200ms',
+            'surface-exit': '150ms',
+          },
+          transitionTimingFunction: {
+            'state-change': 'ease-out',
+            'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+            'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+          },
+        },
+      },
+    };
+  </script>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@600;700&amp;family=Reddit+Sans:wght@400;500;600&amp;family=Source+Code+Pro:wght@500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    .graph-dot-grid {
+      background-image: radial-gradient(rgba(100, 116, 139, 0.22) 1px, transparent 1px);
+      background-size: 24px 24px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+  </style>
+</head>
+<body class="bg-surface text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+  <div class="min-h-[1024px] flex flex-col bg-surface" data-stitch-vh="min-h-[1024px]===min-h-screen">
+
+    <!-- Top Command Bar -->
+    <header class="sticky top-0 z-30 bg-surface-container-low border-b border-outline-variant px-gutter-xl py-gutter-md flex flex-wrap items-center justify-between gap-gutter-lg">
+      <div class="flex items-center gap-gutter-lg">
+        <div class="flex items-center gap-gutter-sm">
+          <div class="w-8 h-8 rounded bg-surface-container-high border border-outline-variant flex items-center justify-center text-primary">
+            <span class="material-symbols-outlined text-title-md" aria-hidden="true">hub</span>
+          </div>
+          <span data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tracking-tight">Strata</span>
+        </div>
+
+        <div class="hidden sm:flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded bg-surface-container border border-outline-variant">
+          <span class="material-symbols-outlined text-body-md text-on-surface-variant" aria-hidden="true">folder_data</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">acme/commerce-core</span>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-outline px-gutter-xs rounded-sm bg-surface-container-high">main</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-gutter-md">
+        <!-- COMPONENT: searchbar-standard -->
+        <form id="module-search-form" data-component-id="searchbar-standard" data-component-type="searchbar" data-component-variant="standard" role="search" class="flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded bg-surface-container border border-outline-variant focus-within:border-primary transition-colors duration-state-change ease-state-change w-64 sm:w-72">
+          <span class="material-symbols-outlined text-title-md text-outline" aria-hidden="true">search</span>
+          <input id="module-search-input" type="search" aria-label="Search modules or symbols" placeholder="Filter modules..." class="w-full bg-transparent border-0 p-0 font-mono text-mono-sm text-on-surface placeholder:text-outline focus:ring-0">
+          <button type="submit" aria-label="Submit search" class="inline-flex items-center justify-center px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high text-on-surface-variant hover:text-on-surface font-mono text-mono-sm">
+            <span data-design-text-token="mono-sm">/</span>
+          </button>
+        </form>
+
+        <!-- COMPONENT: chip-with-icon -->
+        <button id="cycle-filter-btn" data-component-id="chip-with-icon" data-component-type="chip" data-component-variant="with-icon" type="button" class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-error-container text-on-error-container border border-error hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-error transition-opacity duration-state-change ease-state-change">
+          <span class="material-symbols-outlined text-body-md" aria-hidden="true">warning</span>
+          <span data-design-text-token="label-lg" class="font-label text-label-lg tabular-nums">1 cycle</span>
+        </button>
+
+        <!-- COMPONENT: button-primary -->
+        <button id="reanalyze-btn" data-component-id="button-primary" data-component-type="button" data-component-variant="primary" type="button" class="inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded bg-primary text-on-primary border border-transparent hover:bg-primary-container hover:text-on-primary-container focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+          <span data-design-text-token="label-lg" class="font-label text-label-lg">Analyze graph</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Workbench Grid -->
+    <main class="flex-1 grid grid-cols-1 lg:grid-cols-[248px_1fr_360px]">
+
+      <!-- Left Layer & Filter Rail -->
+      <aside class="bg-surface-container-low border-b lg:border-b-0 lg:border-r border-outline-variant p-gutter-lg flex flex-col gap-gutter-xl">
+        <section class="flex flex-col gap-gutter-md">
+          <div class="flex items-center justify-between">
+            <h2 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Module layers</h2>
+            <button id="reset-layers-btn" type="button" class="font-label text-label-sm text-primary hover:underline">Show all</button>
+          </div>
+
+          <div id="layer-filters" class="flex flex-wrap lg:flex-col gap-gutter-sm">
+            <button data-layer="ui" type="button" aria-pressed="true" class="layer-toggle flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-module-ui transition-colors duration-state-change ease-state-change text-left">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="w-2.5 h-2.5 rounded-full bg-module-ui" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">UI &amp; Client</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">2</span>
+            </button>
+
+            <button data-layer="api" type="button" aria-pressed="true" class="layer-toggle flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-module-api transition-colors duration-state-change ease-state-change text-left">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="w-2.5 h-2.5 rounded-full bg-module-api" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">API &amp; Edge</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">2</span>
+            </button>
+
+            <button data-layer="core" type="button" aria-pressed="true" class="layer-toggle flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-module-core transition-colors duration-state-change ease-state-change text-left">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="w-2.5 h-2.5 rounded-full bg-module-core" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Core Domain</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">3</span>
+            </button>
+
+            <button data-layer="data" type="button" aria-pressed="true" class="layer-toggle flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-module-data transition-colors duration-state-change ease-state-change text-left">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="w-2.5 h-2.5 rounded-full bg-module-data" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Data &amp; Store</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">2</span>
+            </button>
+
+            <button data-layer="infra" type="button" aria-pressed="true" class="layer-toggle flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-module-infra transition-colors duration-state-change ease-state-change text-left">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="w-2.5 h-2.5 rounded-full bg-module-infra" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Infra &amp; Jobs</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">1</span>
+            </button>
+
+            <button data-layer="shared" type="button" aria-pressed="true" class="layer-toggle flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-module-shared transition-colors duration-state-change ease-state-change text-left">
+              <span class="flex items-center gap-gutter-sm">
+                <span class="w-2.5 h-2.5 rounded-full bg-module-shared" aria-hidden="true"></span>
+                <span data-design-text-token="body-md" class="font-body text-body-md text-on-surface">Shared Utils</span>
+              </span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">2</span>
+            </button>
+          </div>
+        </section>
+
+        <section class="flex flex-col gap-gutter-md pt-gutter-lg border-t border-outline-variant">
+          <h2 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Graph metrics</h2>
+          <div class="grid grid-cols-2 gap-gutter-sm">
+            <div class="p-gutter-md rounded bg-surface-container border border-outline-variant">
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-outline">Modules</p>
+              <p data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tabular-nums mt-gutter-xs">12</p>
+            </div>
+            <div class="p-gutter-md rounded bg-surface-container border border-outline-variant">
+              <p data-design-text-token="label-sm" class="font-label text-label-sm text-outline">Edges</p>
+              <p data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tabular-nums mt-gutter-xs">17</p>
+            </div>
+          </div>
+        </section>
+
+        <section class="flex flex-col gap-gutter-sm pt-gutter-lg border-t border-outline-variant">
+          <h2 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Edge legend</h2>
+          <div class="flex flex-col gap-gutter-sm">
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-6 h-0.5 bg-outline" aria-hidden="true"></span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Direct import</span>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-6 border-t-2 border-dashed border-primary" aria-hidden="true"></span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">Active dependency</span>
+            </div>
+            <div class="flex items-center gap-gutter-sm">
+              <span class="w-6 h-0.5 bg-error" aria-hidden="true"></span>
+              <span data-design-text-token="body-sm" class="font-body text-body-sm text-error">Circular import</span>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <!-- Center Interactive Dependency Graph Canvas -->
+      <section class="relative bg-surface-container-lowest graph-dot-grid overflow-auto p-gutter-xl flex flex-col justify-between min-h-[680px]">
+        <!-- Floating Canvas Status Pill -->
+        <div class="flex items-center justify-between gap-gutter-md z-10 mb-gutter-lg">
+          <div class="inline-flex items-center gap-gutter-sm px-gutter-md py-gutter-xs rounded-full bg-surface-container border border-outline-variant">
+            <span class="w-2 h-2 rounded-full bg-tertiary" aria-hidden="true"></span>
+            <span id="canvas-status-text" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+              Showing all 12 modules · Click any node to trace dependencies
+            </span>
+          </div>
+
+          <div class="inline-flex items-center gap-gutter-xs p-gutter-xs rounded-md bg-surface-container border border-outline-variant">
+            <!-- COMPONENT: button-icon -->
+            <button id="zoom-out-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Zoom out" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-container-low text-on-surface-variant border border-outline-variant hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">remove</span>
+            </button>
+            <span id="zoom-level-label" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface tabular-nums px-gutter-sm">100%</span>
+            <button id="zoom-in-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Zoom in" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-container-low text-on-surface-variant border border-outline-variant hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">add</span>
+            </button>
+            <button id="zoom-fit-btn" data-component-id="button-icon" data-component-type="button" data-component-variant="icon" type="button" aria-label="Fit graph to view" class="inline-flex items-center justify-center w-8 h-8 rounded bg-surface-container-low text-on-surface-variant border border-outline-variant hover:bg-surface-container-high hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-title-md" aria-hidden="true">center_focus_strong</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Graph Viewport Stage -->
+        <div id="graph-stage" class="relative mx-auto w-[600px] h-[580px] origin-center transition-transform duration-surface-enter ease-surface-enter">
+          <!-- SVG Edges Layer -->
+          <svg id="graph-edges" class="absolute inset-0 w-full h-full pointer-events-none" viewBox="0 0 600 580" fill="none" aria-hidden="true">
+            <defs>
+              <marker id="arrow-default" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748B"></path>
+              </marker>
+              <marker id="arrow-active" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#026AA2"></path>
+              </marker>
+              <marker id="arrow-error" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                <path d="M 0 1 L 10 5 L 0 9 z" fill="#B91C1C"></path>
+              </marker>
+            </defs>
+          </svg>
+
+          <!-- Module Nodes Layer -->
+          <div id="graph-nodes" class="absolute inset-0"></div>
+        </div>
+
+        <!-- Bottom Hint Bar -->
+        <div class="flex items-center justify-between pt-gutter-md text-outline">
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">5 architectural tiers · top-down dependency flow</span>
+          <span data-design-text-token="mono-sm" class="font-mono text-mono-sm">ESC to clear filter</span>
+        </div>
+      </section>
+
+      <!-- Right-Hand Docked Module Inspector -->
+      <aside id="module-inspector" class="bg-surface-container-low border-t lg:border-t-0 lg:border-l border-outline-variant p-gutter-lg flex flex-col gap-gutter-lg">
+        <div class="flex flex-col gap-gutter-sm pb-gutter-md border-b border-outline-variant">
+          <div class="flex items-center justify-between gap-gutter-sm">
+            <span id="inspector-layer-badge" data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high text-module-core">CORE DOMAIN</span>
+            <!-- COMPONENT: button-with-icon -->
+            <button id="isolate-btn" data-component-id="button-with-icon" data-component-type="button" data-component-variant="with-icon" type="button" class="inline-flex items-center justify-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded bg-surface-container text-on-surface border border-outline-variant hover:bg-surface-container-high hover:border-outline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+              <span class="material-symbols-outlined text-body-md text-primary" aria-hidden="true">account_tree</span>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm">Isolate</span>
+            </button>
+          </div>
+          <h1 id="inspector-title" data-design-text-token="mono-md" class="font-mono text-mono-md text-on-surface break-all">src/core/checkout-engine.ts</h1>
+          <p id="inspector-desc" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+            Orchestrates cart pricing, tax calculation, and payment intent state transitions.
+          </p>
+        </div>
+
+        <!-- COMPONENT: tabs-horizontal -->
+        <div data-component-id="tabs-horizontal" data-component-type="tabs" data-component-variant="horizontal" class="flex flex-col gap-gutter-lg flex-1">
+          <div role="tablist" aria-label="Module inspector sections" class="flex items-center gap-gutter-sm border-b border-outline-variant">
+            <button role="tab" id="tab-overview" aria-selected="true" aria-controls="panel-overview" tabindex="0" class="inspector-tab px-gutter-md py-gutter-sm border-b-2 border-primary text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Overview</span>
+            </button>
+            <button role="tab" id="tab-dependencies" aria-selected="false" aria-controls="panel-dependencies" tabindex="-1" class="inspector-tab px-gutter-md py-gutter-sm border-b-2 border-transparent text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Dependencies</span>
+            </button>
+            <button role="tab" id="tab-exports" aria-selected="false" aria-controls="panel-exports" tabindex="-1" class="inspector-tab px-gutter-md py-gutter-sm border-b-2 border-transparent text-on-surface-variant hover:text-on-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-colors duration-state-change ease-state-change">
+              <span data-design-text-token="label-lg" class="font-label text-label-lg">Exports</span>
+            </button>
+          </div>
+
+          <!-- Panel: Overview -->
+          <div role="tabpanel" id="panel-overview" aria-labelledby="tab-overview" tabindex="0" class="inspector-panel flex flex-col gap-gutter-lg">
+            <div class="grid grid-cols-3 gap-gutter-sm">
+              <div class="p-gutter-md rounded bg-surface-container border border-outline-variant">
+                <p data-design-text-token="label-sm" class="font-label text-label-sm text-outline">LOC</p>
+                <p id="metric-loc" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tabular-nums mt-gutter-xs">248</p>
+              </div>
+              <div class="p-gutter-md rounded bg-surface-container border border-outline-variant">
+                <p data-design-text-token="label-sm" class="font-label text-label-sm text-outline">Imports</p>
+                <p id="metric-imports" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tabular-nums mt-gutter-xs">3</p>
+              </div>
+              <div class="p-gutter-md rounded bg-surface-container border border-outline-variant">
+                <p data-design-text-token="label-sm" class="font-label text-label-sm text-outline">Dependents</p>
+                <p id="metric-dependents" data-design-text-token="headline-md" class="font-headline text-headline-md text-on-surface tabular-nums mt-gutter-xs">2</p>
+              </div>
+            </div>
+
+            <!-- COMPONENT: card-action -->
+            <article id="cycle-warning-card" data-component-id="card-action" data-component-type="card" data-component-variant="action" class="p-gutter-lg rounded-md bg-surface-container border border-error flex flex-col gap-gutter-sm">
+              <header class="flex items-center justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-error">Circular import detected</h3>
+                <span class="material-symbols-outlined text-title-md text-error" aria-hidden="true">sync_problem</span>
+              </header>
+              <div>
+                <p id="cycle-warning-path" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">
+                  checkout-engine.ts ↔ billing-ledger.ts
+                </p>
+                <p data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant mt-gutter-xs">
+                  Extract shared invoice types into a leaf module to break the dependency cycle.
+                </p>
+              </div>
+              <footer class="pt-gutter-xs">
+                <button id="trace-cycle-btn" type="button" class="px-gutter-md py-gutter-xs rounded bg-error-container text-on-error-container border border-error hover:opacity-90 transition-opacity duration-state-change ease-state-change">
+                  <span data-design-text-token="label-lg" class="font-label text-label-lg">Trace cycle</span>
+                </button>
+              </footer>
+            </article>
+
+            <!-- COMPONENT: card-elevated -->
+            <article data-component-id="card-elevated" data-component-type="card" data-component-variant="elevated" class="p-gutter-lg rounded-md bg-surface-container border border-outline-variant flex flex-col gap-gutter-sm">
+              <header class="flex items-center justify-between gap-gutter-sm">
+                <h3 data-design-text-token="title-md" class="font-title text-title-md text-on-surface">Coupling profile</h3>
+                <span id="inspector-coupling-badge" data-design-text-token="mono-sm" class="font-mono text-mono-sm text-tertiary">0.40 · Balanced</span>
+              </header>
+              <div>
+                <p id="inspector-coupling-note" data-design-text-token="body-sm" class="font-body text-body-sm text-on-surface-variant">
+                  Moderate fan-in and fan-out. Safe to refactor behind its exported interface.
+                </p>
+              </div>
+            </article>
+          </div>
+
+          <!-- Panel: Dependencies -->
+          <div role="tabpanel" id="panel-dependencies" aria-labelledby="tab-dependencies" tabindex="0" hidden class="inspector-panel flex flex-col gap-gutter-lg">
+            <div class="flex flex-col gap-gutter-sm">
+              <h3 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Imports (outgoing)</h3>
+              <ul id="inspector-imports-list" class="flex flex-col gap-gutter-xs"></ul>
+            </div>
+            <div class="flex flex-col gap-gutter-sm pt-gutter-md border-t border-outline-variant">
+              <h3 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Dependents (incoming)</h3>
+              <ul id="inspector-dependents-list" class="flex flex-col gap-gutter-xs"></ul>
+            </div>
+          </div>
+
+          <!-- Panel: Exports -->
+          <div role="tabpanel" id="panel-exports" aria-labelledby="tab-exports" tabindex="0" hidden class="inspector-panel flex flex-col gap-gutter-sm">
+            <h3 data-design-text-token="label-lg" class="font-label text-label-lg text-on-surface">Public symbols</h3>
+            <ul id="inspector-exports-list" class="flex flex-col gap-gutter-xs"></ul>
+          </div>
+        </div>
+      </aside>
+
+    </main>
+  </div>
+
+  <script>
+    (function () {
+      const LAYER_META = {
+        ui:     { label: 'UI & CLIENT',  dot: 'bg-module-ui',     text: 'text-module-ui',     border: 'border-module-ui' },
+        api:    { label: 'API & EDGE',   dot: 'bg-module-api',    text: 'text-module-api',    border: 'border-module-api' },
+        core:   { label: 'CORE DOMAIN',  dot: 'bg-module-core',   text: 'text-module-core',   border: 'border-module-core' },
+        data:   { label: 'DATA & STORE', dot: 'bg-module-data',   text: 'text-module-data',   border: 'border-module-data' },
+        infra:  { label: 'INFRA & JOBS', dot: 'bg-module-infra',  text: 'text-module-infra',  border: 'border-module-infra' },
+        shared: { label: 'SHARED UTILS', dot: 'bg-module-shared', text: 'text-module-shared', border: 'border-module-shared' },
+      };
+
+      const MODULES = [
+        { id: 'ui-checkout', name: 'CheckoutView.tsx', path: 'src/ui/CheckoutView.tsx', layer: 'ui', x: 64, y: 20, loc: 312, coupling: '0.25 · Leaf consumer', desc: 'Renders multi-step checkout form, address validation, and payment confirmation.', exports: [{ name: 'CheckoutView', kind: 'component' }, { name: 'useCheckoutState', kind: 'hook' }] },
+        { id: 'ui-dashboard', name: 'OrdersTable.tsx', path: 'src/ui/OrdersTable.tsx', layer: 'ui', x: 344, y: 20, loc: 196, coupling: '0.20 · Leaf consumer', desc: 'Displays paginated order history, fulfillment status, and refund triggers.', exports: [{ name: 'OrdersTable', kind: 'component' }] },
+        { id: 'api-gateway', name: 'checkout-routes.ts', path: 'src/api/checkout-routes.ts', layer: 'api', x: 64, y: 132, loc: 148, coupling: '0.38 · Edge router', desc: 'Validates HTTP payloads, enforces rate limits, and delegates to checkout engine.', exports: [{ name: 'postCheckout', kind: 'handler' }, { name: 'getSession', kind: 'handler' }] },
+        { id: 'api-orders', name: 'orders-controller.ts', path: 'src/api/orders-controller.ts', layer: 'api', x: 344, y: 132, loc: 164, coupling: '0.35 · Edge router', desc: 'Handles order queries, invoice downloads, and webhook status callbacks.', exports: [{ name: 'listOrders', kind: 'handler' }, { name: 'refundOrder', kind: 'handler' }] },
+        { id: 'core-checkout', name: 'checkout-engine.ts', path: 'src/core/checkout-engine.ts', layer: 'core', x: 20, y: 248, loc: 248, hasCycle: true, cyclePair: 'checkout-engine.ts ↔ billing-ledger.ts', coupling: '0.40 · Balanced', desc: 'Orchestrates cart pricing, tax calculation, and payment intent state transitions.', exports: [{ name: 'processCheckout', kind: 'fn' }, { name: 'CheckoutSession', kind: 'type' }, { name: 'validateCartTotals', kind: 'fn' }] },
+        { id: 'core-pricing', name: 'pricing-rules.ts', path: 'src/core/pricing-rules.ts', layer: 'core', x: 218, y: 248, loc: 190, coupling: '0.30 · Pure domain', desc: 'Computes tiered discounts, promo codes, and regional VAT rules.', exports: [{ name: 'calculateDiscounts', kind: 'fn' }, { name: 'TaxBracket', kind: 'type' }] },
+        { id: 'core-inventory', name: 'inventory-lock.ts', path: 'src/core/inventory-lock.ts', layer: 'core', x: 416, y: 248, loc: 134, coupling: '0.33 · Domain lock', desc: 'Reserves SKU stock during checkout and releases expired holds.', exports: [{ name: 'acquireStockHold', kind: 'fn' }, { name: 'releaseExpiredHolds', kind: 'fn' }] },
+        { id: 'data-ledger', name: 'billing-ledger.ts', path: 'src/data/billing-ledger.ts', layer: 'data', x: 20, y: 368, loc: 274, hasCycle: true, cyclePair: 'billing-ledger.ts ↔ checkout-engine.ts', coupling: '0.52 · High coupling', desc: 'Persists double-entry payment records and reconciles settlement batches.', exports: [{ name: 'recordTransaction', kind: 'fn' }, { name: 'LedgerEntry', kind: 'type' }] },
+        { id: 'data-repo', name: 'order-repository.ts', path: 'src/data/order-repository.ts', layer: 'data', x: 218, y: 368, loc: 215, coupling: '0.45 · Store adapter', desc: 'PostgreSQL query layer for orders, line items, and SKU inventory.', exports: [{ name: 'insertOrder', kind: 'fn' }, { name: 'findOrdersByUser', kind: 'fn' }] },
+        { id: 'infra-queue', name: 'webhook-worker.ts', path: 'src/infra/webhook-worker.ts', layer: 'infra', x: 416, y: 368, loc: 158, coupling: '0.28 · Async worker', desc: 'Dispatches signed payment webhooks and retries failed deliveries.', exports: [{ name: 'enqueueWebhook', kind: 'fn' }] },
+        { id: 'shared-money', name: 'currency-math.ts', path: 'src/shared/currency-math.ts', layer: 'shared', x: 110, y: 484, loc: 92, coupling: '0.12 · Stable leaf', desc: 'Integer-cent arithmetic, rounding helpers, and ISO-4217 currency formatting.', exports: [{ name: 'addCents', kind: 'fn' }, { name: 'formatMoney', kind: 'fn' }] },
+        { id: 'shared-logger', name: 'telemetry.ts', path: 'src/shared/telemetry.ts', layer: 'shared', x: 344, y: 484, loc: 110, coupling: '0.10 · Stable leaf', desc: 'Structured JSON logger, OpenTelemetry spans, and error redaction.', exports: [{ name: 'withSpan', kind: 'fn' }, { name: 'logAuditEvent', kind: 'fn' }] }
+      ];
+
+      const EDGES = [
+        { from: 'ui-checkout', to: 'api-gateway' },
+        { from: 'ui-dashboard', to: 'api-orders' },
+        { from: 'api-gateway', to: 'core-checkout' },
+        { from: 'api-orders', to: 'core-pricing' },
+        { from: 'api-orders', to: 'data-repo' },
+        { from: 'core-checkout', to: 'core-pricing' },
+        { from: 'core-checkout', to: 'data-ledger', cycle: true },
+        { from: 'data-ledger', to: 'core-checkout', cycle: true },
+        { from: 'core-checkout', to: 'core-inventory' },
+        { from: 'core-inventory', to: 'data-repo' },
+        { from: 'core-inventory', to: 'infra-queue' },
+        { from: 'core-pricing', to: 'shared-money' },
+        { from: 'data-ledger', to: 'shared-money' },
+        { from: 'data-ledger', to: 'shared-logger' },
+        { from: 'data-repo', to: 'shared-logger' },
+        { from: 'infra-queue', to: 'shared-logger' },
+        { from: 'api-gateway', to: 'shared-logger' },
+      ];
+
+      const NODE_W = 164;
+      const NODE_H = 68;
+
+      let selectedId = 'core-checkout';
+      let isolatedMode = false;
+      let cycleHighlight = false;
+      let searchQuery = '';
+      let zoomScale = 1;
+      const activeLayers = new Set(['ui', 'api', 'core', 'data', 'infra', 'shared']);
+
+      const nodesContainer = document.getElementById('graph-nodes');
+      const edgesSvg = document.getElementById('graph-edges');
+      const graphStage = document.getElementById('graph-stage');
+      const statusText = document.getElementById('canvas-status-text');
+
+      function getModule(id) { return MODULES.find(m => m.id === id); }
+      function getNeighbors(id) {
+        const imports = EDGES.filter(e => e.from === id).map(e => e.to);
+        const dependents = EDGES.filter(e => e.to === id).map(e => e.from);
+        return { imports, dependents, all: new Set([id, ...imports, ...dependents]) };
+      }
+
+      function renderGraph() {
+        const neighbors = getNeighbors(selectedId);
+        const q = searchQuery.trim().toLowerCase();
+        const defs = edgesSvg.querySelector('defs').outerHTML;
+        let pathsHtml = '';
+
+        EDGES.forEach(edge => {
+          const src = getModule(edge.from);
+          const dst = getModule(edge.to);
+          if (!src || !dst) return;
+
+          const bothLayersOn = activeLayers.has(src.layer) && activeLayers.has(dst.layer);
+          const isRelated = edge.from === selectedId || edge.to === selectedId;
+          const isCycle = Boolean(edge.cycle);
+
+          if (isolatedMode && !isRelated) return;
+
+          const x1 = src.x + NODE_W / 2;
+          const y1 = src.y + NODE_H;
+          const x2 = dst.x + NODE_W / 2;
+          const y2 = dst.y;
+          const offset = isCycle ? (edge.from === 'core-checkout' ? -14 : 14) : 0;
+          const midY = (y1 + y2) / 2;
+
+          let stroke = '#94A3B8';
+          let strokeWidth = '1.5';
+          let dash = '';
+          let marker = 'url(#arrow-default)';
+          let opacity = bothLayersOn ? '0.75' : '0.15';
+
+          if (isCycle && (cycleHighlight || isRelated)) {
+            stroke = '#B91C1C';
+            strokeWidth = '2';
+            marker = 'url(#arrow-error)';
+            opacity = '1';
+          } else if (isRelated && bothLayersOn) {
+            stroke = '#026AA2';
+            strokeWidth = '2';
+            dash = '5 4';
+            marker = 'url(#arrow-active)';
+            opacity = '1';
+          }
+
+          const d = `M ${x1 + offset} ${src.y > dst.y ? src.y : y1} C ${x1 + offset} ${midY}, ${x2 + offset} ${midY}, ${x2 + offset} ${src.y > dst.y ? dst.y + NODE_H : y2}`;
+          pathsHtml += `<path d="${d}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-dasharray="${dash}" opacity="${opacity}" marker-end="${marker}" />`;
+        });
+
+        edgesSvg.innerHTML = defs + pathsHtml;
+        nodesContainer.innerHTML = '';
+        let visibleCount = 0;
+
+        MODULES.forEach(mod => {
+          const meta = LAYER_META[mod.layer];
+          const layerOn = activeLayers.has(mod.layer);
+          const matchesSearch = !q || mod.name.toLowerCase().includes(q) || mod.path.toLowerCase().includes(q);
+          const isSelected = mod.id === selectedId;
+          const isNeighbor = neighbors.all.has(mod.id);
+          const inCycle = cycleHighlight && mod.hasCycle;
+
+          if (isolatedMode && !isNeighbor) return;
+          if (layerOn && matchesSearch) visibleCount++;
+
+          const dimmed = !layerOn || !matchesSearch || (cycleHighlight && !mod.hasCycle);
+          const card = document.createElement('div');
+          card.setAttribute('role', 'button');
+          card.setAttribute('tabindex', '0');
+          card.setAttribute('data-component-id', 'card-interactive-2');
+          card.setAttribute('data-component-type', 'card');
+          card.setAttribute('data-component-variant', 'interactive');
+          card.style.left = mod.x + 'px';
+          card.style.top = mod.y + 'px';
+          card.style.width = NODE_W + 'px';
+
+          let borderClass = 'border border-outline-variant';
+          const bgClass = 'bg-surface-container hover:bg-surface-container-low';
+          if (isSelected) {
+            borderClass = `border-2 ${meta.border} ring-2 ring-primary/20`;
+          } else if (inCycle) {
+            borderClass = 'border-2 border-error';
+          } else if (isNeighbor) {
+            borderClass = 'border border-primary';
+          }
+
+          card.className = `absolute p-gutter-md rounded ${bgClass} ${borderClass} ${dimmed ? 'opacity-25' : 'opacity-100'} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary transition-all duration-state-change ease-state-change cursor-pointer flex flex-col gap-gutter-xs`;
+
+          const inc = EDGES.filter(e => e.to === mod.id).length;
+          const out = EDGES.filter(e => e.from === mod.id).length;
+
+          card.innerHTML = `
+            <header class="flex items-center justify-between gap-gutter-sm">
+              <h3 data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface truncate">${mod.name}</h3>
+              <span class="w-2.5 h-2.5 rounded-full shrink-0 ${meta.dot}" aria-hidden="true"></span>
+            </header>
+            <div class="flex items-center justify-between gap-gutter-xs">
+              <span data-design-text-token="label-sm" class="font-label text-label-sm ${meta.text}">${mod.layer.toUpperCase()}</span>
+              <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface-variant tabular-nums">${out}→ ${inc}←</span>
+            </div>
+          `;
+
+          const selectHandler = () => {
+            selectedId = mod.id;
+            cycleHighlight = false;
+            renderGraph();
+            renderInspector();
+          };
+          card.addEventListener('click', selectHandler);
+          card.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              selectHandler();
+            }
+          });
+
+          nodesContainer.appendChild(card);
+        });
+
+        if (isolatedMode) {
+          statusText.textContent = `Isolated subgraph for ${getModule(selectedId).name} (${neighbors.all.size} modules)`;
+        } else if (cycleHighlight) {
+          statusText.textContent = `Highlighting circular import: checkout-engine.ts ↔ billing-ledger.ts`;
+        } else {
+          statusText.textContent = `Showing ${visibleCount} of ${MODULES.length} modules · Click any node to trace dependencies`;
+        }
+      }
+
+      function renderInspector() {
+        const mod = getModule(selectedId);
+        if (!mod) return;
+        const meta = LAYER_META[mod.layer];
+        const neighbors = getNeighbors(mod.id);
+
+        const badge = document.getElementById('inspector-layer-badge');
+        badge.textContent = meta.label;
+        badge.className = `font-label text-label-sm px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high ${meta.text}`;
+
+        document.getElementById('inspector-title').textContent = mod.path;
+        document.getElementById('inspector-desc').textContent = mod.desc;
+        document.getElementById('metric-loc').textContent = mod.loc;
+        document.getElementById('metric-imports').textContent = neighbors.imports.length;
+        document.getElementById('metric-dependents').textContent = neighbors.dependents.length;
+        document.getElementById('inspector-coupling-badge').textContent = mod.coupling;
+
+        const cycleCard = document.getElementById('cycle-warning-card');
+        if (mod.hasCycle) {
+          cycleCard.classList.remove('hidden');
+          document.getElementById('cycle-warning-path').textContent = mod.cyclePair;
+        } else {
+          cycleCard.classList.add('hidden');
+        }
+
+        const importsList = document.getElementById('inspector-imports-list');
+        importsList.innerHTML = neighbors.imports.length ? '' : `<li class="font-body text-body-sm text-outline">No outgoing imports (leaf module)</li>`;
+        neighbors.imports.forEach(targetId => {
+          const target = getModule(targetId);
+          const tMeta = LAYER_META[target.layer];
+          const li = document.createElement('li');
+          li.innerHTML = `
+            <button type="button" class="w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-primary text-left transition-colors duration-state-change ease-state-change">
+              <span class="flex items-center gap-gutter-sm min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0 ${tMeta.dot}" aria-hidden="true"></span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface truncate">${target.path}</span>
+              </span>
+              <span class="material-symbols-outlined text-body-md text-outline" aria-hidden="true">arrow_forward</span>
+            </button>
+          `;
+          li.querySelector('button').addEventListener('click', () => {
+            selectedId = target.id;
+            renderGraph();
+            renderInspector();
+          });
+          importsList.appendChild(li);
+        });
+
+        const depsList = document.getElementById('inspector-dependents-list');
+        depsList.innerHTML = neighbors.dependents.length ? '' : `<li class="font-body text-body-sm text-outline">No incoming dependents (entry point)</li>`;
+        neighbors.dependents.forEach(srcId => {
+          const src = getModule(srcId);
+          const sMeta = LAYER_META[src.layer];
+          const li = document.createElement('li');
+          li.innerHTML = `
+            <button type="button" class="w-full flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant hover:border-primary text-left transition-colors duration-state-change ease-state-change">
+              <span class="flex items-center gap-gutter-sm min-w-0">
+                <span class="w-2 h-2 rounded-full shrink-0 ${sMeta.dot}" aria-hidden="true"></span>
+                <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface truncate">${src.path}</span>
+              </span>
+              <span class="material-symbols-outlined text-body-md text-outline" aria-hidden="true">arrow_forward</span>
+            </button>
+          `;
+          li.querySelector('button').addEventListener('click', () => {
+            selectedId = src.id;
+            renderGraph();
+            renderInspector();
+          });
+          depsList.appendChild(li);
+        });
+
+        const exportsList = document.getElementById('inspector-exports-list');
+        exportsList.innerHTML = '';
+        mod.exports.forEach(exp => {
+          const li = document.createElement('li');
+          li.className = 'flex items-center justify-between px-gutter-md py-gutter-sm rounded bg-surface-container border border-outline-variant';
+          li.innerHTML = `
+            <span data-design-text-token="mono-sm" class="font-mono text-mono-sm text-on-surface">${exp.name}</span>
+            <span data-design-text-token="label-sm" class="font-label text-label-sm px-gutter-sm py-gutter-xs rounded-sm bg-surface-container-high text-primary">${exp.kind}</span>
+          `;
+          exportsList.appendChild(li);
+        });
+      }
+
+      document.querySelectorAll('.layer-toggle').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const layer = btn.dataset.layer;
+          if (activeLayers.has(layer)) {
+            activeLayers.delete(layer);
+            btn.setAttribute('aria-pressed', 'false');
+            btn.classList.add('opacity-50');
+          } else {
+            activeLayers.add(layer);
+            btn.setAttribute('aria-pressed', 'true');
+            btn.classList.remove('opacity-50');
+          }
+          renderGraph();
+        });
+      });
+
+      document.getElementById('reset-layers-btn').addEventListener('click', () => {
+        Object.keys(LAYER_META).forEach(l => activeLayers.add(l));
+        document.querySelectorAll('.layer-toggle').forEach(btn => {
+          btn.setAttribute('aria-pressed', 'true');
+          btn.classList.remove('opacity-50');
+        });
+        isolatedMode = false;
+        cycleHighlight = false;
+        searchQuery = '';
+        document.getElementById('module-search-input').value = '';
+        renderGraph();
+      });
+
+      const searchInput = document.getElementById('module-search-input');
+      searchInput.addEventListener('input', (e) => {
+        searchQuery = e.target.value;
+        renderGraph();
+      });
+      document.getElementById('module-search-form').addEventListener('submit', (e) => {
+        e.preventDefault();
+        const match = MODULES.find(m => m.name.toLowerCase().includes(searchQuery.trim().toLowerCase()));
+        if (match) {
+          selectedId = match.id;
+          renderGraph();
+          renderInspector();
+        }
+      });
+
+      document.getElementById('cycle-filter-btn').addEventListener('click', () => {
+        cycleHighlight = !cycleHighlight;
+        if (cycleHighlight) {
+          selectedId = 'core-checkout';
+          isolatedMode = false;
+        }
+        renderGraph();
+        renderInspector();
+      });
+
+      document.getElementById('trace-cycle-btn').addEventListener('click', () => {
+        cycleHighlight = true;
+        isolatedMode = false;
+        renderGraph();
+      });
+
+      const isolateBtn = document.getElementById('isolate-btn');
+      isolateBtn.addEventListener('click', () => {
+        isolatedMode = !isolatedMode;
+        isolateBtn.querySelector('span[data-design-text-token]').textContent = isolatedMode ? 'Show all' : 'Isolate';
+        renderGraph();
+      });
+
+      document.getElementById('reanalyze-btn').addEventListener('click', () => {
+        isolatedMode = false;
+        cycleHighlight = false;
+        searchQuery = '';
+        searchInput.value = '';
+        isolateBtn.querySelector('span[data-design-text-token]').textContent = 'Isolate';
+        renderGraph();
+      });
+
+      function applyZoom() {
+        graphStage.style.transform = `scale(${zoomScale})`;
+        document.getElementById('zoom-level-label').textContent = Math.round(zoomScale * 100) + '%';
+      }
+      document.getElementById('zoom-in-btn').addEventListener('click', () => {
+        zoomScale = Math.min(1.25, +(zoomScale + 0.1).toFixed(2));
+        applyZoom();
+      });
+      document.getElementById('zoom-out-btn').addEventListener('click', () => {
+        zoomScale = Math.max(0.75, +(zoomScale - 0.1).toFixed(2));
+        applyZoom();
+      });
+      document.getElementById('zoom-fit-btn').addEventListener('click', () => {
+        zoomScale = 1;
+        applyZoom();
+      });
+
+      const tabs = document.querySelectorAll('.inspector-tab');
+      const panels = document.querySelectorAll('.inspector-panel');
+      tabs.forEach(tab => {
+        tab.addEventListener('click', () => {
+          tabs.forEach(t => {
+            t.setAttribute('aria-selected', 'false');
+            t.setAttribute('tabindex', '-1');
+            t.classList.remove('border-primary', 'text-primary');
+            t.classList.add('border-transparent', 'text-on-surface-variant');
+          });
+          panels.forEach(p => p.setAttribute('hidden', ''));
+
+          tab.setAttribute('aria-selected', 'true');
+          tab.setAttribute('tabindex', '0');
+          tab.classList.add('border-primary', 'text-primary');
+          tab.classList.remove('border-transparent', 'text-on-surface-variant');
+          document.getElementById(tab.getAttribute('aria-controls')).removeAttribute('hidden');
+        });
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          isolatedMode = false;
+          cycleHighlight = false;
+          searchQuery = '';
+          searchInput.value = '';
+          isolateBtn.querySelector('span[data-design-text-token]').textContent = 'Isolate';
+          renderGraph();
+        }
+      });
+
+      renderGraph();
+      renderInspector();
+    })();
+  </script>
+
+
+</body></html>

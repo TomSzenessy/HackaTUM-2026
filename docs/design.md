@@ -11,8 +11,10 @@ minimap give readers a way back from every level. On a narrow display the
 minimap can collapse, and a selected source or finding appears before the graph.
 
 The [dark sketch](../design_ideas/architecture_graph_inspector.html) inspired
-the near-black surfaces and colored layers. Light mode uses cool slate surfaces
-and deeper versions of the same module colors. The historical editorial design
+the near-black surfaces and colored layers. The
+[light sketch](../design_ideas/architecture_graph_inspector_light.html) inspired
+light mode: cool slate surfaces and deeper versions of the same module colors.
+The historical editorial design
 is recorded in [the web design notes](../web/DESIGN.md).
 
 ## Design tokens
