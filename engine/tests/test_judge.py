@@ -107,3 +107,15 @@ def test_second_run_is_served_from_cache(tmp_path: Path) -> None:
     third_client = FakeClient(content)
     run_llm_judge(tmp_path, [_finding("a")], client=third_client, determinism_hash="sha256:other", cache_dir=tmp_path / "c")
     assert len(third_client.calls) == 1  # a different analysis is a cache miss
+
+
+def test_naive_llm_baseline_is_deterministic(tmp_path: Path) -> None:
+    from engine.cost import estimate_tokens, naive_llm_baseline
+    from engine.filters import SourceFile
+
+    f = tmp_path / "A.java"
+    f.write_text("x" * 4000, encoding="utf-8")
+    tokens = estimate_tokens([SourceFile(rel_path="A.java", abs_path=f, language="java", module="m", layer="l")])
+    assert tokens == 1000
+    base = naive_llm_baseline(1_000_000)
+    assert base["context_windows"] == 5 and base["cost_eur"] == pytest.approx(0.14)

@@ -40,7 +40,7 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/findings`, `/case/<find
 | File | Responsibility |
 |---|---|
 | `src/App.tsx` | Shell, route and `⌘K` wiring, document title. |
-| `src/components/Topbar.tsx` | Repository switcher and run receipt: commit, baseline, code surface, import-resolution coverage per language, model spend, runtime, determinism hash. |
+| `src/components/Topbar.tsx` | Repository switcher and run receipt: commit, baseline, code surface, import-resolution coverage per language, model spend next to the whole-repo LLM baseline (tokens, € per read, context windows), runtime, determinism hash. |
 | `src/lib/data.ts` | Cached, de-duplicated loading of `repositories.json` and each repo bundle (respects `BASE_URL`). |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
 | `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |

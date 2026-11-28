@@ -37,6 +37,8 @@ class ReportMeta(BaseModel):
     llm_cost_eur: float = Field(default=0.0, ge=0.0)
     archunit_rules_detected: int = Field(default=0, ge=0)
     pipeline_runtime_sec: float = Field(default=0.0, ge=0.0)
+    # ~4 characters per token over every analysed source file: the 'whole repo into an LLM' baseline (#13)
+    source_tokens_estimate: int = Field(default=0, ge=0)
     # {language: {"internal": n, "resolved": m}}: in-repo imports and how many resolved to a file (#15)
     import_resolution: dict[str, dict[str, int]] = Field(default_factory=dict)
     generated_at: str

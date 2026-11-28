@@ -22,6 +22,7 @@ from collections import defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from engine.cost import naive_llm_baseline
 from engine.models import ArchitectureReport, CodeSnippets
 
 MAX_MODULES = 28  # beyond this the layered plate stops being readable; the rest fold per layer
@@ -377,6 +378,7 @@ def build_ui_bundle(
             "llm_cost_eur": meta.llm_cost_eur,
             "llm_tokens_used": meta.llm_input_tokens + meta.llm_output_tokens,
             "pipeline_runtime_sec": meta.pipeline_runtime_sec,
+            "naive_llm": naive_llm_baseline(meta.source_tokens_estimate),
             "import_resolution": {
                 lang: round(100 * c["resolved"] / c["internal"]) if c.get("internal") else 100
                 for lang, c in sorted(meta.import_resolution.items())

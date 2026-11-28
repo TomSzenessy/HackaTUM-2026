@@ -14,6 +14,7 @@ from pathlib import Path
 
 from engine.config import DEFAULT_LLM_MODEL
 from engine.ai_evidence import analyze_ai_assistance
+from engine.cost import estimate_tokens
 from engine.db import AnalysisDB
 from engine.envfile import get_setting
 from engine.diff import compute_snapshot_diff, resolve_commit_before_date
@@ -217,6 +218,7 @@ def run_pipeline(
             commit_sha=git_data.commit_sha,
             snapshot=snapshot,
             analyzed_loc=sum(pf.loc for pf in parsed_files),
+            source_tokens_estimate=estimate_tokens(source_files),
             analyzed_files=len(parsed_files),
             analyzed_modules=len(arch_graph.modules),
             languages=languages,

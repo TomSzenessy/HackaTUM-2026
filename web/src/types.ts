@@ -56,6 +56,8 @@ export interface RepoMeta {
   pipeline_runtime_sec: number
   /** Share of in-repo imports resolved to a file, per language (0-100). */
   import_resolution?: Record<string, number>
+  /** Reading the whole analysed source with the judge model, for contrast with llm_cost_eur. */
+  naive_llm?: { tokens: number; cost_eur: number; context_windows: number }
   snapshot_label: string
   headline: string
   headline_emphasis: string

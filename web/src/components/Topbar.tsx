@@ -145,6 +145,16 @@ function RunReceipt({ meta }: { meta: RepoMeta }) {
                 {formatNumber(meta.llm_tokens_used)} tokens
               </dd>
             </div>
+            {meta.naive_llm && meta.naive_llm.tokens > 0 && (
+              <div>
+                <dt>Whole repo into an LLM</dt>
+                <dd>
+                  {compactNumber(meta.naive_llm.tokens)} tokens <span>·</span> €
+                  {meta.naive_llm.cost_eur.toFixed(2)} per read <span>·</span>{' '}
+                  {meta.naive_llm.context_windows} context windows
+                </dd>
+              </div>
+            )}
           </dl>
 
           <button type="button" className="receipt__hash" onClick={copyHash}>
