@@ -39,6 +39,7 @@ class Seed:
     file: str
     target: str  # imported file (cycle/violation) or "" (hotspot)
     detail: str
+    modules: tuple[str, str] = ("", "")  # cycle seeds: the two modules the seed joins into one cycle group
     rank: int | None = None
 
 
@@ -76,7 +77,7 @@ def plan_seeds(parsed: list[ParsedFile], per_kind: int) -> list[Seed]:
         if src.source.rel_path in used:
             continue
         used.add(src.source.rel_path)
-        seeds.append(Seed("cycle", src.source.rel_path, tgt.source.rel_path, f"{a} -> {b} closes {b} -> {a}"))
+        seeds.append(Seed("cycle", src.source.rel_path, tgt.source.rel_path, f"{a} -> {b} closes {b} -> {a}", (a, b)))
 
     domain = [pf for pf in java if pf.source.layer == "domain" and pf.source.rel_path not in used]
     service = [pf for pf in java if pf.source.layer == "service"]
@@ -114,12 +115,14 @@ def match_rank(seed: Seed, findings: list) -> int | None:
         if seed.kind == "layer_violation" and f.category == "layer_violation" and \
                 f"file:{seed.file}->{seed.target}" in f.affected_edges:
             return f.rank
-        if seed.kind == "cycle" and f.category == "cycle" and any(r.file == seed.file for r in f.evidence_refs):
+        # A cycle seed is found when one cycle finding now groups both modules (they were not in one
+        # cycle group before seeding); the finding cites only its thinnest cut edges as evidence.
+        if seed.kind == "cycle" and f.category == "cycle" and set(seed.modules) <= set(f.affected_nodes):
             return f.rank
     return None
 
 
-def run_benchmark(repo: Path, per_kind: int = 5, pool: int = 50) -> dict:
+def run_benchmark(repo: Path, per_kind: int = 5, pool: int = 1000) -> dict:
     repo = repo.resolve()
     with tempfile.TemporaryDirectory(prefix="checkgpt_bench_") as tmp:
         root = Path(tmp) / "wt"
@@ -141,7 +144,8 @@ def run_benchmark(repo: Path, per_kind: int = 5, pool: int = 50) -> dict:
     return {
         "seeds": len(seeds),
         "recall_at_10": round(sum(1 for s in seeds if s.rank and s.rank <= 10) / n, 3),
-        "recall_at_50": round(sum(1 for s in seeds if s.rank) / n, 3),
+        "recall_at_50": round(sum(1 for s in seeds if s.rank and s.rank <= 50) / n, 3),
+        "detected_any_rank": round(sum(1 for s in seeds if s.rank) / n, 3),
         "by_kind": {k: [asdict(s) for s in seeds if s.kind == k] for k in ("cycle", "layer_violation", "hotspot")},
     }
 
@@ -156,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
     text = json.dumps(result, indent=1)
     if args.json:
         args.json.write_text(text + "\n", encoding="utf-8")
-    print(f"seeded {result['seeds']} defects | recall@10 {result['recall_at_10']} | recall@50 {result['recall_at_50']}")
+    print(f"seeded {result['seeds']} defects | recall@10 {result['recall_at_10']} | recall@50 {result['recall_at_50']} "
+          f"| detected at any rank {result['detected_any_rank']}")
     for kind, items in result["by_kind"].items():
         for s in items:
             print(f"  {kind:<16} rank {s['rank'] or '-':>3}  {s['file']}  ({s['detail']})")
