@@ -25,7 +25,7 @@
     const nodes = shown.map(([j, line]) => {
       const mutual = (side === "in" ? repo.out[i] : repo.in[i]).some(([k]) => k === j);
       const [from, to] = side === "out" ? [i, j] : [j, i];
-      return CG.hover(h("button", { class: "node", onclick: () => CG.openFile(j) },
+      return CG.hover(h("button", { class: "node", "aria-label": f.path[j], onclick: () => CG.openFile(j) },
         CG.moduleDot(j), h("span", { style: "min-width:0" }, h("b", {}, base(f.path[j])), h("small", {}, f.mod[j] === f.mod[i] ? "same module" : CG.moduleName(j))),
         h("span", { class: "small " + (mutual ? "status-improve" : "muted") }, mutual ? "↺ both ways" : "L" + line)),
         () => CG.fileCard(j, { rows: [["Import", `${base(f.path[from])} line ${line} imports ${base(f.path[to])}`], ["Module", CG.moduleName(j)], ["Lines", fmt(f.loc[j])], ...(mutual ? [["Note", "they import each other"]] : [])] }), true);
@@ -51,6 +51,11 @@
     const needs = [...repo.out[i]].sort(byRank), users = [...repo.in[i]].sort(byRank);
     const limits = { out: 8, in: 8 };
     const holder = h("div", {});
+    const fitLabels = () => {
+      for (const label of holder.querySelectorAll(".node b, .node small")) {
+        label.style.visibility = label.scrollWidth > label.clientWidth ? "hidden" : "";
+      }
+    };
     const draw = () => {
       const redraw = (side, n) => { limits[side] = n; draw(); };
       const L = column("It imports", needs, i, "out", redraw, limits.out), R = column("Imported by", users, i, "in", redraw, limits.in);
@@ -64,8 +69,12 @@
         L.more, wires(L.count, height, "out", (k) => repo.moduleColors.of(f.mod[needs[k][0]])), centre,
         wires(R.count, height, "in", (k) => repo.moduleColors.of(f.mod[users[k][0]])), R.head,
         h("div", { class: "col r-list" }, R.nodes, R.count ? null : CG.empty("Nothing imports this file.")), R.more)]);
+      fitLabels();
     };
     draw();
+    const observer = new ResizeObserver(fitLabels);
+    holder.onMount = () => { observer.observe(holder); document.fonts.ready.then(fitLabels); };
+    holder.onUnmount = () => observer.disconnect();
     return holder;
   };
   /* A file's own health: the share of file-level checks it passes. */
@@ -148,16 +157,20 @@
     const mine = CG.findings(repo).all.filter((x) => x.files[0] === i || x.pair?.includes(i));
     const flags = CG.flags(i);
     const github = CG.github(path);
-    return h("div", { class: "view" },
+    const dependencies = depsGraph(i);
+    const view = h("div", { class: "view" },
       h("div", { class: "row between" }, h("a", { href: CG.href("files") }, "← All files"), h("div", { class: "row" }, h("a", { class: "btn ghost sm", href: CG.href("map", "file:" + i) }, "Show on map"), github ? h("a", { class: "btn ghost sm", href: github, target: "_blank", rel: "noopener" }, "GitHub ↗") : null)),
       h("section", { class: "card stack" },
         h("div", {}, h("h1", { style: "overflow-wrap:anywhere" }, base(path)), h("p", { class: "mono muted", style: "overflow-wrap:anywhere" }, dir(path))),
         h("div", { class: "row" }, h("a", { class: "chip", href: CG.href("files", "module:" + repo.modules[f.mod[i]].id) }, CG.moduleDot(i), CG.moduleName(i)), h("span", { class: "chip" }, f.lang[i]), f.layer[i] && f.layer[i] !== "unknown" ? h("span", { class: "chip" }, `${f.layer[i]} layer`) : null,
           flags.map((x) => CG.hover(h("a", { class: "chip " + x.kind, href: CG.href("c", x.key) }, x.text), () => ({ title: x.text, text: [x.why], hint: "Click to learn about this check" }))), flags.length ? null : h("span", { class: "chip good" }, "passes every file check")),
         CG.facts([["Lines", f.loc[i]], ["It imports", repo.out[i].length], ["Imported by", repo.in[i].length], ["Affected if it breaks", f.dep[i]], ["Hardest method", f.cog[i]], ["Test files", f.test[i]]])),
-      h("section", { class: "card" }, depsGraph(i)),
+      h("section", { class: "card" }, dependencies),
       mine.length ? h("section", { class: "card stack" }, h("h2", {}, "What to do with this file"), h("div", { class: "list" }, mine.map((x) => h("a", { class: "item", href: CG.href("fix", x.id) }, h("span", { class: "dot", style: `background:${statusColor(x.crit.status)}` }), h("span", {}, x.title), h("span", { class: "small muted" }, x.crit.title + " →"))))) : null,
       h("div", { class: "grid2" }, docs, similar, structure, history), source.card);
+    view.onMount = dependencies.onMount;
+    view.onUnmount = dependencies.onUnmount;
+    return view;
   };
 
   CG.views.files = (arg) => {

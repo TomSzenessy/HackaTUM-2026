@@ -13,7 +13,8 @@ async function layout(page, width) {
     const problems = [];
     if (document.documentElement.scrollWidth > viewportWidth) problems.push("page scrolls horizontally");
     for (const group of document.querySelectorAll(".bar-row, .grid2, .grid3, .split, .deps, .mapwrap")) {
-      const boxes = [...group.children]
+      const widgets = group.matches(".mapwrap") ? group.parentElement.querySelectorAll(".overlay") : group.children;
+      const boxes = [...widgets]
         .filter((child) => !child.matches("canvas, .wires"))
         .map((child) => child.getBoundingClientRect())
         .filter((box) => box.width && box.height);
@@ -24,6 +25,11 @@ async function layout(page, width) {
           problems.push(`overlapping elements in ${group.className}`);
           break;
         }
+      }
+    }
+    for (const label of document.querySelectorAll(".node b, .node small")) {
+      if (getComputedStyle(label).visibility === "visible" && label.scrollWidth > label.clientWidth) {
+        problems.push(`clipped dependency label: ${label.textContent}`);
       }
     }
     for (const label of document.querySelectorAll(".responsive svg text")) {
@@ -57,13 +63,17 @@ async function run() {
         }
         await page.goto(url);
         await page.waitForFunction(() => CG.state.repo && document.querySelector("main h1"));
-        const routes = await page.evaluate(() => [
-          ...["overview", "fix", "files", "similar", "history", "pipeline"].map((route) => CG.href(route)),
-          CG.href("c", "cohesion"),
-          CG.fileHref(Math.max(0, CG.state.repo.files.path.findIndex((_, i) => CG.state.repo.out[i].length > 0))),
-          CG.href("map", "file:0"),
-        ]);
-        for (const hash of routes.filter(Boolean)) {
+        const routes = await page.evaluate(() => {
+          const repo = CG.state.repo;
+          const longestSource = repo.files.path.reduce((best, path, i) => path.length > repo.files.path[best].length ? i : best, 0);
+          return [
+            ...["overview", "fix", "files", "similar", "history", "pipeline"].map((route) => CG.href(route)),
+            CG.href("c", "cohesion"),
+            CG.fileHref(repo.out[longestSource][0]?.[0] ?? longestSource),
+            CG.href("map", "file:0"),
+          ];
+        });
+        for (const hash of routes) {
           await page.evaluate((hash) => {
             if (location.hash === hash) return;
             return new Promise((resolve) => {
@@ -79,10 +89,15 @@ async function run() {
           await layout(page, width);
           if (hash.endsWith("/c/cohesion") || hash.includes("/map/")) {
             const view = hash.includes("/map/") ? "map" : "cohesion";
-            await page.screenshot({ path: join(screenshots, `${view}-${width}-${colorScheme}.png`) });
+            await page.screenshot({ path: join(screenshots, `${view}-${width}-${colorScheme}.png`), fullPage: true });
           }
         }
 
+        const legend = page.locator(".mapframe .overlay.left button").first();
+        await legend.focus();
+        await page.keyboard.press("Enter");
+        assert.equal(await legend.getAttribute("aria-pressed"), "true");
+        assert.equal(await legend.evaluate((button) => document.activeElement === button), true);
         await page.evaluate(() => {
           const module = CG.state.repo.modules.find((row) => row.loc > 0);
           const longName = "a-very-long-parent-folder-that-cannot-fit-in-the-tile/short-name";

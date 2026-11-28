@@ -82,7 +82,8 @@
     const canvas = h("canvas", { "aria-label": "Map of all files. Use the file list for a text version." });
     const legend = h("div", { class: "overlay left small" });
     const side = h("div", { class: "overlay right stack", hidden: true });
-    const wrap = h("div", { class: "mapwrap" }, canvas, legend, side);
+    const wrap = h("div", { class: "mapwrap" }, canvas, side);
+    const frame = h("div", { class: "mapframe" }, wrap, legend);
     const view = { k: 1, x: 0, y: 0 };
     let W = 800, H = 600, fitted = false;
 
@@ -236,9 +237,16 @@
 
     const drawLegend = () => {
       const c = colour[state.color];
-      legend.replaceChildren(h("b", {}, c.label), h("div", { class: "stack", style: "gap:2px;margin-top:6px" }, c.legend.map(([value, text, token, count]) =>
-        h("button", { class: "row", style: `gap:7px;flex-wrap:nowrap;opacity:${state.isolate === null || state.isolate === value ? 1 : 0.4}`, onclick: () => { state.isolate = state.isolate === value ? null : value; drawLegend(); draw(); } },
-          h("span", { class: "dot", style: `background:var(${token})` }), h("span", { class: "wrap" }, text), count ? h("span", { class: "muted num" }, fmt(count)) : null))),
+      const buttons = c.legend.map(([value, text, token, count]) =>
+        h("button", { class: "row", style: "gap:7px;flex-wrap:nowrap", onclick: () => { state.isolate = state.isolate === value ? null : value; update(); draw(); } },
+          h("span", { class: "dot", style: `background:var(${token})` }), h("span", { class: "wrap" }, text), count ? h("span", { class: "muted num" }, fmt(count)) : null));
+      const update = () => buttons.forEach((button, index) => {
+        const selected = state.isolate === c.legend[index][0];
+        button.setAttribute("aria-pressed", String(selected));
+        button.style.opacity = state.isolate === null || selected ? "1" : "0.4";
+      });
+      update();
+      legend.replaceChildren(h("b", {}, c.label), h("div", { class: "stack", style: "gap:2px;margin-top:6px" }, buttons),
         h("p", { class: "muted", style: "margin-top:6px" }, state.layout === "meaning" ? "Close dots read alike." : "Click a colour to isolate it. Scroll to zoom."));
     };
 
@@ -340,7 +348,7 @@
     links.hidden = state.layout !== "module";
     if (intendedBtn) intendedBtn.hidden = state.layout !== "module";
 
-    const root = h("div", { class: "view", style: "gap:12px" }, toolbar, wrap);
+    const root = h("div", { class: "view", style: "gap:12px" }, toolbar, frame);
     root.onMount = () => {
       const resize = () => {
         const box = wrap.getBoundingClientRect(), ratio = window.devicePixelRatio || 1;

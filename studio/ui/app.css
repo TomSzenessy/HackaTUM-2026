@@ -166,8 +166,8 @@ svg .muted-t { fill: var(--muted); }
 .deps .col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .node { display: grid; grid-template-columns: 8px minmax(0, 1fr) auto; gap: 8px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 0 10px; height: 40px; text-align: left; width: 100%; }
 .node:hover { border-color: var(--accent); }
-.node b { font-weight: 550; font-size: 12.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
-.node small { color: var(--muted); font-size: 10.5px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; }
+.node b { font-weight: 550; font-size: 12.5px; display: block; overflow: hidden; white-space: nowrap; line-height: 1.3; }
+.node small { color: var(--muted); font-size: 10.5px; display: block; overflow: hidden; white-space: nowrap; line-height: 1.3; }
 .centre { grid-area: c; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 1.5px solid var(--accent); border-radius: 14px; padding: 12px 10px; background: var(--panel); text-align: center; box-shadow: var(--shadow); overflow-wrap: anywhere; min-width: 0; }
 .centre b { font-size: 13px; line-height: 1.3; max-width: 100%; }
 .wires { width: 100%; height: 100%; align-self: stretch; }
@@ -181,6 +181,7 @@ tbody tr { cursor: pointer; }
 tbody tr:hover { background: var(--soft); }
 .tablewrap { overflow-x: auto; }
 
+.mapframe { position: relative; min-width: 0; }
 .mapwrap { position: relative; height: calc(100vh - 190px); min-height: 520px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; overflow: hidden; }
 .mapwrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .overlay { position: absolute; background: color-mix(in srgb, var(--panel) 90%, transparent); backdrop-filter: blur(12px); border: 1px solid var(--line); border-radius: 14px; padding: 12px; max-width: min(320px, calc(100% - 24px)); }
@@ -351,7 +352,7 @@ svg .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke
   .hero { grid-template-columns: minmax(0, 1fr); justify-items: start; }
   .grid3 { grid-template-columns: minmax(0, 1fr); }
   .overlay.right { top: auto; bottom: 12px; width: auto; left: 12px; max-height: 45%; }
-  .overlay.left { display: none; }
+  .overlay.left { position: static; max-width: none; max-height: 200px; margin-top: 10px; }
   .stage { grid-template-columns: 28px minmax(0, 1fr) 48px; }
   .stage .detail { display: none; }
 }
