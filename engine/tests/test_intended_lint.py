@@ -230,6 +230,12 @@ def test_eslint_boundaries_literal_element_types(tmp_path: Path) -> None:
         (".eslintrc.json", expected_line),
     }
 
+    ignored = json.loads(config)
+    ignored["ignorePatterns"] = ["apps/api/src/main.ts"]
+    _, _, graph, intended, _ = _analyze(tmp_path, {".eslintrc.json": json.dumps(ignored)})
+    assert not _broken(graph)
+    assert not _rules(intended, "eslint")
+
 
 # --- Nx ---------------------------------------------------------------------------------------
 

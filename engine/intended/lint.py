@@ -276,6 +276,13 @@ class EslintSource:
             js, base = JsSource(text), rel_dir(repo_root, config)
             b = _Builder(self.name, rel_file(repo_root, config))
             element_hits = js.find(self._ELEMENT_TYPES)
+            simple_element_scope = (
+                len(configs) == len(element_hits) == 1
+                and not base
+                and not (repo_root / ".eslintignore").exists()
+                and not js.find("ignores", "ignorePatterns", "excludedFiles", "extends")
+                and "..." not in text
+            )
             for hit in js.find(*self._IMPORTS, *self._PATHS, self._ELEMENT_TYPES):
                 value = js.value_or_none(hit.value_pos)
                 if not isinstance(value, list) or not value or value[0] in _OFF:
@@ -291,7 +298,7 @@ class EslintSource:
                     continue
                 options = value[1] if len(value) > 1 and isinstance(value[1], dict) else {}
                 if hit.name == self._ELEMENT_TYPES:
-                    if len(element_hits) != 1 or base:
+                    if not simple_element_scope or any(pattern.startswith("!") for pattern in patterns or []):
                         continue
                     for block in js.enclosing_objects(hit.obj_open):
                         settings_pos = js.keys_of(block).get("settings")
