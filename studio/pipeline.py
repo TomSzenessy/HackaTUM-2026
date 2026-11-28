@@ -26,7 +26,7 @@ import numpy as np
 from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.cost import estimate_tokens
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
-from studio import api, compare, discover, engine_bridge, findings, measure, resolve, source
+from studio import api, compare, discover, engine_bridge, findings, measure, resolve, source, zones
 from studio.languages import BY_ID
 
 HOME = Path(__file__).resolve().parent
@@ -703,7 +703,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         row = {"id": m, "name": label[m], "loc": loc, "files": len(ps), "cycle": mcyc.get(m, 0), "inside": inside, "outside": outside,
                "cohesion": pct(inside, inside + outside), "tested": pct(sum(p in tested_by for p in testable), len(testable)),
                "docs": pct(sum(bool(about[p]) for p in declaring), len(declaring)), "complex": pct(sum(worst_cog[p] > limit for p in ps), len(ps)),
-               "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc)}
+               "churn": sum(churn.get(p, 0) for p in ps), "dup": pct(sum(dup_lines[p] for p in ps), loc),
+               "zone": zones.module_zone([(units[p].parsed.source.layer, units[p].parsed.loc) for p in ps])}
         if sem:
             embedded = [idx[p] for p in ps if idx[p] in sem["same"]]
             row["alike"] = pct(sum(sem["same"][i] for i in embedded), len(embedded)) if embedded else None
@@ -834,6 +835,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     core = {
         "criteria": criteria,
         "modules": mods,
+        "zones": list(zones.ZONES),
         "medges": [[midx[a], midx[b], x["w"], x["bad"]] for (a, b), x in sorted(medges.items())],
         "files": {
             "path": paths,

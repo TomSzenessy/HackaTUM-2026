@@ -358,3 +358,8 @@ svg .halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; stroke
 .crumbs .crumbs-about { margin-left: auto; }
 a.item.jump { color: inherit; text-decoration: none; }
 a.item.jump[aria-current] { background: var(--soft); box-shadow: inset 3px 0 0 var(--accent); }
+
+/* map zones (#41): one colour per zone, following the theme */
+:root { --zone-0: var(--accent); --zone-1: var(--ai-ink); --zone-2: var(--good); --zone-3: var(--watch-fill); }
+.zone-modules { margin: 2px 0 6px 18px; gap: 2px; }
+.zone-modules button { font-size: 12px; }

@@ -1,7 +1,9 @@
 /* The map: every file as a dot. Switch how they are grouped and coloured; dots travel to their new place. */
 (() => {
   const SIZE = 1000;
-  const layouts = (repo) => [["module", "Modules"], ["community", "Import communities"], ...(repo.files.cluster ? [["topic", "Topics"], ["meaning", "Meaning map"]] : []), ...(repo.files.layer.some((l) => l !== "unknown") ? [["layer", "Layers"]] : [])];
+  /* zones used by this repository's modules, in Frontend → API → Logic → Data order (#41) */
+  const zonesIn = (repo) => (repo.zones ? [...new Set(repo.modules.map((m) => m.zone))].sort((a, b) => a - b) : []);
+  const layouts = (repo) => [...(zonesIn(repo).length >= 2 ? [["zone", "Zones"]] : []), ["module", "Modules"], ["community", "Import communities"], ...(repo.files.cluster ? [["topic", "Topics"], ["meaning", "Meaning map"]] : []), ...(repo.files.layer.some((l) => l !== "unknown") ? [["layer", "Layers"]] : [])];
 
   const groupOf = (repo, layout, i) => {
     const f = repo.files;
@@ -45,7 +47,7 @@
     const f = repo.files, n = f.path.length;
     const value = (i) => (sizeBy === "dep" ? 8 + f.dep[i] : sizeBy === "churn" ? 1 + f.churn[i] * 6 : Math.max(12, f.loc[i]));
     const radius = (i, k) => Math.sqrt(value(i)) * k;
-    const pos = new Float32Array(n * 3), groups = [];
+    const pos = new Float32Array(n * 3), groups = [], subgroups = [];
     if (layout === "meaning") {
       const embedded = [];
       for (let i = 0; i < n; i++) if (f.x[i] !== null) embedded.push(i);
@@ -106,6 +108,19 @@
         const gr = clamp((d3.quantile(dists, 0.82) ?? baseR * 2) + 10, baseR * 2.2, 230);
         groups.push({ g, ids, name: repo.topics[g], x: gx, y: gy, r: gr });
       }
+    } else if (layout === "zone") {
+      /* zones hold modules, modules hold files: one pack, so zooming into a zone shows its modules in place */
+      const tree = d3.group(d3.range(n), (i) => repo.modules[f.mod[i]].zone, (i) => f.mod[i]);
+      const root = d3.hierarchy({ children: [...tree].map(([z, mods]) => ({ z, children: [...mods].map(([m, ids]) => ({ m, ids, children: ids.map((i) => ({ i })) })) })) })
+        .sum((d) => (d.i === undefined ? 0 : value(d.i))).sort((a, b) => b.value - a.value);
+      d3.pack().size([SIZE, SIZE]).padding((d) => (d.depth === 0 ? 28 : d.depth === 1 ? 7 : 0.6))(root);
+      for (const z of root.children || []) {
+        groups.push({ g: z.data.z, ids: z.leaves().map((l) => l.data.i), name: repo.zones[z.data.z], x: z.x, y: z.y, r: z.r });
+        for (const m of z.children) {
+          subgroups.push({ g: m.data.m, zone: z.data.z, ids: m.data.ids, name: repo.modules[m.data.m].name, x: m.x, y: m.y, r: m.r });
+          for (const leaf of m.children) pos.set([leaf.x, leaf.y, leaf.r], leaf.data.i * 3);
+        }
+      }
     } else {
       const by = d3.group(d3.range(n), (i) => groupOf(repo, layout, i));
       const root = d3.hierarchy({ children: [...by].map(([g, ids]) => ({ g, ids, children: ids.map((i) => ({ i })) })) }).sum((d) => (d.i === undefined ? 0 : value(d.i))).sort((a, b) => b.value - a.value);
@@ -116,12 +131,12 @@
       }
     }
     groups.sort((a, b) => b.ids.length - a.ids.length);
-    return { pos, groups };
+    return { pos, groups, subgroups };
   };
 
   CG.views.map = (arg) => {
     const repo = CG.state.repo, f = repo.files, n = f.path.length;
-    const state = { layout: "module", color: "module", size: "loc", links: true, intended: false, selected: null, blast: false, isolate: null, query: "", finding: null, hover: null, hits: null };
+    const state = { layout: zonesIn(repo).length >= 2 ? "zone" : "module", open: [], zoneNotice: null, color: "module", size: "loc", links: true, intended: false, selected: null, blast: false, isolate: null, query: "", finding: null, hover: null, hits: null };
     const [kind, ...restParts] = (arg || "").split(":");
     const rest = restParts.join(":");
     /* hash arguments come from the address bar: ignore anything this repository cannot show */
@@ -130,6 +145,13 @@
     if (kind === "file" && /^\d+$/.test(rest) && Number(rest) < n) state.selected = Number(rest);
     if (kind === "finding") state.finding = CG.findings(repo).all.find((x) => x.id === rest) || null;
     if (state.finding) state.selected = null;
+    if (kind === "zone") {  /* map/zone:API,Data opens those zones; an unknown name is explained, not ignored */
+      const names = rest.split(",").filter(Boolean);
+      const known = names.map((name) => (repo.zones || []).indexOf(name)).filter((z) => zonesIn(repo).includes(z));
+      state.open = known.slice(-2);
+      if (known.length < names.length) state.zoneNotice = `${names.filter((name) => !(repo.zones || []).includes(name)).join(", ") || "That zone"} is not a zone of this repository; showing all zones.`;
+    }
+    if (state.layout === "zone" && (kind === "file" || kind === "finding" || kind === "loops")) state.layout = "module";
 
     const colour = colourings(repo);
     let layout = place(repo, state.layout, state.size);
@@ -140,6 +162,15 @@
     const wrap = h("div", { class: "mapwrap" }, canvas, side);
     const frame = h("div", { class: "mapframe" }, wrap, legend);
     const view = { k: 1, x: 0, y: 0 };
+    /* imports between zones, summed from module links; module counts per zone (#41) */
+    const zoneOfModule = (m) => repo.modules[m].zone;
+    const zoneLinks = new Map(), zoneModules = new Map();
+    for (const m of repo.modules) zoneModules.set(m.zone, (zoneModules.get(m.zone) || 0) + 1);
+    for (const [a, b, w] of repo.medges) {
+      const za = zoneOfModule(a), zb = zoneOfModule(b);
+      if (za !== zb) zoneLinks.set(`${za}>${zb}`, (zoneLinks.get(`${za}>${zb}`) || 0) + w);
+    }
+    const zoneMax = Math.max(1, ...zoneLinks.values()), medgeMax = Math.max(1, ...repo.medges.map((e) => e[2]));
     let W = 800, H = 600, fitted = false;
 
     const fit = () => {
@@ -228,6 +259,26 @@
         const a = Math.atan2(to[1] - from[1], to[0] - from[0]), s_ = size / view.k;
         ctx.beginPath(); ctx.moveTo(to[0], to[1]); ctx.lineTo(to[0] - s_ * Math.cos(a - 0.45), to[1] - s_ * Math.sin(a - 0.45)); ctx.lineTo(to[0] - s_ * Math.cos(a + 0.45), to[1] - s_ * Math.sin(a + 0.45)); ctx.fillStyle = color; ctx.fill();
       };
+      if (state.layout === "zone" && state.selected === null && !state.finding) {
+        const byZone = new Map(layout.groups.map((g) => [g.g, g])), byModule = new Map(layout.subgroups.map((s) => [s.g, s]));
+        const towards = (A, B) => { const d = Math.hypot(B.x - A.x, B.y - A.y) || 1; return [A.x + ((B.x - A.x) / d) * A.r, A.y + ((B.y - A.y) / d) * A.r]; };
+        for (const [key, w] of zoneLinks) {
+          const [a, b] = key.split(">").map(Number), A = byZone.get(a), B = byZone.get(b);
+          if (!A || !B) continue;
+          const faded = state.open.length && !state.open.includes(a) && !state.open.includes(b);
+          const end = towards(B, A), mid = line(towards(A, B), end, tone("--muted"), 1.2 + 7 * Math.sqrt(w / zoneMax), faded ? 0.15 : 0.6, 0.18);
+          arrow(mid, end, tone("--muted"), 13);
+        }
+        for (const s of layout.subgroups) {
+          if (!state.open.includes(s.zone)) continue;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r + 1, 0, 7); ctx.strokeStyle = tone("--line"); ctx.lineWidth = 1.5 / view.k; ctx.stroke();
+        }
+        for (const [a, b, w, bad] of repo.medges) {
+          const A = byModule.get(a), B = byModule.get(b);
+          if (A && B && state.open.includes(A.zone) && state.open.includes(B.zone))
+            line([A.x, A.y], [B.x, B.y], tone(bad ? "--bad" : "--muted"), 0.6 + 3 * Math.sqrt(w / medgeMax), bad ? 0.75 : 0.35);
+        }
+      }
       if (grouped && state.layout === "module" && state.selected === null && !state.finding) {
         const by = new Map(layout.groups.map((g) => [g.g, g]));
         if (state.intended && repo.intendedEdges?.length) {
@@ -251,7 +302,8 @@
         const on = !lit || lit.set.has(i);
         ctx.beginPath(); ctx.arc(x, y, Math.max(0.8, r * (on && lit ? 1.12 : 1)), 0, 7);
         ctx.fillStyle = tone(on && lit?.color ? lit.color(i) : colour[state.color].of(i));
-        ctx.globalAlpha = on ? 0.92 : 0.08; ctx.fill();
+        const recede = state.layout === "zone" && !state.open.includes(repo.modules[f.mod[i]].zone) ? (state.open.length ? 0.15 : 0.35) : 1;
+        ctx.globalAlpha = (on ? 0.92 : 0.08) * recede; ctx.fill();
       }
       ctx.globalAlpha = 1;
       const at = (i) => [current[i * 3], current[i * 3 + 1]];
@@ -284,7 +336,10 @@
         for (const i of [a, b]) label(base(f.path[i]), current[i * 3], current[i * 3 + 1], 12);
       }
       if (state.selected !== null) label(base(f.path[state.selected]), current[state.selected * 3], current[state.selected * 3 + 1] - current[state.selected * 3 + 2] - 12 / view.k, 13);
-      if (!loop && !state.finding?.pair) {
+      if (!loop && !state.finding?.pair && state.layout === "zone") {
+        for (const g of layout.groups) label(`${g.name} · ${plural(zoneModules.get(g.g) || 0, "module")}`, g.x, g.y - g.r * 0.84, clamp((g.r * view.k) / 9, 12, 18));
+        for (const s of layout.subgroups) if (state.open.includes(s.zone) && s.r * view.k >= 18) label(s.name, s.x, s.y - s.r * 0.7, clamp((s.r * view.k) / 6, 10, 14));
+      } else if (!loop && !state.finding?.pair) {
         for (const g of layout.groups) {
           if (grouped && g.r * view.k < 22) continue;
           label(g.name, g.x, grouped ? g.y - g.r * 0.72 : g.y, clamp(grouped ? g.r * view.k / 6 : 12, 10, 14));
@@ -309,7 +364,22 @@
       settle = setTimeout(() => { if (layout.pos === target) { current.set(target); draw(); } }, 900);
     };
 
-    const drawLegend = () => {
+    const drawLegend = (focusZone = null) => {
+      if (state.layout === "zone") {
+        const items = zonesIn(repo).map((z) => {
+          const open = state.open.includes(z);
+          const toggle = h("button", { class: "row zone-toggle", style: "gap:7px;flex-wrap:nowrap", "aria-pressed": String(open), onclick: (e) => toggleZone(z, e.detail === 0) },
+            h("span", { class: "dot", style: `background:var(--zone-${z})` }), h("span", { class: "wrap" }, repo.zones[z]), h("span", { class: "muted num" }, fmt(zoneModules.get(z) || 0)));
+          const modules = open ? layout.subgroups.filter((s) => s.zone === z).sort((a, b) => b.ids.length - a.ids.length).slice(0, 12) : [];
+          return [toggle, modules.length ? h("div", { class: "stack zone-modules", role: "group", "data-zone": z, "aria-label": `Modules in ${repo.zones[z]}` },
+            modules.map((s) => h("button", { class: "row", style: "gap:7px;flex-wrap:nowrap", onclick: () => zoomToCircles([s]) }, h("span", { class: "wrap" }, s.name), h("span", { class: "muted num" }, fmt(s.ids.length))))) : null];
+        });
+        CG.replace(legend, state.zoneNotice ? h("p", { class: "note-line", role: "status" }, state.zoneNotice) : null, h("b", {}, "Zones"),
+          h("div", { class: "stack", style: "gap:2px;margin-top:6px" }, items),
+          h("p", { class: "muted", style: "margin-top:6px" }, "Arrows are imports between zones. Open up to two zones, then click a module to zoom in."));
+        if (focusZone !== null) legend.querySelector(`.zone-modules[data-zone="${focusZone}"] button`)?.focus();
+        return;
+      }
       const c = colour[state.color];
       const buttons = c.legend.map(([value, text, token, count]) =>
         h("button", { class: "row", style: "gap:7px;flex-wrap:nowrap", onclick: () => { state.isolate = state.isolate === value ? null : value; update(); draw(); } },
@@ -360,6 +430,12 @@
       if (i !== null) return { key: "f" + i, card: () => CG.fileCard(i, { hint: "Click to see its imports" }) };
       if (state.layout === "meaning") return null;
       const x = (mx - view.x) / view.k, y = (my - view.y) / view.k;
+      if (state.layout === "zone") {
+        const s = layout.subgroups.find((q) => state.open.includes(q.zone) && Math.hypot(q.x - x, q.y - y) <= q.r);
+        if (s) return { key: "m" + s.g, card: () => CG.moduleCard(repo.modules[s.g], { hint: "Click to zoom in" }) };
+        const z = layout.groups.find((q) => Math.hypot(q.x - x, q.y - y) <= q.r);
+        return z ? { key: "z" + z.g, card: () => ({ title: z.name, text: [`${plural(zoneModules.get(z.g) || 0, "module")}, ${plural(z.ids.length, "file")}`], hint: state.open.includes(z.g) ? "" : "Click to open" }) } : null;
+      }
       const g = layout.groups.find((q) => Math.hypot(q.x - x, q.y - y) <= q.r);
       return g ? { key: "g" + g.g, card: () => (state.layout === "module" ? CG.moduleCard(repo.modules[g.g], { hint: "" }) : { title: String(g.name), text: [plural(g.ids.length, "file")] }) } : null;
     };
@@ -381,6 +457,13 @@
     });
     canvas.addEventListener("pointerup", (e) => {
       const box = canvas.getBoundingClientRect();
+      if (drag && !drag.moved && state.layout === "zone") {
+        const x = e.clientX - box.left, y = e.clientY - box.top, zx = (x - view.x) / view.k, zy = (y - view.y) / view.k;
+        const zone = layout.groups.find((q) => Math.hypot(q.x - zx, q.y - zy) <= q.r);
+        const sub = pick(x, y) === null && layout.subgroups.find((s) => state.open.includes(s.zone) && Math.hypot(s.x - zx, s.y - zy) <= s.r);
+        if (zone && !state.open.includes(zone.g)) { drag = null; return toggleZone(zone.g); }
+        if (sub) { drag = null; return zoomToCircles([sub]); }
+      }
       if (drag && !drag.moved) {
         const x = e.clientX - box.left, y = e.clientY - box.top;
         state.selected = pick(x, y);
@@ -404,6 +487,41 @@
     };
     canvas.addEventListener("wheel", (e) => { e.preventDefault(); const box = canvas.getBoundingClientRect(); zoom(Math.exp(-e.deltaY * 0.0016), e.clientX - box.left, e.clientY - box.top); }, { passive: false });
 
+    /* zooming between zones and modules moves the camera; with reduced motion it cuts with a short fade */
+    let viewAnim = 0;
+    const viewFor = (circles) => {
+      const minX = Math.min(...circles.map((c) => c.x - c.r)), maxX = Math.max(...circles.map((c) => c.x + c.r));
+      const minY = Math.min(...circles.map((c) => c.y - c.r)), maxY = Math.max(...circles.map((c) => c.y + c.r));
+      const k = Math.min(W / Math.max(120, maxX - minX + 48), H / Math.max(120, maxY - minY + 48)) * 0.92;
+      return { k, x: W / 2 - ((minX + maxX) / 2) * k, y: H / 2 - ((minY + maxY) / 2) * k };
+    };
+    const zoomToCircles = (circles) => {
+      if (!circles.length) return;
+      const target = viewFor(circles);
+      cancelAnimationFrame(viewAnim);
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        canvas.animate?.([{ opacity: 0.3 }, { opacity: 1 }], { duration: 180 });
+        Object.assign(view, target); draw(); return;
+      }
+      const from = { ...view }, start = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / 450), e = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        for (const key of ["k", "x", "y"]) view[key] = from[key] + (target[key] - from[key]) * e;
+        draw();
+        if (t < 1) viewAnim = requestAnimationFrame(step);
+      };
+      viewAnim = requestAnimationFrame(step);
+    };
+    const openCircles = () => (state.open.length ? layout.groups.filter((g) => state.open.includes(g.g)) : layout.groups);
+    /* at most two zones open; the address keeps them, so reload and back return here */
+    const toggleZone = (z, fromKeyboard = false) => {
+      state.open = state.open.includes(z) ? state.open.filter((x) => x !== z) : [...state.open, z].slice(-2);
+      state.zoneNotice = null;
+      history.pushState(null, "", CG.href("map", state.open.length ? "zone:" + state.open.map((x) => repo.zones[x]).join(",") : "layout:zone"));
+      zoomToCircles(openCircles());
+      drawLegend(fromKeyboard && state.open.includes(z) ? z : null);
+      draw();
+    };
     const relayout = (refit = false) => { layout = place(repo, state.layout, state.size); if (refit) fit(); moveTo(layout.pos); };
     const search = h("input", { type: "search", placeholder: "Highlight files…", "aria-label": "Highlight files" });
     search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); state.hits = q ? new Set(d3.range(n).filter((i) => f.path[i].toLowerCase().includes(q))) : null; state.selected = null; state.finding = null; drawSide(); draw(); });
@@ -433,8 +551,9 @@
       };
       const observer = new ResizeObserver(resize); observer.observe(wrap);
       const unwatch = CG.onTheme(draw);
-      root.onUnmount = () => { observer.disconnect(); unwatch(); cancelAnimationFrame(anim); clearTimeout(settle); CG.card.hide(); };
+      root.onUnmount = () => { observer.disconnect(); unwatch(); cancelAnimationFrame(anim); cancelAnimationFrame(viewAnim); clearTimeout(settle); CG.card.hide(); };
       drawLegend(); drawSide(); resize();
+      if (state.layout === "zone" && state.open.length) { Object.assign(view, viewFor(openCircles())); draw(); }
       /* entrance: dots fly out from their group centres */
       for (const g of layout.groups) for (const i of g.ids) if (current[i * 3] > -900) current.set([g.x, g.y, current[i * 3 + 2]], i * 3);
       moveTo(layout.pos);

@@ -133,9 +133,13 @@ with `npm ci --prefix web` and `web/node_modules/.bin/playwright install chromiu
 node studio/tests/responsive.cjs http://127.0.0.1:4177 .agent/reviews/studio-responsive
 node studio/tests/runtime.cjs http://127.0.0.1:4177 [slug]
 node studio/tests/navigation.cjs http://127.0.0.1:4177 [slug]
+node studio/tests/zones.cjs http://127.0.0.1:4177 [slug]
 node studio/tests/a11y.cjs http://127.0.0.1:4177 [slug]
 ```
 
+`zones.cjs` checks the map's zone view: it opens on Frontend / API / Logic / Data with arrows for
+imports between zones, Enter on a zone moves focus into its modules, at most two zones are open, the
+address (`map/zone:API,Data`) survives reload and back, and an unknown zone shows a notice.
 `navigation.cjs` checks the code view's breadcrumb (repo › module › file › symbol), symbol links
 (`#/<repo>/code/<path>:@<symbol>`), browser back and the notice for an unknown symbol.
 `runtime.cjs` opens every tab and criterion page plus malformed addresses (`map/file:abc`,

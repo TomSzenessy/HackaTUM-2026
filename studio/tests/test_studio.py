@@ -710,3 +710,14 @@ def test_a_repository_without_history_is_not_scored_on_history(workspace, tmp_pa
         assert data["criteria"][key]["value"] is None
         assert "commits" in data["criteria"][key]["why"]
     assert not [f for f in data["findings"] if f["c"] in ("churn", "hidden")]
+
+
+def test_modules_get_one_of_four_zones_from_their_layers(analysed):
+    """The map's first view groups modules into Frontend, API, Logic and Data (#41)."""
+    from studio import zones
+    _, data = analysed
+    assert data["main"]["zones"] == ["Frontend", "API", "Logic", "Data"]
+    assert all(m["zone"] in range(4) for m in data["main"]["modules"])
+    assert zones.module_zone([("client", 300), ("repository", 50), ("unknown", 900)]) == 0
+    assert zones.module_zone([("web", 10), ("service", 10)]) == 1          # tie: the earlier zone
+    assert zones.module_zone([("unknown", 100), ("shared", 20)]) == zones.ZONES.index("Logic")
