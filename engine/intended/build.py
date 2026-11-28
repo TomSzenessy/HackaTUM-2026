@@ -57,7 +57,7 @@ def build_intended_graph(
         rules=rules,
         providers_used=used,
         layered_convention=has_layered_convention(parsed_files),
-        has_declared_rules=any(r.declared for r in rules),
+        has_declared_rules=any(r.declared and r.enforced for r in rules),
         files=files,
         resolved_module_graph=resolved,
         selector_modules=selector_modules,

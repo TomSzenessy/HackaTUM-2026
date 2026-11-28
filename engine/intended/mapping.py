@@ -11,8 +11,10 @@ they may depend on some files of B":
 - `forbidden`: a `forbidden` rule's source matches files in A and its target files in B
 - `restricted`: an `allowed_only` rule's target lies in B and A holds outside code, so A may
   only reach B's allowed subpackages (or its ignored classes)
+- `allowed`: an `allowed` rule (documentation: a diagram arrow, "A may only use B") says
+  files of A depend on files of B
 
-A pair with both kinds is `forbidden`. Rules whose source and target meet inside one module
+A pair keeps its strongest kind: `forbidden` over `restricted` over `allowed`; `rules` lists them all. Rules whose source and target meet inside one module
 constrain that module internally; they are listed on the node (`internal_rules`), because the
 actual module graph has no self-loops either.
 """
@@ -25,7 +27,7 @@ import networkx as nx
 
 from engine.intended.model import FileFacts, IntendedRule, Selector
 
-_RANK = {"restricted": 0, "forbidden": 1}
+_RANK = {"allowed": 0, "restricted": 1, "forbidden": 2}
 
 
 def map_rules_to_modules(
@@ -48,8 +50,8 @@ def map_rules_to_modules(
     for rule in rules:
         if not rule.active:
             continue
-        if rule.kind == "forbidden":
-            sources, targets, constraint = modules_of(rule.source), modules_of(rule.target), "forbidden"
+        if rule.kind in ("forbidden", "allowed"):
+            sources, targets, constraint = modules_of(rule.source), modules_of(rule.target), rule.kind
         else:
             targets = modules_of(rule.target)
             sources = {f.module for f in facts if f.module and rule.source.matches(f) and not rule.target.matches(f)}

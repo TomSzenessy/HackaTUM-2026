@@ -11,7 +11,7 @@ import networkx as nx
 
 from engine.parser import ParsedFile
 
-RuleKind = Literal["forbidden", "allowed_only"]
+RuleKind = Literal["forbidden", "allowed_only", "allowed"]
 ANY_NODE = "*"  # intended-graph node for "any code outside the rule's target"
 
 
@@ -44,12 +44,14 @@ class Selector:
     - `package_contains`: the Java package contains it (ArchUnit `..repository..` patterns)
     - `package_prefix`: the Java package is it or one of its subpackages (module boundaries)
     - `path_glob`: the repository-relative path matches it (`fnmatch`, for languages without packages)
+    - `module`: the actual module (`engine.filters.infer_module`) equals it, e.g. `java:exam`
     """
 
     layer: str | None = None
     package_contains: str | None = None
     package_prefix: str | None = None
     path_glob: str | None = None
+    module: str | None = None
 
     @property
     def uses_package(self) -> bool:
@@ -66,6 +68,8 @@ class Selector:
             return False
         if self.path_glob is not None and not fnmatchcase(f.rel_path, self.path_glob):
             return False
+        if self.module is not None and f.module != self.module:
+            return False
         return True
 
     def label(self) -> str:
@@ -77,6 +81,7 @@ class Selector:
                 ("pkg~", self.package_contains),
                 ("pkg", self.package_prefix),
                 ("glob", self.path_glob),
+                ("mod", self.module),
             )
             if value is not None
         ]
@@ -95,8 +100,14 @@ class IntendedRule:
     - `allowed_only`: code outside `target` that depends on `target` may only reach the
       `allowed_subpackages` of `target.package_prefix` or the `ignored_classes` (FQNs).
 
+    - `allowed`: files matching `source` are documented to depend on files matching `target`
+      (an arrow in an architecture diagram, "X may only use Y").
+
     `declared` rules come from the repository's own rules (ArchUnit, module API, later
     dependency-cruiser and the like) and outrank convention rules (generic layering) (#26).
+    An `enforced` rule is checked against the actual edges; a rule that is not enforced
+    (documentation) only shapes the intended graph and never flags an edge, so findings,
+    scoring and the determinism hash ignore it.
     An inactive rule is kept for provenance and counting but matches nothing, e.g. an
     ArchUnit rule whose packages could not be read. `origin` is the provider's own rule
     object, so the determinism hash and `rule_rediscovery` see exactly what they saw before.
@@ -115,11 +126,14 @@ class IntendedRule:
     ignored_classes: frozenset[str] = frozenset()
     active: bool = True
     origin: object | None = field(default=None, compare=False, repr=False)
+    enforced: bool = True
 
     def edges(self) -> list[tuple[str, str, str]]:
         """Intended-graph edges `(source, target, constraint)` this rule declares."""
         if self.kind == "forbidden":
             return [(self.source.label(), self.target.label(), "forbidden")]
+        if self.kind == "allowed":
+            return [(self.source.label(), self.target.label(), "allowed")]
         base = self.target.package_prefix
         if base is None:
             return [(ANY_NODE, self.target.label(), "allowed")]
@@ -135,6 +149,7 @@ class IntendedContext:
     """
 
     archunit_files: list[Path] = field(default_factory=list)
+    doc_files: list[Path] = field(default_factory=list)  # Markdown docs (engine.filters.discover_doc_files)
     extra: dict[str, list[Path]] = field(default_factory=dict)
 
 
@@ -165,4 +180,4 @@ class IntendedArchitecture:
 
     def declared_origins(self) -> list[object]:
         """The providers' own declared rule objects, in provider order (hash and rule count)."""
-        return [r.origin for r in self.rules if r.declared and r.origin is not None]
+        return [r.origin for r in self.rules if r.declared and r.enforced and r.origin is not None]

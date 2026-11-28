@@ -31,7 +31,7 @@ class ArchitectureComparison:
 
 def _decides(rule: IntendedRule, src: FileFacts, tgt: FileFacts) -> bool | None:
     """True: the edge breaks the rule; False: the rule permits it and ends the search; None: not applicable."""
-    if not rule.active:
+    if not rule.active or rule.kind == "allowed":
         return None
     if (rule.source.uses_package or rule.target.uses_package) and not (src.package and tgt.package):
         return None
@@ -62,8 +62,9 @@ def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis)
     `edge_type` and `rule_violated`, and `layer_violations`, `archunit_violations`,
     `layered_convention` and `has_declared_rules`. Running it twice gives the same result.
     """
-    declared = [r for r in intended.rules if r.declared]
-    convention = [r for r in intended.rules if not r.declared]
+    enforced = [r for r in intended.rules if r.enforced]
+    declared = [r for r in enforced if r.declared]
+    convention = [r for r in enforced if not r.declared]
     violations: list[EdgeViolation] = []
     layer_violations: list[ResolvedEdge] = []
     archunit_violations: list[ResolvedEdge] = []
@@ -88,7 +89,7 @@ def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis)
     actual.layered_convention = intended.layered_convention
     actual.has_declared_rules = intended.has_declared_rules
 
-    active = [r for r in intended.rules if r.active]
+    active = [r for r in enforced if r.active]
     constrained = {
         actual.file_graph.nodes[path].get("module")
         for path, facts in intended.files.items()

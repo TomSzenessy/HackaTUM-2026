@@ -13,7 +13,8 @@ from typing import Protocol, runtime_checkable
 from engine.config import LAYER_RULES
 from engine.graph import has_layered_convention
 from engine.intended.adapters import from_archunit_rule, from_layer_rule, from_module_api_rule
-from engine.intended.model import IntendedContext, IntendedRule
+from engine.intended.docs import read_documents, rules_from_docs
+from engine.intended.model import FileFacts, IntendedContext, IntendedRule
 from engine.parser import ParsedFile, extract_archunit_rules, extract_module_api_rules
 
 
@@ -75,4 +76,28 @@ class TypeScriptSource:
         return []
 
 
-DEFAULT_SOURCES: tuple[IntendedSource, ...] = (JavaArchUnitSource(), LayerConventionSource(), TypeScriptSource())
+class DocumentationSource:
+    """Diagram arrows and dependency sentences from the repository's Markdown docs (`engine.intended.docs`).
+
+    Its rules are declared but not enforced: they shape the intended graph only.
+    """
+
+    name = "documentation"
+    languages = ("java", "typescript", "tsx")
+
+    def applies(self, repo_root: Path, parsed_files: list[ParsedFile]) -> bool:
+        return True  # reads the context's doc files; none found means no rules
+
+    def extract(self, repo_root: Path, parsed_files: list[ParsedFile], context: IntendedContext) -> list[IntendedRule]:
+        if not context.doc_files:
+            return []
+        files = {pf.source.rel_path: FileFacts.of(pf) for pf in parsed_files}
+        return rules_from_docs(read_documents(repo_root, context.doc_files), files, self.name)
+
+
+DEFAULT_SOURCES: tuple[IntendedSource, ...] = (
+    JavaArchUnitSource(),
+    LayerConventionSource(),
+    TypeScriptSource(),
+    DocumentationSource(),
+)

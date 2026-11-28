@@ -47,6 +47,7 @@ def intended_rule_rows(snapshot: str, intended: IntendedArchitecture) -> list[tu
                 r.provider,
                 r.declared,
                 r.active,
+                r.enforced,
                 r.source.label(),
                 r.target.label(),
                 json.dumps(list(r.allowed_subpackages)),

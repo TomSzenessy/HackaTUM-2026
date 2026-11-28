@@ -25,6 +25,7 @@ from engine.intended.metrics import DEFAULT_METRICS, IntendedMetric
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedContext, IntendedRule, Selector
 from engine.intended.sources import (
     DEFAULT_SOURCES,
+    DocumentationSource,
     IntendedSource,
     JavaArchUnitSource,
     LayerConventionSource,
@@ -49,6 +50,7 @@ def analyze_architecture(
 __all__ = [
     "DEFAULT_METRICS",
     "DEFAULT_SOURCES",
+    "DocumentationSource",
     "ArchitectureComparison",
     "EdgeViolation",
     "FileFacts",

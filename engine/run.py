@@ -84,10 +84,13 @@ def run_pipeline(
     parsed_files = [parse_source_file(sf) for sf in source_files]
 
     # Stage 3: actual dependency graph (Fan-In/Out, Tarjan SCC cycles), intended architecture
-    # (ArchUnit, module API, layering) mapped onto the actual modules, and the per-edge rule check (#39)
+    # (ArchUnit, module API, layering, docs) mapped onto the actual modules, and the per-edge rule check (#39)
     graph = build_dependency_graph(parsed_files)  # actual: imports only
     intended = build_intended_graph(  # intended: rules from providers, mapped onto the actual modules
-        repo_root, parsed_files, IntendedContext(archunit_files=archunit_files), actual=graph
+        repo_root,
+        parsed_files,
+        IntendedContext(archunit_files=archunit_files, doc_files=[path for _, path in doc_files]),
+        actual=graph,
     )
     comparison = compare_architectures(intended, graph)  # also flags the violating edges on `graph`
     declared_rules = intended.declared_origins()

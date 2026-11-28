@@ -67,10 +67,11 @@ CREATE TABLE IF NOT EXISTS vectors (
 CREATE TABLE IF NOT EXISTS intended_rules (
     snapshot VARCHAR NOT NULL,
     rule_name VARCHAR NOT NULL,
-    kind VARCHAR NOT NULL,                 -- forbidden | allowed_only
+    kind VARCHAR NOT NULL,                 -- forbidden | allowed_only | allowed
     provider VARCHAR NOT NULL,
     declared BOOLEAN NOT NULL,
     active BOOLEAN NOT NULL,
+    enforced BOOLEAN NOT NULL DEFAULT TRUE,  -- false: documentation, shapes the intended graph only
     source_selector VARCHAR NOT NULL,
     target_selector VARCHAR NOT NULL,
     allowed_subpackages VARCHAR NOT NULL,  -- JSON array
@@ -85,7 +86,7 @@ CREATE TABLE IF NOT EXISTS intended_module_edges (
     snapshot VARCHAR NOT NULL,
     source_module VARCHAR NOT NULL,
     target_module VARCHAR NOT NULL,
-    constraint_kind VARCHAR NOT NULL,      -- forbidden | restricted
+    constraint_kind VARCHAR NOT NULL,      -- forbidden | restricted | allowed (documented)
     rules VARCHAR NOT NULL                 -- JSON array of rule names
 );
 """
@@ -97,6 +98,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("dependency_edges", "rule_violated", "VARCHAR"),
     ("dependency_edges", "declared_rule", "VARCHAR"),
     ("dependency_edges", "convention_rule", "VARCHAR"),
+    ("intended_rules", "enforced", "BOOLEAN DEFAULT TRUE"),
 )
 
 TABLES: tuple[str, ...] = (
@@ -161,7 +163,7 @@ class AnalysisDB:
     def insert_intended_rules(self, rows: list[tuple[Any, ...]]) -> None:
         self._bulk_insert(
             "intended_rules",
-            ("snapshot", "rule_name", "kind", "provider", "declared", "active", "source_selector",
+            ("snapshot", "rule_name", "kind", "provider", "declared", "active", "enforced", "source_selector",
              "target_selector", "allowed_subpackages", "source_modules", "target_modules", "file", "line", "message"),
             rows,
         )

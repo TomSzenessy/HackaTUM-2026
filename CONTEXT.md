@@ -76,9 +76,10 @@ shape of the actual one, mapped onto the actual modules (`resolved_module_graph`
 checked against it per file edge by `compare_architectures`.
 
 **Intended-architecture provider**: an `IntendedSource` that reads one kind of
-declaration (ArchUnit tests, the layer convention, later TypeScript boundary
-configs) into language-neutral `IntendedRule`s with selectors (layer, package,
-path glob). _Avoid_: rule parser, when the rules are not read from a file.
+declaration (ArchUnit tests, the layer convention, Markdown docs, later TypeScript
+boundary configs) into language-neutral `IntendedRule`s with selectors (layer,
+package, path glob, module). Rules from docs are not enforced: they shape the
+intended graph but never flag an edge. _Avoid_: rule parser, when the rules are not read from a file.
 
 **Intended-architecture metric**: an `IntendedMetric` that writes a named number
 onto intended-graph edges or nodes after all providers ran; it may read the

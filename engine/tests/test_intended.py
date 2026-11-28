@@ -75,7 +75,7 @@ def test_selector_path_glob_serves_languages_without_packages() -> None:
 
 
 def test_default_sources_are_ordered_and_named() -> None:
-    assert [s.name for s in DEFAULT_SOURCES] == ["java-archunit", "layer-convention", "typescript"]
+    assert [s.name for s in DEFAULT_SOURCES] == ["java-archunit", "layer-convention", "typescript", "documentation"]
 
 
 def test_java_archunit_source_reads_both_rule_kinds(tmp_path: Path) -> None:
