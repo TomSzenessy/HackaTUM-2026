@@ -1,3 +1,4 @@
+# Source of truth for Python dependencies; requirements.txt mirrors [project.dependencies] + [dev].
 [project]
 name = "checkgpt-engine"
 version = "0.1.0"
@@ -19,6 +20,7 @@ dev = [
 embeddings = [
     "pillow>=10.0.0",
     "sentence-transformers>=5.0.0",
+    "torch>=2.4.0",
     "torchvision>=0.20.0",
     "transformers>=4.50.0",
 ]
@@ -26,6 +28,14 @@ embeddings = [
 [build-system]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
+
+# The package directory is engine/ itself (it holds __init__.py), so map the
+# `engine` package to this directory; subdirectories such as tests/ are not shipped.
+[tool.setuptools]
+packages = ["engine"]
+
+[tool.setuptools.package-dir]
+engine = "."
 
 [tool.pytest.ini_options]
 pythonpath = [".."]

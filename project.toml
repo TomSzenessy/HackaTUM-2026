@@ -120,13 +120,15 @@ guard = false
 # Minimum versions the doctor checks; a job whose tool is missing or older is SKIP.
 python3 = "3.11"
 make = "3.81"
+node = "20.19"
+npm = "10.0"
 
 [[ci.local.jobs]]
 group = "verify"
 workflow = ".github/workflows/ci.yml"
 job = "verify"
-digest = "sha256:bef7cdc1424cd14066ba5f4239d9cd1adf14218bb9c7a56cb56f910cea20af87"
-tools = ["python3", "make"]
+digest = "sha256:59bb922519741e5638b8095dd2c104df8c2742449763c103191802e45bb17109"
+tools = ["python3", "make", "node", "npm"]
 commands = [["make", "verify"]]
 
 [[ci.local.jobs]]
@@ -141,7 +143,7 @@ commands = [["make", "test-future"]]
 group = "garden"
 workflow = ".github/workflows/garden.yml"
 job = "garden"
-digest = "sha256:5f764cfee000316efa36d3529539984c55c2f8a1b3342e2750a2697305e9dd96"
+digest = "sha256:d73833ece93379c674bb84d1998d8a46438b751aff33daf6165b4d2963479f63"
 tools = ["python3", "make"]
 commands = [["make", "garden"]]
 
@@ -228,7 +230,7 @@ kind = "web"
 owner = "TomSzenessy"
 status = "active"
 quality_oracle = "Strict TypeScript compile + Vite production bundle plus live interactive verification of graph overlays, Top 10 findings, code viewer drawer, and Pre/Post-March 2025 diff"
-setup = [["npm", "ci"]]
+setup = [["npm", "ci", "--ignore-scripts"]]
 verification = [["npm", "run", "build"]]
 
 [surfaces.preview]
