@@ -105,16 +105,11 @@ def _write(root: Path, files: dict[str, str]) -> None:
 
 def _analyze(repo: Path):
     """The pipeline as the CLI entry points run it; the only part allowed to change in #39."""
-    from engine.graph import build_dependency_graph
-    from engine.parser import extract_archunit_rules, extract_module_api_rules
+    from engine.intended import IntendedContext, analyze_architecture
 
     archunit: list[Path] = []
     parsed = [parse_source_file(sf) for sf in discover_source_files(repo, archunit_out=archunit)]
-    return build_dependency_graph(
-        parsed,
-        archunit_rules=extract_archunit_rules(archunit, repo),
-        module_api_rules=extract_module_api_rules(archunit, repo),
-    )
+    return analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))[0]
 
 
 def _snapshot(graph) -> dict:

@@ -19,9 +19,9 @@ import networkx as nx
 
 from engine.filters import discover_source_files
 from engine.git_forensics import analyze_git_history
-from engine.graph import build_dependency_graph
 from engine.models import ArchitectureReport, DriftClassification, HotspotShift, SnapshotDiff
-from engine.parser import extract_archunit_rules, extract_module_api_rules, parse_source_file
+from engine.intended import IntendedContext, analyze_architecture
+from engine.parser import parse_source_file
 from engine.scoring import compute_health_scores
 
 
@@ -63,10 +63,8 @@ def _analyze_snapshot_metrics(repo_path: Path, snapshot_ref: str, max_commits: i
     """Run deterministic Stages 1-5 on a worktree checkout and return comparable metrics."""
     archunit_files: list[Path] = []
     source_files = discover_source_files(repo_path, archunit_out=archunit_files)
-    archunit_rules = extract_archunit_rules(archunit_files, repo_path)
-    module_api_rules = extract_module_api_rules(archunit_files, repo_path)
     parsed = [parse_source_file(sf) for sf in source_files]
-    graph = build_dependency_graph(parsed, archunit_rules=archunit_rules, module_api_rules=module_api_rules)
+    graph, _, _ = analyze_architecture(repo_path, parsed, IntendedContext(archunit_files=archunit_files))
     tracked = {pf.source.rel_path for pf in parsed}
     direct_pairs = {(e.source_file, e.target_file) for e in graph.edges}
     git_data = analyze_git_history(

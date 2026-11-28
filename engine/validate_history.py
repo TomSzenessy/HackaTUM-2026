@@ -28,9 +28,9 @@ from pathlib import Path
 
 from engine.diff import resolve_commit_before_date
 from engine.filters import discover_source_files
-from engine.graph import build_dependency_graph
 from engine.models import Finding
-from engine.parser import extract_archunit_rules, extract_module_api_rules, parse_source_file
+from engine.intended import IntendedContext, analyze_architecture
+from engine.parser import parse_source_file
 from engine.run import run_pipeline
 
 CC_DROP = 0.20
@@ -46,11 +46,7 @@ def _git(repo: Path, *args: str) -> str:
 def _head_state(repo: Path) -> tuple[set[tuple[str, str]], set[tuple[str, str]], dict[str, int]]:
     archunit: list[Path] = []
     parsed = [parse_source_file(sf) for sf in discover_source_files(repo, archunit_out=archunit)]
-    graph = build_dependency_graph(
-        parsed,
-        archunit_rules=extract_archunit_rules(archunit, repo),
-        module_api_rules=extract_module_api_rules(archunit, repo),
-    )
+    graph, _, _ = analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))
     file_edges = {(e.source_file, e.target_file) for e in graph.edges}
     module_edges = {(e.source_module, e.target_module) for e in graph.edges if e.source_module != e.target_module}
     cc = {pf.source.rel_path: sum(m.complexity for m in pf.methods) for pf in parsed}

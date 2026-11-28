@@ -1,0 +1,102 @@
+"""Compare the intended architecture with the actual dependency graph (#39)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+from engine.graph import GraphAnalysis, ResolvedEdge
+from engine.intended.model import FileFacts, IntendedArchitecture, IntendedRule
+
+
+@dataclass
+class EdgeViolation:
+    """An actual edge with the rules it breaks; `declared` outranks `convention` (#26)."""
+
+    edge: ResolvedEdge
+    declared: IntendedRule | None = None
+    convention: IntendedRule | None = None
+
+    @property
+    def rule(self) -> IntendedRule:
+        return self.declared or self.convention  # type: ignore[return-value]
+
+
+@dataclass
+class ArchitectureComparison:
+    violations: list[EdgeViolation]
+    layer_violations: list[ResolvedEdge]
+    archunit_violations: list[ResolvedEdge]
+    unconstrained_modules: list[str]  # actual modules no active rule selects
+    # Structural comparison, planned and empty for now:
+    missing_expected_dependencies: list[tuple[str, str]] = field(default_factory=list)
+    unexpected_module_edges: list[tuple[str, str]] = field(default_factory=list)
+
+
+def _decides(rule: IntendedRule, src: FileFacts, tgt: FileFacts) -> bool | None:
+    """True: the edge breaks the rule; False: the rule permits it and ends the search; None: not applicable."""
+    if not rule.active:
+        return None
+    if (rule.source.uses_package or rule.target.uses_package) and not (src.package and tgt.package):
+        return None
+    if rule.kind == "forbidden":
+        return True if rule.source.matches(src) and rule.target.matches(tgt) else None
+    if not rule.target.matches(tgt) or rule.target.matches(src) or not rule.source.matches(src):
+        return None
+    base = rule.target.package_prefix
+    pkg = tgt.package or ""
+    sub = pkg[len(base) + 1:].split(".", 1)[0] if base and pkg != base else ""
+    return not (sub in rule.allowed_subpackages or f"{pkg}.{tgt.class_name}" in rule.ignored_classes)
+
+
+def first_violation(rules: list[IntendedRule], src: FileFacts, tgt: FileFacts) -> IntendedRule | None:
+    for rule in rules:
+        verdict = _decides(rule, src, tgt)
+        if verdict is not None:
+            return rule if verdict else None
+    return None
+
+
+def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis) -> ArchitectureComparison:
+    """Check every actual edge against the intended rules, in rule order; the first rule that decides wins.
+
+    Declared and convention rules are judged separately, so an edge can break both; the
+    declared rule names the edge (`archunit_violation`, `rule_violated`). For backward
+    compatibility the verdicts are also written onto `actual`: each `ResolvedEdge`'s flags,
+    `edge_type` and `rule_violated`, and `layer_violations`, `archunit_violations`,
+    `layered_convention` and `has_declared_rules`. Running it twice gives the same result.
+    """
+    declared = [r for r in intended.rules if r.declared]
+    convention = [r for r in intended.rules if not r.declared]
+    violations: list[EdgeViolation] = []
+    layer_violations: list[ResolvedEdge] = []
+    archunit_violations: list[ResolvedEdge] = []
+
+    for edge in actual.edges:
+        src, tgt = intended.files.get(edge.source_file), intended.files.get(edge.target_file)
+        d = first_violation(declared, src, tgt) if src and tgt else None
+        c = first_violation(convention, src, tgt) if src and tgt else None
+        edge.is_archunit_violation = d is not None
+        edge.is_layer_violation = c is not None
+        edge.rule_violated = (d or c).message if (d or c) else None
+        edge.edge_type = "archunit_violation" if d else ("layer_violation" if c else "import")
+        if d or c:
+            violations.append(EdgeViolation(edge, d, c))
+        if c:
+            layer_violations.append(edge)
+        if d:
+            archunit_violations.append(edge)
+
+    actual.layer_violations = layer_violations
+    actual.archunit_violations = archunit_violations
+    actual.layered_convention = intended.layered_convention
+    actual.has_declared_rules = intended.has_declared_rules
+
+    active = [r for r in intended.rules if r.active]
+    constrained = {
+        actual.file_graph.nodes[path].get("module")
+        for path, facts in intended.files.items()
+        if path in actual.file_graph
+        and any(r.target.matches(facts) or (r.kind == "forbidden" and r.source.matches(facts)) for r in active)
+    }
+    unconstrained = sorted(str(m) for m in actual.module_graph.nodes if m not in constrained)
+    return ArchitectureComparison(violations, layer_violations, archunit_violations, unconstrained)

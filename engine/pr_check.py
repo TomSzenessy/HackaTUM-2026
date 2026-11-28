@@ -19,8 +19,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from engine.filters import discover_source_files
-from engine.graph import GraphAnalysis, build_dependency_graph
-from engine.parser import extract_archunit_rules, extract_module_api_rules, parse_source_file
+from engine.graph import GraphAnalysis
+from engine.intended import IntendedContext, analyze_architecture
+from engine.parser import parse_source_file
 from engine.roles import classify_roles
 from engine.scoring import module_cycle_cuts
 
@@ -71,11 +72,7 @@ def snapshot_of(repo: Path) -> Snapshot:
     archunit: list[Path] = []
     sources = discover_source_files(repo, archunit_out=archunit)
     parsed = [parse_source_file(sf) for sf in sources]
-    graph: GraphAnalysis = build_dependency_graph(
-        parsed,
-        archunit_rules=extract_archunit_rules(archunit, repo),
-        module_api_rules=extract_module_api_rules(archunit, repo),
-    )
+    graph: GraphAnalysis = analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))[0]
     module_edges: dict[tuple[str, str], list[tuple[str, int]]] = {}
     violations: dict[tuple[str, str], tuple[int, str]] = {}
     for e in graph.edges:
