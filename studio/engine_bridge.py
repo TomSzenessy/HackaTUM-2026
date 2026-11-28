@@ -57,7 +57,10 @@ def link_parsed(units: dict) -> None:
 def build_rule_provenance(root: Path, found_rules: dict[str, list[Path]], intended, comparison, midx: dict[str, int]) -> dict:
     """Complete provenance of every rule source found and every rule read, documented, or skipped (#61)."""
     root = Path(root).resolve()
-    violations_by_rule = Counter(v.rule.name for v in comparison.violations)
+    violations_by_rule = Counter(
+        rule.name for violation in comparison.violations
+        for rule in (violation.declared, violation.convention) if rule is not None
+    )
 
     def rel(path: Path) -> str:
         try:

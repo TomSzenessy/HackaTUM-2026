@@ -245,8 +245,11 @@ def cycles(x):
 
 
 def intended(x):
-    violating = sum(len(f["edges"]) for f in x.flows)
+    violating = Counter()
+    for flow in x.flows:
+        violating[flow["declared"]] += len(flow["edges"])
     for flow in x.flows[:x.per]:
+        declared = flow["declared"]
         edges = flow["edges"]
         files = sorted({e.source_file for e in edges}, key=lambda f: (-x.dependents[f], f))
         targets = Counter(e.target_file for e in edges)
@@ -264,9 +267,9 @@ def intended(x):
               f"Stop {flow['from']} from importing {flow['to']} ({plural(len(edges), 'import')})", files[:30] + list(targets)[:10],
               f"{flow['message'].rstrip('.')}. {'The project states this rule itself' if flow['declared'] else 'This follows from the folder layering'} "
               f"({flow['rule']}), and these imports break it.",
-              steps, [["Imports breaking the rule", len(edges), f"of {violating} violations in total"], ["Files to touch", len(files), ""]],
+              steps, [["Imports breaking the rule", len(edges), f"of {violating[declared]} {'declared rule' if declared else 'convention'} violations"], ["Files to touch", len(files), ""]],
               [c for e in edges[:2] for c in x.import_excerpt(e.source_file, e.target_file, "breaks the rule")],
-              after=round(100 * (violating - len(edges)) / max(1, x.fg.number_of_edges()), 2),
+              after=round(100 * (violating[True] - len(edges)) / max(1, x.fg.number_of_edges()), 2) if declared else None,
               effort="Small" if len(edges) <= 3 else "Medium" if len(edges) <= 15 else "Large")
 
 

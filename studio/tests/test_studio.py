@@ -323,15 +323,22 @@ class ArchitectureTest {
 '''
     repo = repository(tmp_path / "with-rules", {
         "src/test/java/de/tum/in/www1/artemis/ArchitectureTest.java": arch_test,
-        "src/main/java/de/tum/in/www1/artemis/domain/Order.java": "package de.tum.in.www1.artemis.domain;\nimport de.tum.in.www1.artemis.web.OrderController;\npublic class Order { OrderController c; }\n",
+        "src/main/java/de/tum/in/www1/artemis/domain/Order.java": (
+            "package de.tum.in.www1.artemis.domain;\n"
+            "import de.tum.in.www1.artemis.web.OrderController;\n"
+            "import de.tum.in.www1.artemis.service.OrderService;\n"
+            "public class Order { OrderController c; OrderService s; }\n"
+        ),
         "src/main/java/de/tum/in/www1/artemis/web/OrderController.java": "package de.tum.in.www1.artemis.web;\npublic class OrderController {}\n",
         "src/main/java/de/tum/in/www1/artemis/service/OrderService.java": "package de.tum.in.www1.artemis.service;\nimport de.tum.in.www1.artemis.domain.Order;\npublic class OrderService { Order o; }\n",
     })
     data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
     intended = data["criteria"]["intended"]
-    assert intended["value"] > 0
+    assert intended["value"] == 33.33
     assert any(s["kind"] == "archunit" for s in intended["stats"]["sources"])
     assert any(r["declared"] and r["file"] and r["violations"] > 0 for r in intended["stats"]["rules"])
+    assert any(r["name"] == "no-domain-to-web" and r["violations"] == 1 for r in intended["stats"]["rules"])
+    assert {f["after"] for f in data["findings"] if f["c"] == "intended"} == {None, 0}
     assert any(
         data["files"]["path"][a].endswith("/Order.java") and line == 2
         for flow in data["flows"] if flow["declared"] for a, line, _ in flow["examples"]

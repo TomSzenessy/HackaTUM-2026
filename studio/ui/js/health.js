@@ -145,9 +145,9 @@
         const link = r.file && repo.byPath.has(r.file) ? CG.codeHref(r.file, r.line) : (r.file ? CG.github(r.file, r.line) : null);
         return h("div", { class: "item" },
           h("span", { class: "dot", style: `background:${badge === "doc" ? "var(--accent)" : badge === "skip" ? "var(--none)" : r.violations ? "var(--bad)" : "var(--good)"}` }),
-          h("span", { class: "stack tight" },
-            h("span", {}, r.message || r.name),
-            h("span", { class: "small muted" }, `${r.provider || (r.declared ? "stated" : "convention")}${loc ? " · " : ""}`,
+          h("span", { class: "stack tight wrap" },
+            h("span", { class: "wrap" }, r.message || r.name),
+            h("span", { class: "small muted wrap" }, `${r.provider || (r.declared ? "stated" : "convention")}${loc ? " · " : ""}`,
               loc && link ? h("a", { href: link, target: link.startsWith("http") ? "_blank" : null, rel: "noopener" }, loc) : loc)),
           h("span", { class: "small num" }, badge === "doc" ? "documented" : badge === "skip" ? "not parsed" : r.violations ? plural(r.violations, "broken import") : "kept"));
       };
