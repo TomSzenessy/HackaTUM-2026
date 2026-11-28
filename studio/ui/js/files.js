@@ -1,5 +1,7 @@
 /* Every file: a sortable list, and an inspector with what it needs on the left and who needs it on the right. */
 (() => {
+  /* Table dots: a name for assistive tech and a card on hover, but not a Tab stop per dot (the row's file link opens the same facts). */
+  const rowDot = (x) => { const d = CG.hover(h("span", { class: "dot", role: "img", "aria-label": x.text, style: `background:${statusColor(x.kind)}` }), () => ({ title: x.text, text: [x.why] })); d.setAttribute("tabindex", "-1"); return d; };
   /* The checks a single file fails: a short label, and the reason on hover. Same limits as the repository-wide checks. */
   CG.flags = (i) => {
     const repo = CG.state.repo, f = repo.files, p = repo.meta.options, out = [];
@@ -193,7 +195,7 @@
       CG.replace(body, ...ids.slice(0, shown).map((i) => h("tr", { onclick: () => CG.openFile(i) },
         h("td", {}, CG.hover(h("a", { href: CG.fileHref(i) }, base(f.path[i])), () => CG.fileCard(i))), h("td", {}, h("span", { class: "row", style: "flex-wrap:nowrap;gap:6px" }, CG.moduleDot(i), h("span", { class: "ellipsis", style: "max-width:220px" }, CG.moduleName(i)))),
         [2, 3, 4, 5, 6].map((k) => h("td", { class: "num" }, fmt(columns[k][1](i)))),
-        h("td", {}, h("span", { class: "row", style: "gap:3px;flex-wrap:nowrap" }, CG.flags(i).map((x) => CG.hover(h("span", { class: "dot", style: `background:${statusColor(x.kind)}` }), () => ({ title: x.text, text: [x.why] }))))))));
+        h("td", {}, h("span", { class: "row", style: "gap:3px;flex-wrap:nowrap" }, CG.flags(i).map((x) => rowDot(x)))))));
       count.textContent = `${fmt(ids.length)} of ${fmt(f.path.length)} files`;
       more.hidden = ids.length <= shown;
     };

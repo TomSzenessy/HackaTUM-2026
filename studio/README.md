@@ -1,5 +1,5 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs studio/tests/a11y.cjs -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -131,10 +131,17 @@ with `npm ci --prefix web` and `web/node_modules/.bin/playwright install chromiu
 ```bash
 node studio/tests/responsive.cjs http://127.0.0.1:4177 .agent/reviews/studio-responsive
 node studio/tests/runtime.cjs http://127.0.0.1:4177 [slug]
+node studio/tests/a11y.cjs http://127.0.0.1:4177 [slug]
 ```
 
 `runtime.cjs` opens every tab and criterion page plus malformed addresses (`map/file:abc`,
 `map/layout:meaning` without embeddings, `code/…:L0-5`) and fails on an uncaught error, the
 "could not be shown" card or a literal `null` in the page.
+
+`a11y.cjs` (#72) fails when text in a button, chip or muted label drops below 4.5:1 on any page in
+light or dark, when an SVG mark that reacts to a click lacks `role="button"`, a name, focus or
+Enter/Space activation, when a page has more than 200 Tab stops, or when quick find ignores the
+arrow keys or a dialog ignores a click on its backdrop. Chart dots and table dots are deliberately
+not Tab stops; the lists next to them are the keyboard path.
 
 Reports, clones and caches (`data/`, `repos/`, `cache/`) are never committed.

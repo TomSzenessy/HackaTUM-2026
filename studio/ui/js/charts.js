@@ -125,8 +125,12 @@
         s("text", { class: "muted-t", x: 11, y: (H - bottom) / 2, "text-anchor": "middle", "font-size": 11, transform: `rotate(-90 11 ${(H - bottom) / 2})` }, "how hard its hardest method is →"),
         ids.map((i) => {
           const bad = risky(i);
-          return CG.hover(s("circle", { class: "clickable", "aria-label": f.path[i], cx: x(f.churn[i]), cy: y(f.cog[i]), r: bad ? 5.5 : 3, style: `fill:${bad ? "var(--bad)" : "var(--accent)"};opacity:${bad ? 0.9 : 0.4}`, onclick: () => CG.openFile(i) }),
+          /* Thousands of dots must not become thousands of Tab stops: they stay clickable and focusable by
+             script, while the keyboard path is the "Files to inspect first" list below the chart. */
+          const dot = CG.hover(s("circle", { class: "clickable", "aria-label": f.path[i], cx: x(f.churn[i]), cy: y(f.cog[i]), r: bad ? 5.5 : 3, style: `fill:${bad ? "var(--bad)" : "var(--accent)"};opacity:${bad ? 0.9 : 0.4}`, onclick: () => CG.openFile(i) }),
             () => CG.fileCard(i, { rows: [["Changed", `${fmt(f.churn[i])} times ${repo.window.phrase}`], ["Hardest method", `scores ${f.cog[i]} (limit ${limit})`], ["Meaning", bad ? "hard to read and changed often: simplify first" : f.cog[i] > limit ? "hard to read but rarely changed" : f.churn[i] >= hot ? "changed often but easy to read" : "calm and readable"]] }));
+          dot.setAttribute("tabindex", "-1");
+          return dot;
         }),
         corner("hard and busy: fix first", W - 18, top + 16, "end", true), both("hard, rarely changed", "hard and busy: fix first") ? corner("hard, rarely changed", left + 8, top + 16, "start") : null,
         corner("easy, changed often", W - 18, H - bottom - 8, "end"), both("easy and calm", "easy, changed often") ? corner("easy and calm", left + 8, H - bottom - 8, "start") : null, names);

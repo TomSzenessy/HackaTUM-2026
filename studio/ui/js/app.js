@@ -28,6 +28,7 @@
         h("a", { class: "btn ghost sm", href: CG.href("pipeline"), onclick: () => box.close() }, "Pipeline view →")),
       h("p", { class: "small muted" }, "AI writes module descriptions, topic names, drift verdicts, and finding reviews. Every score, ranking, and proof is computed deterministically without it.")));
     box.addEventListener("close", () => box.remove());
+    box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
     document.body.append(box); box.showModal();
   };
 
@@ -55,6 +56,14 @@
     const box = h("dialog", {}, input, list);
     input.addEventListener("input", draw);
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && hits[0]) { location.hash = hits[0].go; box.close(); } });
+    box.addEventListener("keydown", (e) => {   // arrows walk input -> results -> input
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      const stops = [input, ...list.querySelectorAll("a.item")];
+      const at = stops.indexOf(document.activeElement);
+      if (at < 0) return;
+      e.preventDefault();
+      stops[Math.min(stops.length - 1, Math.max(0, at + (e.key === "ArrowDown" ? 1 : -1)))].focus();
+    });
     box.addEventListener("close", () => box.remove());
     box.addEventListener("click", (e) => { if (e.target === box) box.close(); });
     document.body.append(box); draw(); box.showModal(); input.focus();

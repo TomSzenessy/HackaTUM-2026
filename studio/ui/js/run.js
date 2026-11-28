@@ -76,7 +76,7 @@
       const caption = s("text", { class: "pipe-label", x: n.x, y: n.y + R + 21, "text-anchor": "middle" }, n.label);
       const g = s("g", { class: "pipe-node", tabindex: "0", role: "button", "aria-label": `${n.label}: ${n.desc}`, onclick: () => onSelect(n.id) },
         bg, track, arc, num, unit, caption);
-      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelect(n.id); } });
+      g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (!e.repeat) g.dispatchEvent(new MouseEvent("click", { bubbles: true })); } });
       nodeLayer.append(g);
       nodeEls[n.id] = { g, arc, num, unit };
     }
