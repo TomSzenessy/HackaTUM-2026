@@ -76,6 +76,15 @@ def test_module_api_rule_restricts_every_outside_module(tmp_path: Path) -> None:
     assert edges == {(m, "java:exam"): "restricted" for m in ("java:grading", "java:lecture", "java:quiz", "java:util")}
 
 
+def test_java_module_api_rule_does_not_map_typescript_modules(tmp_path: Path) -> None:
+    _write(tmp_path, {"src/main/webapp/app/quiz/index.ts": "export const quiz = 1;\n"})
+    _, _, graph, intended, _ = _analyze(tmp_path)
+    web_modules = {module for module in graph.module_graph if module.startswith("web:")}
+    assert web_modules
+    assert web_modules <= set(intended.resolved_module_graph)
+    assert not any(src in web_modules for src, _ in intended.resolved_module_graph.edges)
+
+
 def test_forbidden_rules_map_to_module_pairs_and_internal_rules() -> None:
     files = {
         f.rel_path: f
