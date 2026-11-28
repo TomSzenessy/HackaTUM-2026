@@ -75,21 +75,27 @@ def run_pipeline(
     out_dir = out_dir.resolve()
     db_file = db_path.resolve() if db_path else (out_dir / "analysis.duckdb")
 
-    # Stage 1: Aggressive file filtering + ArchUnit & documentation discovery
+    # Stage 1: Aggressive file filtering + ArchUnit, lint/build config & documentation discovery
     archunit_files: list[Path] = []
-    source_files = discover_source_files(repo_root, archunit_out=archunit_files)  # one walk (#30)
+    config_files: dict[str, list[Path]] = {}
+    source_files = discover_source_files(repo_root, archunit_out=archunit_files, config_out=config_files)  # one walk (#30)
     doc_files = discover_doc_files(repo_root)
 
     # Stage 2: Deterministic AST parsing (tree-sitter-language-pack)
     parsed_files = [parse_source_file(sf) for sf in source_files]
 
     # Stage 3: actual dependency graph (Fan-In/Out, Tarjan SCC cycles), intended architecture
-    # (ArchUnit, module API, layering, docs) mapped onto the actual modules, and the per-edge rule check (#39)
+    # (ArchUnit, layering, Biome/ESLint/dependency-cruiser/Nx, workspace deps, docs) mapped onto the actual
+    # modules, and the per-edge rule check (#39)
     graph = build_dependency_graph(parsed_files)  # actual: imports only
     intended = build_intended_graph(  # intended: rules from providers, mapped onto the actual modules
         repo_root,
         parsed_files,
-        IntendedContext(archunit_files=archunit_files, doc_files=[path for _, path in doc_files]),
+        IntendedContext(
+            archunit_files=archunit_files,
+            doc_files=[path for _, path in doc_files],
+            config_files=config_files,
+        ),
         actual=graph,
     )
     comparison = compare_architectures(intended, graph)  # also flags the violating edges on `graph`

@@ -18,9 +18,8 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from engine.filters import discover_source_files
 from engine.graph import GraphAnalysis
-from engine.intended import IntendedContext, analyze_architecture
+from engine.intended import analyze_architecture, discover_with_context
 from engine.parser import parse_source_file
 from engine.roles import classify_roles
 from engine.scoring import module_cycle_cuts
@@ -69,10 +68,9 @@ class PrReport:
 
 
 def snapshot_of(repo: Path) -> Snapshot:
-    archunit: list[Path] = []
-    sources = discover_source_files(repo, archunit_out=archunit)
+    sources, context = discover_with_context(repo)
     parsed = [parse_source_file(sf) for sf in sources]
-    graph: GraphAnalysis = analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))[0]
+    graph: GraphAnalysis = analyze_architecture(repo, parsed, context)[0]
     module_edges: dict[tuple[str, str], list[tuple[str, int]]] = {}
     violations: dict[tuple[str, str], tuple[int, str]] = {}
     for e in graph.edges:

@@ -42,7 +42,7 @@ class DocStatement:
 _FENCE = re.compile(r"^(\s*)(```|~~~)\s*([\w-]*)[^\n]*$")
 _MERMAID_ARROW = re.compile(r"\s*(?:-{2,}>|-\.+->|={2,}>)\s*(?:\|[^|]*\|\s*)?")
 _MERMAID_TEXT_ARROW = re.compile(r"(?:--|==|-\.)\s+[^-=.>|][^>]*?\s+(?:-{2,}>|={2,}>|\.->)")
-_MERMAID_NODE = re.compile(r"^([A-Za-z_][\w.\-/:]*)\s*(?:(\[\[|\[\(|\(\(|\[|\(|\{\{|\{|>)(.*?)(\]\]|\)\]|\)\)|\]|\)|\}\}|\}))?\s*$")
+_MERMAID_NODE = re.compile(r"^([A-Za-z_@][\w.\-/:@]*)\s*(?:(\[\[|\[\(|\(\(|\[|\(|\{\{|\{|>)(.*?)(\]\]|\)\]|\)\)|\]|\)|\}\}|\}))?\s*$")
 _PLANTUML_EDGE = re.compile(
     r'^\s*(\[[^\]]+\]|"[^"]+"|[\w.\-/:]+)\s*(-+>|\.+>|-+\[[^\]]*\]->)\s*(\[[^\]]+\]|"[^"]+"|[\w.\-/:]+)'
 )
@@ -111,20 +111,20 @@ def _parse_plantuml(lines: list[tuple[int, str]]) -> list[DocStatement]:
 
 # --- sentences --------------------------------------------------------------------------------
 
-_NAME = r"(?:the\s+|die\s+|der\s+|das\s+|den\s+|dem\s+)?([A-Za-z][\w.\-/:]*)(?:\s+(?:layer|module|package|component|schicht|modul|paket|komponente))?"
+_NAME = r"(?:the\s+|die\s+|der\s+|das\s+|den\s+|dem\s+)?(@?[A-Za-z][\w.\-/:@]*)(?:\s+(?:layer|module|package|component|schicht|modul|paket|komponente))?"
 _DEP_VERB_EN = r"(?:depend\s+(?:on|upon)|import|use|access|call|reference)"
 _SENTENCES: tuple[tuple[StatementKind, re.Pattern[str]], ...] = tuple(
     (kind, re.compile(pattern, re.IGNORECASE))
     for kind, pattern in (
-        ("forbidden", rf"\b{_NAME}\s+(?:must|should|shall|may|can)\s*(?:not|never|n't)\s+{_DEP_VERB_EN}\s+{_NAME}"),
-        ("forbidden", rf"\b{_NAME}\s+(?:cannot|is\s+not\s+allowed\s+to|are\s+not\s+allowed\s+to|never)\s+{_DEP_VERB_EN}\s+{_NAME}"),
-        ("forbidden", rf"\bno\s+(?:dependencies|dependency|imports|calls)\s+from\s+{_NAME}\s+(?:to|on|into)\s+{_NAME}"),
-        ("allowed", rf"\b{_NAME}\s+(?:must|should|shall|may|can)\s+only\s+{_DEP_VERB_EN}\s+{_NAME}"),
-        ("allowed", rf"\b{_NAME}\s+only\s+(?:depends\s+on|imports|uses|accesses|calls)\s+{_NAME}"),
-        ("forbidden", rf"\b{_NAME}\s+(?:darf|dürfen|soll|sollen)\s+(?:nicht|nie|niemals)\s+(?:auf|von)\s+{_NAME}\s+(?:zugreifen|abhängen|aufrufen)"),
-        ("forbidden", rf"\b{_NAME}\s+(?:darf|dürfen|soll|sollen)\s+{_NAME}\s+(?:nicht|nie|niemals)\s+(?:importieren|verwenden|nutzen|aufrufen|benutzen)"),
-        ("allowed", rf"\b{_NAME}\s+(?:darf|dürfen|soll|sollen)\s+nur\s+(?:auf|von)\s+{_NAME}\s+(?:zugreifen|abhängen)"),
-        ("allowed", rf"\b{_NAME}\s+(?:darf|dürfen|soll|sollen)\s+nur\s+{_NAME}\s+(?:importieren|verwenden|nutzen|aufrufen|benutzen)"),
+        ("forbidden", rf"(?<![\w@]){_NAME}\s+(?:must|should|shall|may|can)\s*(?:not|never|n't)\s+{_DEP_VERB_EN}\s+{_NAME}"),
+        ("forbidden", rf"(?<![\w@]){_NAME}\s+(?:cannot|is\s+not\s+allowed\s+to|are\s+not\s+allowed\s+to|never)\s+{_DEP_VERB_EN}\s+{_NAME}"),
+        ("forbidden", rf"(?<![\w@])no\s+(?:dependencies|dependency|imports|calls)\s+from\s+{_NAME}\s+(?:to|on|into)\s+{_NAME}"),
+        ("allowed", rf"(?<![\w@]){_NAME}\s+(?:must|should|shall|may|can)\s+only\s+{_DEP_VERB_EN}\s+{_NAME}"),
+        ("allowed", rf"(?<![\w@]){_NAME}\s+only\s+(?:depends\s+on|imports|uses|accesses|calls)\s+{_NAME}"),
+        ("forbidden", rf"(?<![\w@]){_NAME}\s+(?:darf|dürfen|soll|sollen)\s+(?:nicht|nie|niemals)\s+(?:auf|von)\s+{_NAME}\s+(?:zugreifen|abhängen|aufrufen)"),
+        ("forbidden", rf"(?<![\w@]){_NAME}\s+(?:darf|dürfen|soll|sollen)\s+{_NAME}\s+(?:nicht|nie|niemals)\s+(?:importieren|verwenden|nutzen|aufrufen|benutzen)"),
+        ("allowed", rf"(?<![\w@]){_NAME}\s+(?:darf|dürfen|soll|sollen)\s+nur\s+(?:auf|von)\s+{_NAME}\s+(?:zugreifen|abhängen)"),
+        ("allowed", rf"(?<![\w@]){_NAME}\s+(?:darf|dürfen|soll|sollen)\s+nur\s+{_NAME}\s+(?:importieren|verwenden|nutzen|aufrufen|benutzen)"),
     )
 )
 _STOPWORDS = frozenset({
@@ -208,12 +208,24 @@ class Vocabulary:
     files: tuple[FileFacts, ...]
 
     @classmethod
-    def of(cls, files: dict[str, FileFacts]) -> Vocabulary:
+    def of(cls, files: dict[str, FileFacts], packages: dict[str, str] | None = None) -> Vocabulary:
+        """`packages`: workspace package name -> folder, so `@acme/ui` names the module of that folder."""
         facts = tuple(files[p] for p in sorted(files))
         modules: dict[str, str] = {}
-        for module in sorted({f.module for f in facts if f.module}):
+        all_modules = sorted({f.module for f in facts if f.module})
+        for module in all_modules:
             modules[module.lower()] = module
             modules.setdefault(module.split(":", 1)[-1].lower(), module)
+        last: dict[str, list[str]] = {}
+        for module in all_modules:  # `lib` for `web:packages/lib`, when no other module ends the same
+            last.setdefault(module.split(":", 1)[-1].rsplit("/", 1)[-1].lower(), []).append(module)
+        for name, mods in sorted(last.items()):
+            if len(mods) == 1:
+                modules.setdefault(name, mods[0])
+        for name, folder in sorted((packages or {}).items()):
+            owners = {f.module for f in facts if f.module and f.rel_path.startswith(folder + "/")}
+            if len(owners) == 1:
+                modules.setdefault(name.lower(), owners.pop())
         counts: dict[str, list[str]] = {}
         for f in facts:
             counts.setdefault(f.class_name, []).append(f.rel_path)
@@ -224,6 +236,8 @@ class Vocabulary:
 def resolve_name(name: str, vocab: Vocabulary) -> Selector | None:
     """Module, then layer, then unique class, then path, then Java package; None when nothing matches."""
     key = name.strip().strip(".:/").lower()
+    if key in vocab.modules:  # exact names first: module ids, `@scope/pkg`, unique last segments
+        return Selector(module=vocab.modules[key])
     if not key:
         return None
     for candidate in (key, key[:-1] if key.endswith("s") else None, re.sub(r"[\s_-]*(module|modul)$", "", key)):
@@ -247,10 +261,13 @@ def resolve_name(name: str, vocab: Vocabulary) -> Selector | None:
 
 
 def rules_from_docs(
-    documents: list[tuple[str, str]], files: dict[str, FileFacts], provider: str = "documentation"
+    documents: list[tuple[str, str]],
+    files: dict[str, FileFacts],
+    provider: str = "documentation",
+    packages: dict[str, str] | None = None,
 ) -> list[IntendedRule]:
     """`(rel_path, text)` documents -> non-enforced, declared rules whose names resolve."""
-    vocab = Vocabulary.of(files)
+    vocab = Vocabulary.of(files, packages)
     rules: list[IntendedRule] = []
     seen: set[tuple[str, str, str]] = set()
     for rel, text in sorted(documents):

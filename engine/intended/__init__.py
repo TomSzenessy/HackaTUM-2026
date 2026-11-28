@@ -23,15 +23,26 @@ from engine.intended.compare import ArchitectureComparison, EdgeViolation, compa
 from engine.intended.mapping import map_rules_to_modules
 from engine.intended.metrics import DEFAULT_METRICS, IntendedMetric
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedContext, IntendedRule, Selector
+from engine.intended.lint import BiomeSource, DependencyCruiserSource, EslintSource, NxSource
 from engine.intended.sources import (
     DEFAULT_SOURCES,
     DocumentationSource,
     IntendedSource,
     JavaArchUnitSource,
     LayerConventionSource,
-    TypeScriptSource,
 )
+from engine.intended.workspace import WorkspaceDependencySource
+from engine.filters import SourceFile, discover_doc_files, discover_source_files
 from engine.parser import ParsedFile
+
+
+def discover_with_context(repo_root: Path) -> tuple[list[SourceFile], IntendedContext]:
+    """One walk for the sources and every intended-architecture input, as all entry points need it."""
+    archunit: list[Path] = []
+    configs: dict[str, list[Path]] = {}
+    sources = discover_source_files(repo_root, archunit_out=archunit, config_out=configs)
+    docs = [path for _, path in discover_doc_files(repo_root)]
+    return sources, IntendedContext(archunit_files=archunit, doc_files=docs, config_files=configs)
 
 
 def analyze_architecture(
@@ -48,6 +59,12 @@ def analyze_architecture(
 
 
 __all__ = [
+    "BiomeSource",
+    "DependencyCruiserSource",
+    "EslintSource",
+    "NxSource",
+    "WorkspaceDependencySource",
+    "discover_with_context",
     "DEFAULT_METRICS",
     "DEFAULT_SOURCES",
     "DocumentationSource",
@@ -62,7 +79,6 @@ __all__ = [
     "JavaArchUnitSource",
     "LayerConventionSource",
     "Selector",
-    "TypeScriptSource",
     "analyze_architecture",
     "build_intended_graph",
     "compare_architectures",

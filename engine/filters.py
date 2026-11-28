@@ -167,10 +167,43 @@ def _is_archunit_file(fname: str) -> bool:
     return fname.endswith(".java") and ("Architecture" in fname or "ArchUnit" in fname or "ArchTest" in fname)
 
 
-def discover_source_files(repo_root: Path, archunit_out: list[Path] | None = None) -> list[SourceFile]:
+_CONFIG_KINDS: dict[str, str] = {
+    "package.json": "package_json",
+    "biome.json": "biome",
+    "biome.jsonc": "biome",
+    ".eslintrc": "eslint",
+    ".eslintrc.json": "eslint",
+    ".eslintrc.js": "eslint",
+    ".eslintrc.cjs": "eslint",
+    ".eslintrc.mjs": "eslint",
+    "eslint.config.js": "eslint",
+    "eslint.config.mjs": "eslint",
+    "eslint.config.cjs": "eslint",
+    "eslint.config.ts": "eslint",
+    "eslint.config.mts": "eslint",
+    "eslint.config.cts": "eslint",
+    ".dependency-cruiser.js": "dependency_cruiser",
+    ".dependency-cruiser.cjs": "dependency_cruiser",
+    ".dependency-cruiser.mjs": "dependency_cruiser",
+    ".dependency-cruiser.json": "dependency_cruiser",
+    "project.json": "nx_project",
+}
+
+
+def config_kind(fname: str) -> str | None:
+    """The kind of rule or build file a file name denotes (`IntendedContext.config_files`), if any."""
+    return _CONFIG_KINDS.get(fname)
+
+
+def discover_source_files(
+    repo_root: Path,
+    archunit_out: list[Path] | None = None,
+    config_out: dict[str, list[Path]] | None = None,
+) -> list[SourceFile]:
     """Deterministically walk repo_root and return filtered SourceFile objects.
 
-    Pass `archunit_out` to collect ArchUnit test files in the same single directory walk (#30).
+    Pass `archunit_out` to collect ArchUnit test files in the same single directory walk (#30),
+    and `config_out` to collect lint, dependency and build files by kind (`config_kind`).
     """
     repo_root = repo_root.resolve()
     discovered: list[SourceFile] = []
@@ -187,6 +220,8 @@ def discover_source_files(repo_root: Path, archunit_out: list[Path] | None = Non
         for fname in sorted(filenames):
             if archunit_out is not None and _is_archunit_file(fname):
                 archunit_out.append(Path(dirpath) / fname)
+            if config_out is not None and (kind := config_kind(fname)) is not None:
+                config_out.setdefault(kind, []).append(Path(dirpath) / fname)
             ext = Path(fname).suffix.lower()
             language = EXTENSION_TO_LANGUAGE.get(ext)
             if not language:

@@ -17,10 +17,9 @@ from pathlib import Path
 
 import networkx as nx
 
-from engine.filters import discover_source_files
 from engine.git_forensics import analyze_git_history
 from engine.models import ArchitectureReport, DriftClassification, HotspotShift, SnapshotDiff
-from engine.intended import IntendedContext, analyze_architecture
+from engine.intended import analyze_architecture, discover_with_context
 from engine.parser import parse_source_file
 from engine.scoring import compute_health_scores
 
@@ -61,10 +60,9 @@ def resolve_commit_before_date(repo_root: Path, iso_date: str) -> str | None:
 
 def _analyze_snapshot_metrics(repo_path: Path, snapshot_ref: str, max_commits: int = 1000) -> dict:
     """Run deterministic Stages 1-5 on a worktree checkout and return comparable metrics."""
-    archunit_files: list[Path] = []
-    source_files = discover_source_files(repo_path, archunit_out=archunit_files)
+    source_files, context = discover_with_context(repo_path)  # same rule sources as the current snapshot
     parsed = [parse_source_file(sf) for sf in source_files]
-    graph, _, _ = analyze_architecture(repo_path, parsed, IntendedContext(archunit_files=archunit_files))
+    graph, _, _ = analyze_architecture(repo_path, parsed, context)
     tracked = {pf.source.rel_path for pf in parsed}
     direct_pairs = {(e.source_file, e.target_file) for e in graph.edges}
     git_data = analyze_git_history(

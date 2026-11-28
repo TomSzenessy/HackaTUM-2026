@@ -646,7 +646,12 @@ def rank_top_findings(
         score = round(sev * reach * max(1.0, churn ** 0.5), 2)
         src_name = PurePosixPath(e.source_file).name
         tgt_name = PurePosixPath(e.target_file).name
-        kind = "ArchUnit rule violation" if e.is_archunit_violation else "Layering violation"
+        if not e.is_archunit_violation:
+            kind = "Layering violation"
+        elif (e.rule_violated or "").startswith("archunit"):
+            kind = "ArchUnit rule violation"
+        else:  # a declared lint/dependency rule (Biome, ESLint, dependency-cruiser, Nx)
+            kind = "Declared rule violation"
 
         candidates.append(
             DeterministicFinding(

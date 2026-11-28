@@ -33,8 +33,19 @@ def _decides(rule: IntendedRule, src: FileFacts, tgt: FileFacts) -> bool | None:
     """True: the edge breaks the rule; False: the rule permits it and ends the search; None: not applicable."""
     if not rule.active or rule.kind == "allowed":
         return None
-    if (rule.source.uses_package or rule.target.uses_package) and not (src.package and tgt.package):
+    if rule.cross_module_only and src.module == tgt.module:
         return None
+    selectors = (rule.source, rule.target, *rule.exceptions)
+    if any(s.uses_package for s in selectors) and not (src.package and tgt.package):
+        return None
+    if rule.kind == "only_depends_on":
+        if not rule.source.matches(src) or rule.source.matches(tgt):
+            return None
+        return None if any(e.matches(tgt) for e in rule.exceptions) else True
+    if rule.kind == "only_accessed_by":
+        if not rule.target.matches(tgt) or rule.target.matches(src):
+            return None
+        return None if any(e.matches(src) for e in rule.exceptions) else True
     if rule.kind == "forbidden":
         return True if rule.source.matches(src) and rule.target.matches(tgt) else None
     if not rule.target.matches(tgt) or rule.target.matches(src) or not rule.source.matches(src):
@@ -94,7 +105,10 @@ def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis)
         actual.file_graph.nodes[path].get("module")
         for path, facts in intended.files.items()
         if path in actual.file_graph
-        and any(r.target.matches(facts) or (r.kind == "forbidden" and r.source.matches(facts)) for r in active)
+        and any(
+            r.target.matches(facts) or (r.kind in ("forbidden", "only_depends_on") and r.source.matches(facts))
+            for r in active
+        )
     }
     unconstrained = sorted(str(m) for m in actual.module_graph.nodes if m not in constrained)
     return ArchitectureComparison(violations, layer_violations, archunit_violations, unconstrained)

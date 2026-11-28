@@ -29,7 +29,7 @@ from pathlib import Path
 from engine.diff import resolve_commit_before_date
 from engine.filters import discover_source_files
 from engine.models import Finding
-from engine.intended import IntendedContext, analyze_architecture
+from engine.intended import analyze_architecture, discover_with_context
 from engine.parser import parse_source_file
 from engine.run import run_pipeline
 
@@ -44,9 +44,9 @@ def _git(repo: Path, *args: str) -> str:
 
 
 def _head_state(repo: Path) -> tuple[set[tuple[str, str]], set[tuple[str, str]], dict[str, int]]:
-    archunit: list[Path] = []
-    parsed = [parse_source_file(sf) for sf in discover_source_files(repo, archunit_out=archunit)]
-    graph, _, _ = analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))
+    sources, context = discover_with_context(repo)
+    parsed = [parse_source_file(sf) for sf in sources]
+    graph, _, _ = analyze_architecture(repo, parsed, context)
     file_edges = {(e.source_file, e.target_file) for e in graph.edges}
     module_edges = {(e.source_module, e.target_module) for e in graph.edges if e.source_module != e.target_module}
     cc = {pf.source.rel_path: sum(m.complexity for m in pf.methods) for pf in parsed}

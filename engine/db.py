@@ -67,7 +67,7 @@ CREATE TABLE IF NOT EXISTS vectors (
 CREATE TABLE IF NOT EXISTS intended_rules (
     snapshot VARCHAR NOT NULL,
     rule_name VARCHAR NOT NULL,
-    kind VARCHAR NOT NULL,                 -- forbidden | allowed_only | allowed
+    kind VARCHAR NOT NULL,                 -- forbidden | allowed_only | allowed | only_depends_on | only_accessed_by
     provider VARCHAR NOT NULL,
     declared BOOLEAN NOT NULL,
     active BOOLEAN NOT NULL,
@@ -75,6 +75,7 @@ CREATE TABLE IF NOT EXISTS intended_rules (
     source_selector VARCHAR NOT NULL,
     target_selector VARCHAR NOT NULL,
     allowed_subpackages VARCHAR NOT NULL,  -- JSON array
+    exceptions VARCHAR NOT NULL DEFAULT '[]',  -- JSON array of selector labels (whitelist rules)
     source_modules VARCHAR NOT NULL,       -- JSON array of actual modules the source selector matches
     target_modules VARCHAR NOT NULL,       -- JSON array of actual modules the target selector matches
     file VARCHAR,
@@ -99,6 +100,7 @@ _ADDED_COLUMNS: tuple[tuple[str, str, str], ...] = (
     ("dependency_edges", "declared_rule", "VARCHAR"),
     ("dependency_edges", "convention_rule", "VARCHAR"),
     ("intended_rules", "enforced", "BOOLEAN DEFAULT TRUE"),
+    ("intended_rules", "exceptions", "VARCHAR DEFAULT '[]'"),
 )
 
 TABLES: tuple[str, ...] = (
@@ -164,7 +166,8 @@ class AnalysisDB:
         self._bulk_insert(
             "intended_rules",
             ("snapshot", "rule_name", "kind", "provider", "declared", "active", "enforced", "source_selector",
-             "target_selector", "allowed_subpackages", "source_modules", "target_modules", "file", "line", "message"),
+             "target_selector", "allowed_subpackages", "exceptions", "source_modules", "target_modules", "file",
+             "line", "message"),
             rows,
         )
 

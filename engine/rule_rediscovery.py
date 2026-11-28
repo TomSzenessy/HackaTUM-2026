@@ -21,9 +21,8 @@ import json
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from engine.filters import discover_source_files
 from engine.graph import GraphAnalysis
-from engine.intended import IntendedContext, analyze_architecture
+from engine.intended import analyze_architecture, discover_with_context
 from engine.parser import ModuleApiRule, ParsedFile, parse_source_file
 
 INTERNAL_HINTS = ("service", "repository", "web", "internal", "impl", "config")
@@ -111,9 +110,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", type=Path, default=None)
     args = parser.parse_args(argv)
     repo = args.repo.resolve()
-    archunit: list[Path] = []
-    parsed = [parse_source_file(sf) for sf in discover_source_files(repo, archunit_out=archunit)]
-    graph, intended, _ = analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))
+    sources, context = discover_with_context(repo)
+    parsed = [parse_source_file(sf) for sf in sources]
+    graph, intended, _ = analyze_architecture(repo, parsed, context)
     rules = [r for r in intended.declared_origins() if isinstance(r, ModuleApiRule)]
     result = rediscover(parsed, graph, rules)
     if args.json:

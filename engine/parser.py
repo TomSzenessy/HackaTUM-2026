@@ -415,7 +415,8 @@ def parse_source_file(sf: SourceFile) -> ParsedFile:
 
 
 _ARCHUNIT_RULE_RE = re.compile(
-    r"noClasses\(\)[\s\S]{0,400}?resideInAPackage\(\"([^\"]+)\"\)[\s\S]{0,300}?dependOnClassesThat\(\)[\s\S]{0,200}?resideInAPackage\(\"([^\"]+)\"\)",
+    # [^;] keeps a match inside one statement; [\s\S] let it splice two rules into one
+    r"noClasses\(\)[^;]{0,400}?resideInAPackage\(\"([^\"]+)\"\)[^;]{0,300}?dependOnClassesThat\(\)[^;]{0,200}?resideInAPackage\(\"([^\"]+)\"\)",
     re.MULTILINE,
 )
 
