@@ -431,6 +431,7 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
                     test_lines.update(range(part.start_point[0] + 1, part.end_point[0] + 2))
     inside_tests = lambda n: any(t.start_byte <= n.start_byte and n.end_byte <= t.end_byte for t in skipped)
     runtime: set[str] = set()  # specs imported at least once for their values, not only for the type checker
+    runtime_lines: set[int] = set()  # a line with a runtime import is never type-only, whatever else is on it
     for node in _all(root, spec.import_types):
         if skipped and inside_tests(node):
             continue
@@ -441,6 +442,8 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
             if spec_text not in import_lines:
                 imports.append(spec_text)
                 import_lines[spec_text] = node.start_point[0] + 1
+            if not typed:
+                runtime_lines.add(node.start_point[0] + 1)
             if not typed and spec_text not in runtime:
                 runtime.add(spec_text)
                 import_lines[spec_text] = node.start_point[0] + 1   # the line a runtime import of it is on
@@ -524,7 +527,7 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
         loc=_count_non_blank_loc("\n".join(l for n, l in enumerate(text.splitlines(), 1) if n not in test_lines)),
         total_lines=len(text.splitlines()) or 1,
         lcom=max((c.lcom for c in classes), default=0.0),
-        type_only_lines=frozenset(line for spec_text, line in import_lines.items() if spec_text not in runtime),
+        type_only_lines=frozenset(line for spec_text, line in import_lines.items() if spec_text not in runtime) - runtime_lines,
     )
 
 

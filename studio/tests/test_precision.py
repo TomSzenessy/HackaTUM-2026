@@ -65,7 +65,11 @@ def test_files_that_change_together_are_not_hidden_when_linked_tested_together_o
         "app/db/table.py": "def insert(rows):\n    return len(rows)\n",
         "app/report/__init__.py": "",
         "app/report/page.py": "def render(rows):\n    return 'cloneDepth'\n",
-        "app/report/chart.py": "def draw(rows):\n    return 'cloneDepth'\n",
+        # files directly in the top package are one module each, but they sit in one folder
+        "app/one.py": "def first(rows):\n    return rows\n",
+        "app/two.py": "def second(rows):\n    return rows\n",
+        "app/three.py": "def third(rows):\n    return rows['maxCommits']\n",
+        "app/four.py": "def fourth(rows):\n    return rows['maxCommits']\n",
         "app/ui/__init__.py": "",
         "app/ui/view.py": "def show(rows):\n    return 'cloneDepth'\n",
         "tests/test_round_trip.py": ("from app.db.table import insert\nfrom app.store.rows import write_rows\n\n\n"
@@ -73,15 +77,17 @@ def test_files_that_change_together_are_not_hidden_when_linked_tested_together_o
     })
     pairs = [("app/store/rows.py", "app/run/main.py"),             # linked through the package front door
              ("app/store/rows.py", "app/db/table.py"),             # one test imports both
-             ("app/report/page.py", "app/report/chart.py"),        # one folder
+             ("app/one.py", "app/two.py"),                         # one folder, nothing in common: not hidden
+             ("app/three.py", "app/four.py"),                      # one folder, one shared key: still reported
              ("app/report/page.py", "app/ui/view.py")]             # nothing connects them: still reported
     commit_rounds(repo, 24, lambda n: {p: (repo / p).read_text().rstrip("\n") + f"\n# {n}\n" for p in pairs[n % len(pairs)]})
     data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
     paths = data["files"]["path"]
     hidden = [{paths[i] for i in f["pair"]} for f in data["findings"] if f["c"] == "hidden"]
-    assert hidden == [{"app/report/page.py", "app/ui/view.py"}]
-    [finding] = [f for f in data["findings"] if f["c"] == "hidden"]
-    assert "`cloneDepth`" in finding["steps"][0]
+    assert sorted(hidden, key=sorted) == [{"app/four.py", "app/three.py"}, {"app/report/page.py", "app/ui/view.py"}]
+    steps = {frozenset(paths[i] for i in f["pair"]): f["steps"][0] for f in data["findings"] if f["c"] == "hidden"}
+    assert "`cloneDepth`" in steps[frozenset({"app/report/page.py", "app/ui/view.py"})]
+    assert "`maxCommits`" in steps[frozenset({"app/three.py", "app/four.py"})]
     assert data["criteria"]["hidden"]["stats"]["tested"] == 1
 
 
@@ -126,3 +132,21 @@ def test_a_move_keeps_kind_folders_and_shared_providers_where_they_are():
              (2, "an/forensics", "eval", 1, 0),                    # history uses it too: a shared provider
              (2, "an/util", "eval", 3, 0)]                         # only eval uses it, and it uses eval: belongs there
     assert [m[1] for m in findings.safe_moves(x, moves)] == ["an/util"]
+
+
+def test_module_level_code_and_attributes_of_other_objects_reach_nothing(workspace, tmp_path):
+    repo = repository(tmp_path, {
+        "pkg/__init__.py": "",
+        "pkg/cli.py": ("from pkg.heavy import crunch\n\n\ndef helper(value):\n    return value\n\n\n"
+                       "def main():\n    return crunch(1)\n\n\nif __name__ == '__main__':\n    main()\n"),
+        "pkg/heavy.py": "def crunch(value):\n    if value:\n        return 2\n    return 0\n",
+        "pkg/front.py": ("from pkg.helpers import fmt\n\n\ndef handle(obj):\n    return obj.validate()\n\n\n"
+                         "def show(value):\n    return fmt(value)\n"),
+        "pkg/helpers.py": ("def fmt(value):\n    if value:\n        return str(value)\n    return ''\n\n\n"
+                           "def validate():\n    if True:\n        return 1\n    return 0\n"),
+        "tests/test_cli.py": ("from pkg.cli import helper\nfrom pkg.front import handle\n\n\n"
+                              "def test_it():\n    assert helper(1) == 1\n    assert handle(None) is None\n"),
+    })
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    assert {"pkg/cli.py", "pkg/front.py"} <= covered(data)
+    assert not {"pkg/heavy.py", "pkg/helpers.py"} & covered(data)  # only main() and obj.validate() lead there

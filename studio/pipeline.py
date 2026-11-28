@@ -13,7 +13,6 @@ import argparse
 import hashlib
 import json
 import os
-import posixpath
 import re
 import shutil
 import subprocess
@@ -518,7 +517,7 @@ def _test_reach(test_units, units, paths, root, source_edges):
     inside the file itself), and how much of it each uses. `source_edges` are the dependencies between source files."""
     tests = {u.path: u for u in test_units}
     tested_by = defaultdict(set)
-    imports = defaultdict(set)                                  # test -> the source files it imports itself
+    imports = defaultdict(set)                                  # test -> the source files it imports and uses itself
     called = {}
     if tests:
         test_result = resolve.resolve(list(tests.values()), list(units.values()), root)
@@ -526,7 +525,9 @@ def _test_reach(test_units, units, paths, root, source_edges):
         test_edges = [(a, b) for a, b in [*test_result.edges, *extra] if a in tests]
         for a, b in test_edges:
             tested_by[b].add(a)
-            imports[a].add(b)
+        for a, b in test_result.edges:                          # imported and used by name, not through loose re-exports
+            if a in tests and compare.used_names(tests[a], units[b]):
+                imports[a].add(b)
         called = reach.symbol_reach(tests, units, source_edges, test_edges)    # e.g. a package front door's functions
         for p, by_test in called.items():
             tested_by[p].update(by_test)
@@ -678,9 +679,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     links = set(fg.edges) | set(reexported)            # an import through a package front door is an import too
     linked = lambda c: (c.file_a, c.file_b) in links or (c.file_b, c.file_a) in links
     pairs = sorted(history.cochange_pairs, key=lambda c: (-c.shared_commits * c.confidence, c.file_a, c.file_b))
-    # files of one folder are one visible group even where a flat package makes each of them a module
-    hidden = [c for c in pairs if not linked(c) and module_of[c.file_a] != module_of[c.file_b]
-              and posixpath.dirname(c.file_a) != posixpath.dirname(c.file_b)]
+    hidden = [c for c in pairs if not linked(c) and module_of[c.file_a] != module_of[c.file_b]]
     commits, together, monthly = _commit_rows(history)
     ai_evidence = engine_bridge.extract_ai_evidence(root, run.get("aiSince", ""), paths, idx) if window["commits"] else None
     evolution = _evolution(root, run, window, idx, notes, progress)
@@ -830,7 +829,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         units=units, fg=fg, line_of=line_of, module_of=module_of, label=label, dependents=dependents, churn=churn,
         lines_changed=lines_changed, window=window, commits=commits, together=together, src=src, methods=methods, params=par,
         criteria=criteria, graph=loop_graph, rank=rank, flows=flows, tested_by=tested_by, test_names=test_names, tested_names=checked,
-        reexports=reexport_targets, clones=groups, repeated=repeated,
+        reexports=reexport_targets, typed=resolved.typed, clones=groups, repeated=repeated,
         type_files=types, loose=loose, hidden=hidden, outliers=sem["outliers"] if sem else [], checked=sem["checked"] if sem else 0,
         misplaced=sem["misplaced"] if sem else [], embedded=sem["embedded"] if sem else 0, cycle_after=cycle_after,
         recompute=recompute, module_loop=lambda a, b: make_loop("module", a, b), file_loop=lambda a, b: make_loop("file", a, b))

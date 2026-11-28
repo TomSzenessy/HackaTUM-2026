@@ -319,7 +319,10 @@ def hidden(x):
     spread = Counter()
     for u in x.units.values():
         spread.update(set(u.refs) | set(u.strings))
-    for c in x.hidden[:x.per]:
+    shown = 0
+    for c in x.hidden:
+        if shown >= x.per:
+            break
         a, b = c.file_a, c.file_b
         ua, ub = x.units[a], x.units[b]
         texts = sorted((s for s in set(ua.strings) & set(ub.strings) if spread[s] <= 6), key=lambda s: (spread[s], -len(s), s))[:3]
@@ -327,6 +330,9 @@ def hidden(x):
                        key=lambda s: (spread[s], -len(s), s))[:4]
         together = [[date, subject] for date, subject, others in x.together.get(a, []) if b in others][:4]
         shared = texts + names
+        if not shared and parent(a) == parent(b):
+            continue        # neighbours in one folder are seen together; without a shared literal or name nothing is hidden
+        shown += 1
         steps = []
         if shared:
             steps.append(f"Both files mention {listed(shared)} — probably the shared assumption. Define it once and import it in both.")
@@ -463,12 +469,12 @@ def instability(x, path):
 
 
 def unguarded(x, path, names):
-    """Of the names other files use, those with code that no test uses or calls into (a member counts with its class)."""
+    """Of the names other files use, those with code that no test uses or calls into by that name."""
     checked = x.tested_names.get(path, set())
     out = []
     for name in names:
         d = x.declared_at(path, name)
-        if d is None or name in checked or d.owner in checked:
+        if d is None or name in checked:
             continue
         if any(d.line <= m["start"] <= d.end for m in x.by_file[path]):        # a type or constant has nothing to test
             out.append(name)
@@ -588,12 +594,13 @@ def boundaries(x):
                 if count >= 3 and count > 2 * home:
                     moves.append((count - home, p, other, count, home))
         moves = safe_moves(x, sorted(moves, key=lambda m: (-m[0], m[1])), limit=6)
-        outward = Counter(x.module_of[t] for p in mine for t in x.fg.successors(p) if x.module_of[t] != module["id"])
+        # what it calls into at run time; an `import type` of shared types is no call (the same rule as for circles)
+        outward = Counter(x.module_of[t] for p in mine for t in x.fg.successors(p)
+                          if x.module_of[t] != module["id"] and (p, t) not in x.typed)
         if not outward:
             continue
         other, hits = outward.most_common(1)[0]
-        # both ways at run time: an `import type` back is no tangle (the same rule as for circles)
-        mutual = any(x.module_of[s] == other and x.module_of[t] == module["id"] for s, t in x.graph.file_graph.edges)
+        mutual = any(x.module_of[s] == other and x.module_of[t] == module["id"] for s, t in x.fg.edges if (s, t) not in x.typed)
         if not moves and not mutual:
             continue                    # one-way use of another module is ordinary layering, and no file is misplaced
         steps = [f"Move {x.name(p)} to {x.label[to]}: {there} of its links go there and only {home} stay in {module['name']}."

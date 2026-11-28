@@ -55,7 +55,6 @@ def test_typescript_type_imports_are_not_a_circle(tmp_path):
         "src/types.ts": "export type Row = { id: string }\n",
         "src/lib/data.ts": (
             "import type { Row } from '../App'\n"
-            "import { type Row as R2 } from '../App'\n"
             "export type { Row as R3 } from '../App'\n"
             "export const useData = (): Row[] => []\n"
         ),
@@ -64,10 +63,16 @@ def test_typescript_type_imports_are_not_a_circle(tmp_path):
     assert graph.file_cycles == [] and graph.module_cycles == []
 
 
-def test_typescript_mixed_specifiers_are_a_runtime_import(tmp_path):
+def test_typescript_type_specifiers_and_shared_lines_stay_runtime_imports(tmp_path):
     graph = _graph(tmp_path, {
         "src/a.ts": "import { b } from './b'\nexport const a = () => b()\n",
-        "src/b.ts": "import { type A, a } from './a'\nexport const b = () => a\n",
+        # `import { type A }` still loads './a' under verbatimModuleSyntax
+        "src/b.ts": "import { type A } from './a'\nexport const b = () => 1\n",
+        "src/c.ts": "import { d } from './d'\nexport type C = number\nexport const c = () => d()\n",
+        # one line, two statements: the runtime one keeps the line a runtime import
+        "src/d.ts": "import type { E } from './e'; import { c } from './c'\nexport const d = () => c\n",
+        "src/e.ts": "export type E = number\n",
     })
-    assert _typed(graph) == {("src/a.ts", "src/b.ts"): False, ("src/b.ts", "src/a.ts"): False}
-    assert graph.file_cycles == [["src/a.ts", "src/b.ts"]]
+    typed = _typed(graph)
+    assert typed[("src/b.ts", "src/a.ts")] is False and typed[("src/d.ts", "src/c.ts")] is False
+    assert graph.file_cycles == [["src/a.ts", "src/b.ts"], ["src/c.ts", "src/d.ts"]]
