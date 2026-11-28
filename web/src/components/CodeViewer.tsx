@@ -8,7 +8,12 @@ interface CodeViewerProps {
   refs: EvidenceRef[]
   snippets: CodeSnippets
   activeIndex: number
-  onSelect: (index: number) => void
+  onSelect?: (index: number) => void
+  filePath?: string
+  highlightLabel?: 'definition' | 'cited'
+  loading?: boolean
+  error?: string | null
+  onRetry?: () => void
 }
 
 /** Fixed row height (px) so long files can be windowed without measuring rows. */
@@ -17,9 +22,15 @@ const CODE_PAD_TOP = 10
 const WINDOW_THRESHOLD = 400
 const OVERSCAN = 30
 
-export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewerProps) {
+export function CodeViewer({
+  refs, snippets, activeIndex, onSelect, filePath, highlightLabel = 'cited',
+  loading, error, onRetry,
+}: CodeViewerProps) {
   const activeRef = refs[Math.min(activeIndex, refs.length - 1)]
-  const snippet = activeRef ? snippets[activeRef.file_path] : undefined
+  const path = activeRef?.file_path ?? filePath
+  const startLine = activeRef?.start_line
+  const endLine = activeRef?.end_line
+  const snippet = path ? snippets[path] : undefined
   const missing = snippet === undefined
   const code = snippet ?? ''
   const [copied, setCopied] = useState(false)
@@ -41,20 +52,20 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
 
   useEffect(() => {
     const container = scrollRef.current
-    if (!container || !activeRef) return
+    if (!container) return
     // Rows have a fixed height, so the target offset is arithmetic and works even
     // when the row is not mounted.
-    const top = Math.max(0, (activeRef.start_line - 1) * ROW_HEIGHT + CODE_PAD_TOP - 26)
+    const top = Math.max(0, ((startLine ?? 1) - 1) * ROW_HEIGHT + CODE_PAD_TOP - 26)
     container.scrollTop = top
     setScrollTop(top)
     setViewport(container.clientHeight)
-  }, [activeRef, code])
+  }, [path, startLine, endLine, code])
 
   useEffect(() => {
     setCopied(false)
-  }, [activeIndex])
+  }, [activeIndex, path])
 
-  if (!activeRef) {
+  if (!path) {
     return (
       <section className="code-panel code-panel--empty">
         <span className="eyebrow">Source</span>
@@ -74,7 +85,8 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
   }
 
   return (
-    <section className="code-panel" aria-label="Source evidence">
+    <section className="code-panel" aria-label={filePath ? 'Original source' : 'Source evidence'}>
+      {!filePath && (
       <div className="code-tabs" role="tablist" aria-label="Evidence files">
         {refs.map((ref, index) => (
           <button
@@ -83,7 +95,7 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
             role="tab"
             aria-selected={index === activeIndex}
             className={cn('code-tab', index === activeIndex && 'is-active')}
-            onClick={() => onSelect(index)}
+            onClick={() => onSelect?.(index)}
             title={ref.file_path}
           >
             <FileIcon size={12} />
@@ -96,21 +108,21 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
         <span className="code-tabs__spacer" />
         <span className="code-tabs__source">Full source</span>
       </div>
+      )}
 
       <div className="code-head">
-        <div className="code-head__path" title={activeRef.file_path}>
-          <span className="code-head__dir">{dirname(activeRef.file_path)}/</span>
-          <strong>{basename(activeRef.file_path)}</strong>
+        <div className="code-head__path" title={path}>
+          <span className="code-head__dir">{dirname(path)}{path.includes('/') ? '/' : ''}</span>
+          <strong>{basename(path)}</strong>
         </div>
         <div className="code-head__actions">
-          <span className="code-range">
-            L{activeRef.start_line}–{activeRef.end_line}
-          </span>
+          {activeRef && <span className="code-range">L{startLine}–{endLine}</span>}
           <button
             type="button"
             className="icon-button icon-button--dark"
             onClick={copyCode}
             aria-label="Copy source"
+            disabled={missing}
           >
             {copied ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
             <span>{copied ? 'Copied' : 'Copy'}</span>
@@ -118,14 +130,18 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
         </div>
       </div>
 
-      <div className="code-annotation">
-        <span className="code-annotation__mark">↳</span>
-        <span>{activeRef.annotation}</span>
-      </div>
+      {activeRef?.annotation && (
+        <div className="code-annotation">
+          <span className="code-annotation__mark">↳</span>
+          <span>{activeRef.annotation}</span>
+        </div>
+      )}
 
       <div
         className="code-body"
         ref={scrollRef}
+        tabIndex={missing ? undefined : 0}
+        aria-label="Source lines"
         onScroll={
           windowed
             ? (event) => {
@@ -135,9 +151,12 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
             : undefined
         }
       >
-        {missing ? (
-          <p className="code-empty">Source for this file is not included in the snapshot.</p>
-        ) : null}
+        {missing && (
+          <p className="code-empty" role="status">
+            {loading ? 'Loading original source…' : error ? 'Source could not be loaded.' : 'Source for this file is not included in the snapshot.'}
+            {error && onRetry && <button type="button" className="icon-button icon-button--dark" onClick={onRetry}>Retry</button>}
+          </p>
+        )}
         {!missing && code === '' ? <p className="code-empty">This file is empty.</p> : null}
         <pre className="code-pre">
           <code>
@@ -147,9 +166,9 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
             {tokenized.slice(firstRow, lastRow).map((tokens, offset) => {
               const index = firstRow + offset
               const lineNumber = index + 1
-              const highlighted =
-                lineNumber >= activeRef.start_line && lineNumber <= activeRef.end_line
-              const first = lineNumber === activeRef.start_line
+              const highlighted = startLine !== undefined && endLine !== undefined &&
+                lineNumber >= startLine && lineNumber <= endLine
+              const first = lineNumber === startLine
               return (
                 <span
                   key={lineNumber}
@@ -174,7 +193,7 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
                     ))}
                     {tokens.length === 0 ? ' ' : null}
                   </span>
-                  {first && <span className="code-line__flag">cited</span>}
+                  {first && <span className="code-line__flag">{highlightLabel}</span>}
                 </span>
               )
             })}
@@ -191,10 +210,10 @@ export function CodeViewer({ refs, snippets, activeIndex, onSelect }: CodeViewer
       <footer className="code-foot">
         <span>
           <span className="status-dot status-dot--quiet" />
-          Raw source, unmodified
+          {missing ? 'Source unavailable' : 'Raw source, unmodified'}
         </span>
         <span className="mono">
-          {activeRef.start_line}–{activeRef.end_line} of {lineCount}
+          {activeRef && !missing ? `${startLine}–${endLine} of ` : ''}{missing ? '' : lineCount}
         </span>
       </footer>
     </section>

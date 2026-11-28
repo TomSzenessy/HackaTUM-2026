@@ -1,13 +1,16 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import type { GraphEdge, GraphFile, GraphModule } from '../types'
-import { basename, cn, dirname, formatNumber, healthTone } from '../lib/format'
+import { basename, cn, dirname, formatNumber } from '../lib/format'
 import { useElementSize } from '../lib/hooks'
+import { edgeTone } from './ArchitectureMap'
 
 interface ModuleFileMapProps {
   module: GraphModule
   files: GraphFile[]
   edges: GraphEdge[]
   selectedFileId?: string | null
+  focusNodeIds?: string[]
+  focusEdgeIds?: string[]
   onSelectFile: (fileId: string) => void
   height?: number
 }
@@ -26,10 +29,13 @@ export function ModuleFileMap({
   files,
   edges,
   selectedFileId,
+  focusNodeIds,
+  focusEdgeIds,
   onSelectFile,
   height = 520,
 }: ModuleFileMapProps) {
   const [stageRef, size] = useElementSize<HTMLDivElement>()
+  const arrowId = useId()
   const [hoveredFile, setHoveredFile] = useState<string | null>(null)
   const [hoveredEdge, setHoveredEdge] = useState<GraphEdge | null>(null)
 
@@ -41,6 +47,9 @@ export function ModuleFileMap({
         .sort((a, b) => b.hotspot_score - a.hotspot_score),
     [files, module.id]
   )
+  const columns = size.width < 420 ? 1 : 2
+  const rows = Math.ceil(moduleFiles.length / columns)
+  const contentHeight = Math.max(height, 118 + rows * 112 + Math.max(0, rows - 1) * 16)
 
   const layout = useMemo(() => {
     if (!size.width) return [] as Box[]
@@ -48,20 +57,19 @@ export function ModuleFileMap({
     const top = 94
     const bottom = 24
     const gapX = 18
-    const rows = Math.ceil(moduleFiles.length / 2)
-    const cardWidth = (size.width - padX * 2 - gapX) / 2
+    const cardWidth = (size.width - padX * 2 - gapX * (columns - 1)) / columns
     const cardHeight = Math.max(
       112,
       Math.min(
         194,
-        (size.height - top - bottom - (rows - 1) * 16) / Math.max(rows, 1)
+        (contentHeight - top - bottom - (rows - 1) * 16) / Math.max(rows, 1)
       )
     )
     const totalHeight = rows * cardHeight + (rows - 1) * 16
-    const startY = top + Math.max(0, (size.height - top - bottom - totalHeight) / 2)
+    const startY = top + Math.max(0, (contentHeight - top - bottom - totalHeight) / 2)
     return moduleFiles.map((file, index) => {
-      const column = index % 2
-      const row = Math.floor(index / 2)
+      const column = index % columns
+      const row = Math.floor(index / columns)
       return {
         file,
         x: padX + column * (cardWidth + gapX),
@@ -71,7 +79,7 @@ export function ModuleFileMap({
         column,
       }
     })
-  }, [moduleFiles, size.width, size.height])
+  }, [moduleFiles, size.width, columns, rows, contentHeight])
 
   const boxById = useMemo(() => new Map(layout.map((box) => [box.file.id, box])), [layout])
 
@@ -106,23 +114,21 @@ export function ModuleFileMap({
         return {
           edge,
           path: `M ${sx} ${sy} C ${c1x} ${c1y}, ${c2x} ${c2y}, ${tx} ${ty}`,
-          tone: edge.is_cycle
-            ? 'cycle'
-            : edge.is_layer_violation
-              ? 'layer'
-              : edge.edge_type === 'co_change_hidden'
-                ? 'cochange'
-                : 'neutral',
+          tone: edgeTone(edge),
         }
       })
   }, [edges, boxById])
 
   const activeFile = hoveredFile
   const selected = selectedFileId
+  const hasFocusedEdges = fileEdges.some(({ edge }) => focusEdgeIds?.includes(edge.id))
+  const flaggedFiles = new Set(fileEdges.flatMap(({ edge, tone }) =>
+    tone === 'layer' || tone === 'cycle' ? [edge.source_id, edge.target_id] : []
+  ))
 
   return (
-    <div className="file-map" id="file-map">
-      <div className="file-map__stage" ref={stageRef} style={{ height }}>
+    <div className="file-map" id="file-map" tabIndex={0} aria-label="Scrollable file graph">
+      <div className="file-map__stage" ref={stageRef} style={{ height: contentHeight }}>
         <div className="file-map__grid" aria-hidden />
         <span className="file-map__method">
           Ranked by hotspot pressure <span className="dot-sep">·</span> H = composite score
@@ -141,6 +147,7 @@ export function ModuleFileMap({
             health {module.health_score}
           </span>
         </div>
+        {!moduleFiles.length && <p className="file-map__empty">No files are included for this module.</p>}
 
         <svg
           className="file-map__edges"
@@ -151,7 +158,7 @@ export function ModuleFileMap({
         >
           <defs>
             <marker
-              id="file-arrow-neutral"
+              id={`${arrowId}-neutral`}
               viewBox="0 0 8 8"
               refX="7"
               refY="4"
@@ -159,10 +166,10 @@ export function ModuleFileMap({
               markerHeight="5"
               orient="auto-start-reverse"
             >
-              <path d="M0 0 8 4 0 8z" fill="#9A9486" />
+              <path d="M0 0 8 4 0 8z" fill="var(--muted)" />
             </marker>
             <marker
-              id="file-arrow-accent"
+              id={`${arrowId}-accent`}
               viewBox="0 0 8 8"
               refX="7"
               refY="4"
@@ -170,7 +177,7 @@ export function ModuleFileMap({
               markerHeight="5.5"
               orient="auto-start-reverse"
             >
-              <path d="M0 0 8 4 0 8z" fill="#E9562F" />
+              <path d="M0 0 8 4 0 8z" fill="var(--accent-deep)" />
             </marker>
           </defs>
           {fileEdges.map(({ edge, path, tone }) => (
@@ -179,21 +186,17 @@ export function ModuleFileMap({
               className={cn(
                 'file-edge',
                 `file-edge--${tone}`,
-                activeFile &&
-                  edge.source_id !== activeFile &&
-                  edge.target_id !== activeFile &&
-                  'is-dimmed',
+                (hasFocusedEdges ? !focusEdgeIds?.includes(edge.id) :
+                  activeFile && edge.source_id !== activeFile && edge.target_id !== activeFile) && 'is-dimmed',
+                focusEdgeIds?.includes(edge.id) && 'is-focused',
                 hoveredEdge?.id === edge.id && 'is-hovered'
               )}
             >
               <path
                 d={path}
                 className="file-edge__line"
-                markerEnd={
-                  tone === 'cycle' || tone === 'layer'
-                    ? 'url(#file-arrow-accent)'
-                    : 'url(#file-arrow-neutral)'
-                }
+                markerEnd={tone === 'cochange' ? undefined :
+                  `url(#${arrowId}-${tone === 'cycle' || tone === 'layer' ? 'accent' : 'neutral'})`}
               />
               <path
                 d={path}
@@ -216,11 +219,14 @@ export function ModuleFileMap({
             <button
               type="button"
               key={file.id}
+              data-layer={module.layer}
+              aria-current={selected === file.id ? 'location' : undefined}
               className={cn(
                 'file-card',
                 selected === file.id && 'is-selected',
                 active && 'is-active',
-                dimmed && 'is-dimmed'
+                dimmed && 'is-dimmed',
+                focusNodeIds?.includes(file.id) && 'is-focused',
               )}
               style={{
                 left: box.x,
@@ -234,14 +240,12 @@ export function ModuleFileMap({
               onBlur={() => setHoveredFile(null)}
               onClick={() => onSelectFile(file.id)}
             >
-              <span className="file-card__index">
-                File {String(layout.indexOf(box) + 1).padStart(2, '0')}
-              </span>
               <span className="file-card__top">
                 <span className="file-card__name" title={file.path}>
                   {basename(file.path)}
                 </span>
                 <span className="file-card__hotspot">
+                  {flaggedFiles.has(file.id) && <span className="file-card__warning" title="In a dependency cycle or rule violation" aria-label="Flagged dependency">⚠ </span>}
                   <small>H</small>
                   {file.hotspot_score}
                 </span>

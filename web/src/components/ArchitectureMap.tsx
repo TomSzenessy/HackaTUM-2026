@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import type { Finding, GraphEdge, GraphFile, GraphModule, Layer } from '../types'
 import {
   basename,
@@ -24,6 +24,7 @@ export interface ArchitectureMapProps {
   showReadout?: boolean
   files?: GraphFile[]
   id?: string
+  wrap?: boolean
 }
 
 interface NodeBox {
@@ -55,9 +56,9 @@ interface EdgeGeometry {
 
 type Side = 'top' | 'bottom' | 'left' | 'right'
 
-function edgeTone(edge: GraphEdge): EdgeGeometry['tone'] {
+export function edgeTone(edge: GraphEdge): EdgeGeometry['tone'] {
   if (edge.is_cycle) return 'cycle'
-  if (edge.is_layer_violation && !edge.is_intended_mismatch) return 'layer'
+  if (edge.is_layer_violation || edge.is_intended_mismatch) return 'layer'
   if (edge.edge_type === 'co_change_hidden') return 'cochange'
   return 'neutral'
 }
@@ -82,7 +83,9 @@ export function ArchitectureMap({
   showReadout = true,
   files = [],
   id = 'architecture-map',
+  wrap = false,
 }: ArchitectureMapProps) {
+  const arrowId = useId()
   const [stageRef, size] = useElementSize<HTMLDivElement>()
   const [hoveredNode, setHoveredNode] = useState<string | null>(null)
   const [hoveredEdge, setHoveredEdge] = useState<GraphEdge | null>(null)
@@ -105,7 +108,44 @@ export function ArchitectureMap({
 
   const layout = useMemo(() => {
     if (!size.width || !size.height) {
-      return { nodes: [] as NodeBox[], rows: [] as RowBox[] }
+      return { nodes: [] as NodeBox[], rows: [] as RowBox[], stageHeight: height }
+    }
+    if (wrap) {
+      const gutter = 22
+      const gap = 13
+      const cardHeight = 65
+      const usable = size.width - gutter * 2
+      const columns = Math.max(1, Math.floor((usable + gap) / (108 + gap)))
+      const nodes: NodeBox[] = []
+      const rows: RowBox[] = []
+      let top = 37
+      let nextRow = 0
+      for (const layer of layerOrder) {
+        const group = modules.filter((module) => module.layer === layer)
+        if (!group.length) continue
+        const count = Math.min(columns, group.length)
+        const width = Math.min(186, (usable - gap * (count - 1)) / count)
+        const rowCount = Math.ceil(group.length / columns)
+        rows.push({
+          layer, row: nextRow, top, height: cardHeight, count: group.length,
+          loc: group.reduce((sum, module) => sum + module.loc, 0),
+        })
+        group.forEach((module, index) => {
+          const localRow = Math.floor(index / columns)
+          nodes.push({
+            module,
+            x: gutter + (index % columns) * (width + gap),
+            y: top + localRow * (cardHeight + gap),
+            width,
+            height: cardHeight,
+            row: nextRow + localRow,
+            wide: false,
+          })
+        })
+        top += rowCount * (cardHeight + gap) + 21
+        nextRow += rowCount
+      }
+      return { nodes, rows, stageHeight: Math.max(height, top - 15) }
     }
     const gutter = compact ? 22 : 28
     const top = compact ? 38 : 44
@@ -164,8 +204,8 @@ export function ArchitectureMap({
       })
     })
 
-    return { nodes, rows }
-  }, [modules, size.width, size.height, compact])
+    return { nodes, rows, stageHeight: height }
+  }, [modules, size.width, size.height, compact, height, wrap])
 
   const boxById = useMemo(() => new Map(layout.nodes.map((box) => [box.module.id, box])), [layout.nodes])
 
@@ -174,13 +214,18 @@ export function ArchitectureMap({
       edgeId: string
       role: 'source' | 'target'
       otherCenter: number
-      route: EdgeGeometry['route']
     }
-    const members = new Map<string, PortMember[]>()
+    const members = new Map<string, { box: NodeBox; side: Side; ports: PortMember[] }>()
     const sidesByEdge = new Map<
       string,
       { source: Side; target: Side; route: EdgeGeometry['route'] }
     >()
+    function addPort(box: NodeBox, side: Side, port: PortMember) {
+      const key = `${box.module.id}:${side}`
+      const entry = members.get(key) ?? { box, side, ports: [] }
+      entry.ports.push(port)
+      members.set(key, entry)
+    }
 
     for (const edge of edges) {
       const source = boxById.get(edge.source_id)
@@ -221,21 +266,15 @@ export function ArchitectureMap({
           ? source.x + source.width / 2
           : source.y + source.height / 2
 
-      const sourceKey = `${source.module.id}:${sourceSide}`
-      const targetKey = `${target.module.id}:${targetSide}`
-      if (!members.has(sourceKey)) members.set(sourceKey, [])
-      if (!members.has(targetKey)) members.set(targetKey, [])
-      members.get(sourceKey)!.push({
+      addPort(source, sourceSide, {
         edgeId: edge.id,
         role: 'source',
         otherCenter: sourceOther,
-        route,
       })
-      members.get(targetKey)!.push({
+      addPort(target, targetSide, {
         edgeId: edge.id,
         role: 'target',
         otherCenter: targetOther,
-        route,
       })
     }
 
@@ -244,11 +283,7 @@ export function ArchitectureMap({
       { source?: { x: number; y: number }; target?: { x: number; y: number } }
     >()
 
-    for (const [key, ports] of members) {
-      const [nodeId, sideRaw] = key.split(':')
-      const side = sideRaw as Side
-      const box = boxById.get(nodeId)
-      if (!box) continue
+    for (const { box, side, ports } of members.values()) {
       ports.sort((a, b) => a.otherCenter - b.otherCenter || a.edgeId.localeCompare(b.edgeId))
       ports.forEach((port, index) => {
         const ratio =
@@ -333,6 +368,7 @@ export function ArchitectureMap({
   const hoveredGeometry = hoveredEdge
     ? geometries.find((geometry) => geometry.edge.id === hoveredEdge.id)
     : null
+  const hasFocusedEdges = geometries.some(({ edge }) => focusEdges.has(edge.id))
 
   const connectedToActive = useMemo(() => {
     if (!activeNodeId) return null
@@ -364,13 +400,13 @@ export function ArchitectureMap({
             {target?.name ?? hoveredEdge.target_id}
           </span>
           <span className="arch-readout__sep">/</span>
-          <span>{hoveredEdge.weight} {tone === 'cochange' ? 'co-changes' : 'imports'}</span>
+          <span>{hoveredEdge.weight} {tone === 'cochange' ? 'shared commits across file pairs' : 'imports'}</span>
           <span className="arch-readout__sep">/</span>
           <span className={cn('arch-readout__tone', `is-${tone}`)}>{edgeToneLabel(tone)}</span>
           {hoveredEdge.is_intended_mismatch && (
             <>
               <span className="arch-readout__sep">/</span>
-              <span>documented exception</span>
+              <span>declared architecture mismatch</span>
             </>
           )}
         </>
@@ -414,7 +450,7 @@ export function ArchitectureMap({
         {selectedModuleId && (
           <>
             <span className="arch-readout__sep">/</span>
-            <span className="arch-readout__hint">esc to clear selection</span>
+          <span className="arch-readout__hint">Select Modules to clear the selection</span>
           </>
         )}
       </>
@@ -422,11 +458,11 @@ export function ArchitectureMap({
   })()
 
   return (
-    <div className={cn('arch-map', compact && 'is-compact')} id={id}>
+    <div className={cn('arch-map', compact && 'is-compact', wrap && 'is-wrapped')} id={id}>
       <div
         className="arch-stage arch-stage--rows"
         ref={stageRef}
-        style={{ height }}
+        style={{ height, minHeight: wrap ? layout.stageHeight : undefined }}
         onPointerLeave={() => {
           setHoveredNode(null)
           setHoveredEdge(null)
@@ -446,7 +482,7 @@ export function ArchitectureMap({
             >
               <div className="arch-band__head">
                 <div className="arch-band__label">
-                  <span className="arch-band__index">{label.index}</span>
+                  {!wrap && <span className="arch-band__index">{label.index}</span>}
                   <span>{label.label}</span>
                   <span className="arch-band__count">
                     {String(row.count).padStart(2, '0')} {row.count === 1 ? 'module' : 'modules'}
@@ -454,9 +490,6 @@ export function ArchitectureMap({
                 </div>
                 <div className="arch-band__meta">
                   <span>{compactNumber(row.loc)} LOC</span>
-                  <span className="arch-band__flow">
-                    {row.row < layerOrder.length - 1 ? 'flow ↓' : 'data'}
-                  </span>
                 </div>
               </div>
               <span className="arch-band__line" aria-hidden />
@@ -473,37 +506,28 @@ export function ArchitectureMap({
         >
           <defs>
             <marker
-              id="arrow-neutral"
+              id={`${arrowId}-neutral`}
               viewBox="0 0 8 8"
               refX="7"
               refY="4"
               markerWidth="5"
               markerHeight="5"
+              markerUnits="userSpaceOnUse"
               orient="auto-start-reverse"
             >
-              <path d="M0 0 8 4 0 8z" fill="#8D8778" />
+              <path d="M0 0 8 4 0 8z" fill="var(--muted)" />
             </marker>
             <marker
-              id="arrow-accent"
+              id={`${arrowId}-accent`}
               viewBox="0 0 8 8"
               refX="7"
               refY="4"
-              markerWidth="5.5"
-              markerHeight="5.5"
+              markerWidth="6.5"
+              markerHeight="6.5"
+              markerUnits="userSpaceOnUse"
               orient="auto-start-reverse"
             >
-              <path d="M0 0 8 4 0 8z" fill="#E9562F" />
-            </marker>
-            <marker
-              id="arrow-blue"
-              viewBox="0 0 8 8"
-              refX="7"
-              refY="4"
-              markerWidth="5"
-              markerHeight="5"
-              orient="auto-start-reverse"
-            >
-              <path d="M0 0 8 4 0 8z" fill="#4267C7" />
+              <path d="M0 0 8 4 0 8z" fill="var(--danger)" />
             </marker>
           </defs>
 
@@ -512,17 +536,12 @@ export function ArchitectureMap({
             const touchesActive =
               activeNodeId !== null &&
               (edge.source_id === activeNodeId || edge.target_id === activeNodeId)
-            const forcedFocus = focusEdgeIds?.length ? focusEdges.has(edge.id) : true
+            const forcedFocus = !hasFocusedEdges || focusEdges.has(edge.id)
             const fadedByNode =
               activeNodeId !== null && !touchesActive && !focusEdges.has(edge.id)
             const fadedByEdge = hoveredEdge !== null && !isHovered
             const dimmed = fadedByNode || fadedByEdge || !forcedFocus
-            const marker =
-              tone === 'cycle' || tone === 'layer'
-                ? 'url(#arrow-accent)'
-                : tone === 'cochange'
-                  ? 'url(#arrow-blue)'
-                  : 'url(#arrow-neutral)'
+            const marker = tone === 'cycle' || tone === 'layer' ? 'accent' : 'neutral'
             return (
               <g
                 key={edge.id}
@@ -539,7 +558,8 @@ export function ArchitectureMap({
                 <path
                   d={path}
                   className="arch-edge__line"
-                  markerEnd={marker}
+                  style={{ strokeWidth: 1 + Math.min(3, Math.log2(Math.max(1, edge.weight)) / 3) }}
+                  markerEnd={tone === 'cochange' ? undefined : `url(#${arrowId}-${marker})`}
                   vectorEffect="non-scaling-stroke"
                 />
                 <path
@@ -580,13 +600,16 @@ export function ArchitectureMap({
             <button
               type="button"
               key={module.id}
+              data-layer={module.layer}
+              data-module-id={module.id}
+              aria-current={isSelected ? 'location' : undefined}
               className={cn(
                 'arch-node',
                 box.height < 60 && 'is-short',
                 box.wide && 'is-wide',
                 isSelected && 'is-selected',
                 isHovered && 'is-hovered',
-                (dimmedByNode || dimmedByEdge || !focusedByFinding) && 'is-dimmed',
+                (dimmedByNode || dimmedByEdge || !focusedByFinding) && !focusNodes.has(module.id) && 'is-dimmed',
                 focusNodes.has(module.id) && 'is-focused',
                 riskCount > 0 && 'has-critical'
               )}
@@ -603,7 +626,7 @@ export function ArchitectureMap({
               onClick={() => onSelectModule?.(module.id)}
               aria-label={`${module.name}: ${module.loc} lines, ${module.file_count} files, health ${module.health_score}. ${module.fan_in} inbound and ${module.fan_out} outbound dependencies.`}
             >
-              <span className="arch-node__accent" data-health={tone} />
+              <span className="arch-node__accent" data-health={wrap ? undefined : tone} />
               <span className="arch-node__row">
                 <span className="arch-node__name">{module.name}</span>
                 <span className="arch-node__health">
@@ -611,7 +634,7 @@ export function ArchitectureMap({
                   {module.health_score}
                 </span>
               </span>
-              {!compact && <span className="arch-node__full">{module.full_name}</span>}
+              {!compact && !wrap && <span className="arch-node__full">{module.full_name}</span>}
               <span className="arch-node__row arch-node__row--meta">
                 <span>{compactNumber(module.loc)} LOC</span>
                 <span>{module.file_count} files</span>
@@ -629,7 +652,7 @@ export function ArchitectureMap({
                     className="arch-node__risk"
                     title={`${riskCount} critical finding${riskCount > 1 ? 's' : ''}`}
                   >
-                    {riskCount}
+                    ⚠ {riskCount}
                   </span>
                 )}
               </span>
@@ -640,9 +663,9 @@ export function ArchitectureMap({
           )
         })}
 
-        <div className="arch-stage__coordinate" aria-hidden>
-          checkGPT · LAYERED PLATE
-        </div>
+        {!wrap && <div className="arch-stage__coordinate" aria-hidden>
+          checkgtp · MODULE DEPENDENCIES
+        </div>}
       </div>
 
       {showReadout && (

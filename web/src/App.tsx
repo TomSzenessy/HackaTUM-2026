@@ -27,7 +27,7 @@ export default function App() {
   useEffect(() => {
     if (!repositories.length) return
     if (!repositories.some((repo) => repo.slug === route.repo)) {
-      navigate({ repo: repositories[0].slug, name: 'overview' }, { replace: true })
+      navigate({ repo: repositories[0].slug, name: 'atlas' }, { replace: true })
     }
   }, [repositories, route.repo, navigate])
 
@@ -36,11 +36,12 @@ export default function App() {
     const labels: Record<string, string> = {
       overview: 'Overview',
       atlas: 'System atlas',
+      files: 'System atlas',
       findings: 'Findings',
       finding: 'Case file',
       evolution: 'Evolution',
     }
-    document.title = `${bundle.report.meta.short_name} · ${labels[route.name]} — checkGPT`
+    document.title = `${bundle.report.meta.short_name} · ${labels[route.name]} — checkgtp`
   }, [bundle, route.name])
 
   useKeydown(
@@ -85,7 +86,8 @@ export default function App() {
     return <BootScreen />
   }
 
-  const pageKey = routeToHash(route)
+  const atlasRoute = route.name === 'atlas' || route.name === 'files'
+  const pageKey = atlasRoute ? `${route.repo}/atlas` : routeToHash(route)
   const currentRepository =
     repositories.find((repo) => repo.slug === bundle.summary.slug) ?? bundle.summary
   const findingCount = bundle.report.findings.length
@@ -113,10 +115,10 @@ export default function App() {
               navigate={navigate}
             />
           )}
-          {(route.name === 'atlas' || route.name === 'files') && (
+          {atlasRoute && (
             <AtlasPage
               bundle={bundle}
-              initialModuleId={route.moduleId}
+              route={route}
               navigate={navigate}
             />
           )}
@@ -152,7 +154,7 @@ function BootScreen() {
       <div className="boot__mark">
         <LogoMark size={36} />
       </div>
-      <span className="boot__word">checkGPT</span>
+      <span className="boot__word">checkgtp</span>
       <span className="eyebrow boot__label">Architecture intelligence</span>
       <div className="boot__rule">
         <span />

@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RepoSummary } from '../types'
-import { resetBundleCache, useRepoBundle } from './data'
+import { resetBundleCache, useRepoBundle, useSource } from './data'
 
 const summary = (slug: string): RepoSummary =>
   ({ slug, name: `org/${slug}`, short_name: slug }) as unknown as RepoSummary
@@ -109,5 +109,23 @@ describe('useRepoBundle', () => {
   it('url-encodes the slug', async () => {
     renderHook(() => useRepoBundle('a b/c', repositories, true))
     await waitFor(() => expect(calls.some((url) => url.includes('a%20b%2Fc'))).toBe(true))
+  })
+
+  it('loads source only when selected and reuses it for another file in the same snapshot', async () => {
+    const { result } = renderHook(() => useRepoBundle('slow', repositories, true))
+    await waitFor(() => expect(pending.has(reportUrl('slow'))).toBe(true))
+    await release('slow')
+    await waitFor(() => expect(result.current.bundle).not.toBeNull())
+    const bundle = result.current.bundle!
+    const sourceUrl = '/data/slow/code_snippets.json'
+    expect(calls).not.toContain(sourceUrl)
+
+    const source = renderHook(({ file }) => useSource(bundle, file), {
+      initialProps: { file: 'src/a.ts' },
+    })
+    await waitFor(() => expect(source.result.current.loading).toBe(false))
+    source.rerender({ file: 'src/b.ts' })
+    expect(calls.filter((url) => url === sourceUrl)).toHaveLength(1)
+    expect(source.result.current.error).toBeNull()
   })
 })

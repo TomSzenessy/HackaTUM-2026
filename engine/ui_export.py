@@ -2,8 +2,8 @@
 
 The engine's native `report.json` is the full analysis contract (every file and edge). The
 web app needs a small, presentation-shaped snapshot instead (#6): a capped module plate, the
-key files per module, normalised 0-100 scores, and only the source files the findings cite.
-Everything here is a pure, deterministic projection of the native report.
+key files per module, and normalised 0-100 scores. When a Git checkout is supplied,
+source for every displayed file comes from the commit recorded in the native report.
 
 Usage:
     python -m engine.ui_export --report out/artemis/report.json --snippets out/artemis/code_snippets.json \
@@ -14,10 +14,12 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import io
 import json
 import math
 import os
 import re
+import subprocess
 from collections import Counter, defaultdict
 from pathlib import Path, PurePosixPath
 from typing import Any, Literal
@@ -25,7 +27,9 @@ from typing import Any, Literal
 from engine.cost import naive_llm_baseline
 from pydantic import BaseModel, Field
 
-from engine.models import ArchitectureReport, CodeSnippets
+from engine.filters import SourceFile
+from engine.models import ArchitectureReport, CodeSnippets, FileInspection, FileSymbol
+from engine.parser import parse_source_file
 
 MAX_MODULES = 28  # beyond this the layered plate stops being readable; the rest fold per layer
 FILES_PER_MODULE = 12
@@ -78,6 +82,62 @@ def _test_stems(repo_root: Path | None) -> set[str]:
             if match:
                 stems.add(match.group("stem"))
     return stems
+
+
+def _snapshot_sources(repo_root: Path, commit: str, paths: set[str]) -> CodeSnippets:
+    """Read original Git blobs from the analysed commit regardless of local edits."""
+    if not paths:
+        return {}
+    for path in paths:
+        if any(part in ("", ".", "..") for part in path.split("/")) or any(
+            char in path for char in ("\x00", "\n", "\r")
+        ):
+            raise ValueError(f"Invalid repository-relative source path: {path!r}")
+    if not re.fullmatch(r"[0-9a-fA-F]{7,64}", commit):
+        raise ValueError(f"Invalid analysed commit: {commit!r}")
+
+    ordered = sorted(paths)
+    git = ["git", "-C", str(repo_root)]
+    resolved = subprocess.run(
+        [*git, "rev-parse", "--verify", f"{commit}^{{commit}}"],
+        capture_output=True, check=True, text=True,
+    ).stdout.strip()
+    # A ./ path is relative to the analysed directory, even for a checkout subdirectory.
+    queries = "".join(f"{resolved}:./{path}\n" for path in ordered)
+    result = subprocess.run(
+        [*git, "cat-file", "--batch"],
+        input=queries.encode("utf-8"), capture_output=True, check=True,
+    )
+    data = io.BytesIO(result.stdout)
+    sources: CodeSnippets = {}
+    for path in ordered:
+        header = data.readline().split()
+        if len(header) != 3 or header[1] != b"blob" or not header[2].isdigit():
+            raise ValueError(f"Source file {path!r} is absent from analysed commit {resolved}")
+        source = data.read(int(header[2])).decode("utf-8", errors="replace")
+        if data.read(1) != b"\n":
+            raise ValueError(f"Could not read complete source file {path!r} from {resolved}")
+        sources[path] = source.replace("\r\n", "\n").replace("\r", "\n")
+    return sources
+
+
+def source_symbols(file: SourceFile, source: str) -> list[FileSymbol]:
+    """Index all parser-recognised declarations against the displayed source lines."""
+    parsed = parse_source_file(file, raw_bytes=source.encode("utf-8"))
+    symbols = [
+        FileSymbol(name=cls.name, kind="class", start_line=cls.start_line, end_line=cls.end_line, loc=cls.loc)
+        for cls in parsed.classes
+    ] + [
+        FileSymbol(
+            name=f"{method.class_name}.{method.method_name}" if method.class_name else method.method_name,
+            kind="method",
+            start_line=method.start_line,
+            end_line=method.end_line,
+            loc=method.loc,
+        )
+        for method in parsed.methods
+    ]
+    return sorted(symbols, key=lambda symbol: (symbol.start_line, symbol.end_line, symbol.kind, symbol.name))
 
 
 def _scale(values: dict[str, float]) -> dict[str, int]:
@@ -254,6 +314,13 @@ def build_ui_bundle(
     for module_id, files in by_module.items():
         for f in sorted(files, key=lambda f: (-hotspot[f.id], f.id))[:FILES_PER_MODULE]:
             chosen.add(f.id)
+    if repo_root is not None:
+        sources = _snapshot_sources(repo_root, report.meta.commit_sha, chosen | finding_files)
+        for path in finding_files & snippets.keys():
+            if snippets[path] != sources[path]:
+                raise ValueError(f"Evidence {path!r} differs from the analysed commit; analyse a clean checkout")
+    else:
+        sources = {path: snippets[path] for path in sorted(finding_files & snippets.keys())}
     tested = _test_stems(repo_root)
     blast = blast_radius(g, sorted(chosen), module_of)
     ui_files = [
@@ -342,7 +409,7 @@ def build_ui_bundle(
                 {"file_path": r.file, "start_line": r.start_line, "end_line": r.end_line,
                  "annotation": r.note or r.symbol or ""}
                 for r in f.evidence_refs
-                if r.file in snippets
+                if r.file in sources
             ],
         })
 
@@ -394,6 +461,18 @@ def build_ui_bundle(
     head, emphasis, lede = _headline(hs.overall, cycles, report.findings[0].title if report.findings else None)
     org, _, short = name.partition("/")
     meta = report.meta
+    inspections = {
+        fid: inspection.model_dump()
+        for fid, inspection in report.file_inspections.items()
+        if fid in chosen
+    }
+    if repo_root is not None:
+        for fid in sorted(chosen):
+            file = file_by_id[fid]
+            descriptor = SourceFile(fid, repo_root / fid, file.language, file.module, file.layer)
+            inspection = inspections.setdefault(fid, FileInspection(file_id=fid).model_dump())
+            inspection["symbols"] = [symbol.model_dump() for symbol in source_symbols(descriptor, sources[fid])]
+
     ui_report = {
         "meta": {
             "name": name,
@@ -404,7 +483,7 @@ def build_ui_bundle(
             "total_loc": meta.analyzed_loc,
             "total_files": meta.analyzed_files,
             "total_modules": meta.analyzed_modules,
-            "current_commit_sha": meta.commit_sha[:7],
+            "current_commit_sha": meta.commit_sha,
             "current_date": meta.generated_at[:10],
             "baseline_commit_sha": baseline_sha,
             "baseline_date": baseline_label,
@@ -436,14 +515,8 @@ def build_ui_bundle(
         "graph": {"modules": ui_modules, "files": ui_files, "edges": ui_edges},
         "findings": ui_findings,
         "snapshot_diff": diff,
-        "file_inspections": {
-            fid: insp.model_dump()
-            for fid, insp in report.file_inspections.items()
-            if fid in chosen
-        },
+        "file_inspections": inspections,
     }
-    cited = {r["file_path"] for f in ui_findings for r in f["evidence_refs"]}
-    ui_snippets = {path: snippets[path] for path in sorted(cited)}
     summary = {
         "slug": slug,
         "name": name,
@@ -456,7 +529,7 @@ def build_ui_bundle(
         "classification": classification,
         "classification_label": _CLASSIFICATION_LABEL[classification],
     }
-    return ui_report, ui_snippets, summary
+    return ui_report, sources, summary
 
 
 class RepoManifestEntry(BaseModel):
@@ -497,7 +570,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Convert an engine report into the checkGPT web bundle")
     parser.add_argument("--report", required=True, type=Path, help="native engine report.json")
     parser.add_argument("--snippets", required=True, type=Path, help="native engine code_snippets.json")
-    parser.add_argument("--repo-root", type=Path, default=None, help="analysed repository (for test-file detection)")
+    parser.add_argument("--repo-root", type=Path, default=None, help="analysed Git checkout (exports source at the report commit and detects tests)")
     parser.add_argument("--slug", required=True)
     parser.add_argument("--name", required=True, help="owner/repo display name")
     parser.add_argument("--description", default="")

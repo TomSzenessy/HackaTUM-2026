@@ -1,12 +1,12 @@
 # Interactive Web UI (`web/`)
 
-<!-- index: design | checkGPT editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. -->
+<!-- index: design | checkgtp editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. -->
 <!-- covers: web/src/** web/package.json web/vite.config.ts web/index.html web/tsconfig.json web/tsconfig.app.json web/tsconfig.node.json web/package-lock.json web/public/favicon.svg web/public/data/** web/scripts/** web/DESIGN.md -->
 
-`web/` is checkGPT's zero-backend single-page app: React 19 + Vite + strict
+`web/` is checkgtp's zero-backend single-page app: React 19 + Vite + strict
 TypeScript with a hand-written design system (`src/styles.css`, no UI framework)
-and a custom SVG architecture map. It started from the "Strata" interface design
-(rationale in [`web/DESIGN.md`](../../web/DESIGN.md)) and is renamed checkGPT.
+and a custom SVG architecture map. The Atlas is the default view. It applies both
+color schemes described in [the design guide](../design.md).
 It only reads static JSON from `web/public/data/`; there is no server and no key.
 
 ## Web data contract
@@ -21,10 +21,13 @@ The web app reads a smaller, presentation-shaped projection written by
   the 12 key files per module plus every cited file; module edges, co-change
   edges, and up to 400 file edges), ranked `findings` with 0–100 `impact_score`,
   and `snapshot_diff`.
-- `web/public/data/<slug>/code_snippets.json` — full source of every file a
-  finding cites, so every evidence line range resolves.
+- `web/public/data/<slug>/code_snippets.json` — original Git source at the
+  report commit for every Atlas file plus every evidence file. Fetched on first
+  file or case selection, cached per repository. Missing source in legacy bundles
+  displays an empty state. `file_inspections[file_id].symbols` lists class and
+  method definitions with inclusive, one-based line ranges.
 
-Regenerate one repository:
+Regenerate one repository from a clean checkout of the commit you want to analyse:
 
 ```bash
 .venv/bin/python -m engine.run --repo /path/to/Artemis --out /tmp/out/artemis --no-llm
@@ -35,21 +38,24 @@ Regenerate one repository:
 
 ## Routes and components
 
-Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/findings`, `/case/<finding>`, `/evolution`.
+Hash routes include `#/<repo>/atlas[/<module>]`, `/overview`, `/findings`,
+`/case/<finding>`, and `/evolution`. Atlas query parameters `file`, `symbol`,
+`finding`, `evidence` and `view=files` preserve selection in links and browser
+history. Legacy `/files/<file>` links continue to open the file in the Atlas.
 
 | File | Responsibility |
 |---|---|
 | `src/App.tsx` | Shell, route and `⌘K` wiring, document title. |
 | `src/components/Topbar.tsx` | Repository switcher and run receipt: commit, baseline, code surface, import-resolution coverage per language, model spend next to the whole-repo LLM baseline (tokens, € per read, context windows), runtime, determinism hash. |
-| `src/lib/data.ts` | Cached, de-duplicated loading of `repositories.json` and each repo bundle (respects `BASE_URL`, url-encodes the slug). `useRepoBundle` keys results by slug, so a slow earlier response never replaces the current repo and a render never shows the previous repo's bundle; failed requests are not cached. |
+| `src/lib/data.ts` | Loads reports and summaries. Source loads separately on demand. Both paths cache successful requests by repo slug and ignore stale responses after a repo switch. |
 | `src/main.tsx`, `src/types.ts` | Entry point that mounts `App`; TypeScript types of the web bundle (the `ui_export.py` projection). |
 | `src/lib/format.ts`, `src/lib/hooks.ts` | Category labels and shared formatting; element-size and media-query hooks. |
 | `src/lib/tokenize.ts` | Stateful whole-file tokenizer for the code viewer: block comments/Javadoc, regex literals, multi-line template strings and text blocks, hex/underscore numbers, `try/catch/readonly/type/as/...` keywords. |
 | `src/lib/contrast.ts` | WCAG contrast maths used by `contrast.test.ts`. |
-| `src/lib/validate.ts` | Runtime contract checks (`assertReport`, `assertSummaries`, `assertSnippets`): a file that parses but misses fields the views dereference raises `ContractError` and shows the error screen. |
+| `src/lib/validate.ts` | Runtime contract checks (`assertReport`, `assertSummaries`, `assertSnippets`): invalid reports show the error screen. Unavailable source can be retried inside the inspector. |
 | `src/lib/router.ts` | Hash router (`parseRoute`, `routeToHash`). |
 | `src/pages/OverviewPage.tsx` | Verdict headline, health instrument, dimension scores, top findings, map, diff teaser. |
-| `src/pages/AtlasPage.tsx` | Layered system plate; module dossier with its key files; file inspector with blast radius (transitive dependents, precomputed on the full graph), a map highlight toggle (#14), and File X-Ray sections (imports, callers, DuckDB-similar files, co-change partners, related repo docs) when `file_inspections` are present (#32). |
+| `src/pages/AtlasPage.tsx` | Module and file graphs, repository minimap, linked breadcrumb, source viewer and symbol picker. The file inspector retains blast radius and File X-Ray data. Findings highlight their affected graph elements and jump to selected evidence. |
 | `src/pages/FindingsPage.tsx` | Ranked findings index. |
 | `src/pages/CasePage.tsx` | Case file (`rank / findings.length`): deterministic facts, judge diagnosis, fix, affected-surface trace, cited source with exact lines. |
 | `src/pages/EvolutionPage.tsx` | Baseline vs current drift. |
@@ -69,7 +75,7 @@ Hash routes: `#/<repo>/overview`, `/atlas[/<module>]`, `/files[/<file>]`, `/find
 - Text tokens meet WCAG AA 4.5:1 on every paper surface (`--muted`, `--muted-2`, `--faint`, `--amber`, `--blue`, `--accent-deep`; accent-coloured text uses `--accent-deep`) and the code palette on `--code-bg`. Text on the dark panels uses cream at 0.58 alpha or more. `src/lib/contrast.test.ts` guards the tokens; `scripts/qa.mjs` audits computed colours on every rendered view.
 - `prefers-reduced-motion: reduce` zeroes CSS animation and transition durations globally; no JavaScript scroll uses smooth behaviour.
 - No horizontal page overflow at 375x667 and 1280x768 (checked per view by `qa.mjs`).
-- The case page highlights a finding's affected nodes and edges in the trace; Atlas finding links and the Findings index both navigate there. The map is SVG, not Cytoscape, so there is no instance to destroy or resize.
+- The case page and the Atlas highlight the relevant nodes, edges and cited lines. Cycle, rule break and co-change use distinct stroke patterns.
 
 ## Verification
 
@@ -78,7 +84,8 @@ cd web && npm ci
 npm test                      # Vitest (`vitest run`, config in vite.config.ts): format, router, tokenizer, contrast tokens, repo-switch race, CodeViewer
 npm run build                 # strict tsc --noEmit (app + node configs) && vite build; no tsbuildinfo, no chunk over 500 kB
 npx vite --port 4199 --strictPort                           # dev server (4100 is the default `npm run dev` port)
-QA_BASE=http://127.0.0.1:4199 QA_VIEWPORT=1280x768 node scripts/qa.mjs   # repeat with QA_VIEWPORT=375x667
+QA_BASE=http://127.0.0.1:4199 QA_VIEWPORT=1280x768 QA_THEME=light node scripts/qa.mjs
+QA_BASE=http://127.0.0.1:4199 QA_VIEWPORT=375x667 QA_THEME=dark node scripts/qa.mjs
 ```
 
 `qa.mjs` is data-driven: it reads `public/data/repositories.json` and each repo's

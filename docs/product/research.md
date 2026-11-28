@@ -42,6 +42,6 @@
 |---|---|
 | 500-warning linter dumps with no prioritization | Ruthless deterministic ranking via `Score = Severity × Reach (Fan-In) × Churn` showing only Top 5–10 findings |
 | Hallucinated LLM architecture reviews over raw code | 100% deterministic Stages 1–5 with SHA-256 `determinism_hash`; LLM receives ONLY Top 10 facts + exact line slices |
-| Disconnected graphs and source files | One-click traceability from finding → highlighted Cytoscape subgraph → auto-scrolled `file:start_line-end_line` code drawer |
+| Disconnected graphs and source files | A finding highlights the affected SVG graph and opens its proof in the source inspector. The Atlas also lets readers drill down from a module into a file and jump to a definition. |
 | Heavy live server setup for demos | Offline DuckDB engine exporting static `report.json` + `code_snippets.json` with zero live backend at demo time |
 | No visibility into post-AI architectural drift | Built-in Pre- vs. Post-March 2025 Snapshot Diff classifying **Healthy Evolution** vs. **AI-Induced Decay** |

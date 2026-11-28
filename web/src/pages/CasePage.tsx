@@ -11,6 +11,7 @@ import {
   SparkIcon,
 } from '../components/Icons'
 import { CategoryTag, Delta, SeverityMark } from '../components/Primitives'
+import { useSource } from '../lib/data'
 import {
   basename,
   cn,
@@ -26,10 +27,11 @@ interface CasePageProps {
 }
 
 export function CasePage({ bundle, findingId, navigate }: CasePageProps) {
-  const { report, summary, snippets } = bundle
+  const { report, summary } = bundle
   const foundIndex = report.findings.findIndex((finding) => finding.id === findingId)
   const finding = report.findings[foundIndex]
   const [activeEvidence, setActiveEvidence] = useState(0)
+  const source = useSource(bundle, finding?.evidence_refs[activeEvidence]?.file_path)
 
   const previous = useMemo(
     () => (foundIndex > 0 ? report.findings[foundIndex - 1] : null),
@@ -212,6 +214,8 @@ export function CasePage({ bundle, findingId, navigate }: CasePageProps) {
                   repo: summary.slug,
                   name: 'atlas',
                   moduleId: firstModuleId,
+                  findingId,
+                  evidenceIndex: activeEvidence,
                 })
               }
             >
@@ -232,14 +236,19 @@ export function CasePage({ bundle, findingId, navigate }: CasePageProps) {
                 repo: summary.slug,
                 name: 'atlas',
                 moduleId: firstModuleId,
+                findingId,
+                evidenceIndex: activeEvidence,
               })
             }
           />
           <CodeViewer
             refs={finding.evidence_refs}
-            snippets={snippets}
+            snippets={source.snippets}
             activeIndex={activeEvidence}
             onSelect={setActiveEvidence}
+            loading={source.loading}
+            error={source.error}
+            onRetry={source.retry}
           />
         </div>
       </div>

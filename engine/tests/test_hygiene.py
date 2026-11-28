@@ -61,6 +61,12 @@ def test_shipped_bundle_evidence_and_ids_resolve(slug: str) -> None:
     nodes = {m["id"] for m in graph["modules"]} | {f["id"] for f in graph["files"]}
     edges = {e["id"] for e in graph["edges"]}
     assert report["findings"]
+    assert {file["path"] for file in graph["files"]} <= snippets.keys()
+    assert set(report["file_inspections"]) == {file["id"] for file in graph["files"]}
+    for path, inspection in report["file_inspections"].items():
+        lines = snippets[path].splitlines()
+        for symbol in inspection["symbols"]:
+            assert 1 <= symbol["start_line"] <= symbol["end_line"] <= len(lines), (path, symbol)
     for finding in report["findings"]:
         assert set(finding["affected_node_ids"]) <= nodes
         assert set(finding["affected_edge_ids"]) <= edges
@@ -79,6 +85,24 @@ def test_blast_radius_is_transitive() -> None:
     graph = SimpleNamespace(edges=[edge("b1", "a1"), edge("c1", "b1"), edge("d1", "c1"), edge("a1", "d1")], files=files)
     radius = blast_radius(graph, ["a1"], lambda m: m)["a1"]
     assert radius == {"files": 3, "direct": 1, "modules": ["m:b", "m:c", "m:d"]}
+
+
+def test_keycloak_source_matches_only_public_pem_delimiters() -> None:
+    from tools.kit.core import code_secret_matches
+
+    pem_utils = "common/src/main/java/org/keycloak/common/util/PemUtils.java"
+    delimiters = {
+        f'public static final String {action}{suffix.replace(" ", "_")}_PRIVATE_KEY = '
+        f'"-----{action}{suffix} PRIVATE KEY-----";'
+        for action in ("BEGIN", "END")
+        for suffix in ("", " RSA")
+    }
+    snippets = json.loads((DATA / "keycloak" / "code_snippets.json").read_text(encoding="utf-8"))
+    if pem_utils in snippets:
+        snippets[pem_utils] = "\n".join(
+            line for line in snippets[pem_utils].splitlines() if line.strip() not in delimiters
+        )
+    assert not code_secret_matches(json.dumps(snippets, ensure_ascii=False))
 
 
 def test_manifest_entry_rejects_bad_rows(tmp_path: Path) -> None:

@@ -36,7 +36,8 @@ async function check(name, fn) {
 }
 
 const browser = await chromium.launch()
-const context = await browser.newContext({ viewport: { width, height } })
+const theme = process.env.QA_THEME ?? 'light'
+const context = await browser.newContext({ viewport: { width, height }, colorScheme: theme })
 const page = await context.newPage()
 page.on('console', (msg) => {
   if (msg.type() === 'error') consoleErrors.push(`console: ${msg.text()}`)
@@ -207,19 +208,80 @@ await check('toggle controls expose aria-pressed', async () => {
   if (!state.length || state.some((value) => value === null)) throw new Error(`aria-pressed missing: ${state}`)
 })
 
-await check('atlas: finding link opens its case with highlighted nodes', async () => {
+await check('atlas: finding link shows related code and preserves its full case', async () => {
   await open(`${first.slug}/atlas`)
-  const owner = firstReport.findings.find((f) => f.affected_node_ids.includes(firstModule.id)) ?? null
-  const moduleWithFinding = owner
-    ? firstModule
-    : firstReport.graph.modules.find((m) => firstReport.findings.some((f) => f.affected_node_ids.includes(m.id)))
-  if (!moduleWithFinding) return
-  await page.locator('.arch-node', { hasText: moduleWithFinding.name }).first().click()
-  await page.waitForTimeout(250)
-  await page.locator('.module-related__row').first().click()
-  await page.waitForTimeout(400)
-  if (!page.url().includes('/case/')) throw new Error(`did not navigate to a case: ${page.url()}`)
+  const finding = firstReport.findings.find((f) => f.affected_edge_ids.some((id) => id.startsWith('mod:')))
+  if (!finding) throw new Error('demo repository has no cross-module finding')
+  const moduleWithFinding = firstReport.graph.modules.find((m) => finding.affected_node_ids.includes(m.id))
+  await page.locator(`.arch-node[data-module-id=${JSON.stringify(moduleWithFinding.id)}]`).press('Enter')
+  await page.waitForFunction(() => document.activeElement?.matches('.atlas-stage'))
+  await page.locator('.module-related__row', { hasText: finding.title }).click()
+  await page.locator('.atlas-finding').waitFor()
+  await page.locator('.atlas-source .code-line.is-first-evidence').waitFor()
+  await page.locator('.arch-edge.is-focused').first().waitFor({ state: 'attached' })
+  if (!page.url().includes('finding=')) throw new Error('finding selection missing from link')
+  await page.getByRole('button', { name: 'Open case' }).click()
+  await page.locator('.case-page').waitFor()
   if (!(await page.locator('.trace-group').count())) throw new Error('no highlighted trace on case')
+})
+
+for (const { slug } of repositories) {
+  await check(`${slug}: drill down to a definition and restore selection via URL/history`, async () => {
+    const report = reports.get(slug)
+    const file = report.graph.files.find((f) =>
+      report.file_inspections?.[f.id]?.symbols?.some((symbol) => symbol.kind === 'method')
+    )
+    if (!file) throw new Error('no visible file has a method definition')
+    const symbol = report.file_inspections[file.id].symbols.find(({ kind }) => kind === 'method')
+    const module = report.graph.modules.find(({ id }) => id === file.module_id)
+    const sourceRequests = []
+    const observe = (request) => {
+      if (request.url().includes('code_snippets.json')) sourceRequests.push(request.url())
+    }
+    page.on('request', observe)
+    try {
+      await open(`${slug}/atlas`)
+      if (sourceRequests.length) throw new Error('source was fetched from the module overview')
+      const moduleIds = new Set(report.graph.modules.map(({ id }) => id))
+      const expectedEdges = report.graph.edges.filter(({ source_id, target_id }) =>
+        moduleIds.has(source_id) && moduleIds.has(target_id),
+      ).length
+      if (await page.locator('.arch-edge__line[marker-end]').count() !== expectedEdges) {
+        throw new Error('directed module edges are missing from the graph')
+      }
+      await page.locator(`.arch-node[data-module-id=${JSON.stringify(module.id)}]`).click()
+      await page.locator('button.file-card').filter({ has: page.locator('.file-card__name').and(page.locator(`[title=${JSON.stringify(file.path)}]`)) }).click()
+      const select = page.getByLabel('Jump to a definition')
+      const value = `${symbol.kind}:${symbol.start_line}:${symbol.end_line}:${symbol.name}`
+      await select.selectOption(value)
+      const range = page.locator(`.code-line.is-first-evidence[data-line="${symbol.start_line}"]`)
+      await range.waitFor()
+      if (!(await range.textContent()).includes('definition')) throw new Error('definition is not marked')
+      const saved = page.url()
+      await page.reload()
+      await range.waitFor()
+      if (await select.inputValue() !== value) throw new Error('reload lost the definition')
+      await select.selectOption('')
+      await page.goBack()
+      await range.waitFor()
+      if (page.url() !== saved) throw new Error('back did not restore definition URL')
+      if ((await pageMetrics()).sw > width) throw new Error('file view overflows the page')
+      await page.screenshot({ path: join(outDir, `${width}-${theme}-${slug}-definition.png`), fullPage: true })
+    } finally {
+      page.off('request', observe)
+    }
+  })
+}
+
+await check('theme switch keeps Atlas route and persists on reload', async () => {
+  const hash = page.url().split('#')[1]
+  const targetTheme = theme === 'light' ? 'dark' : 'light'
+  await page.getByRole('button', { name: 'Dark mode' }).press('Enter')
+  await page.waitForFunction((next) => document.documentElement.dataset.theme === next, targetTheme)
+  if (page.url().split('#')[1] !== hash) throw new Error('theme toggle navigated away')
+  await page.reload()
+  if (await page.locator('html').getAttribute('data-theme') !== targetTheme) throw new Error('theme preference lost on reload')
+  await page.getByRole('button', { name: 'Dark mode' }).press('Enter')
 })
 
 await check('command palette: search and navigate', async () => {

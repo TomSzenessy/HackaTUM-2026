@@ -3,10 +3,24 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f2efe7" />
+    <meta name="theme-color" content="#f8fafc" />
+    <script>
+      (() => {
+        let theme;
+        try {
+          theme = localStorage.getItem('checkgtp-theme');
+        } catch {}
+        if (theme !== 'light' && theme !== 'dark') {
+          theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        document.documentElement.dataset.theme = theme;
+        document.querySelector('meta[name="theme-color"]').content =
+          theme === 'dark' ? '#0f1418' : '#f8fafc';
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="description" content="checkGPT — read the shape of your codebase. Deterministic architecture intelligence for senior engineers." />
-    <title>checkGPT — Architecture Intelligence</title>
+    <meta name="description" content="checkgtp — read the shape of your codebase. Deterministic architecture intelligence for senior engineers." />
+    <title>checkgtp — Architecture Intelligence</title>
   </head>
   <body>
     <div id="root"></div>

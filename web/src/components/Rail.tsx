@@ -15,8 +15,8 @@ interface RailProps {
 }
 
 const items = [
-  { name: 'overview' as const, label: 'Overview', icon: OverviewIcon },
   { name: 'atlas' as const, label: 'Atlas', icon: AtlasIcon },
+  { name: 'overview' as const, label: 'Overview', icon: OverviewIcon },
   { name: 'findings' as const, label: 'Findings', icon: FindingsIcon },
   { name: 'evolution' as const, label: 'Evolution', icon: EvolutionIcon },
 ]
@@ -27,11 +27,11 @@ export function Rail({ route, navigate, findingCount }: RailProps) {
       <button
         type="button"
         className="rail-brand"
-        aria-label="checkGPT — overview"
-        onClick={() => navigate({ repo: route.repo, name: 'overview' })}
+        aria-label="checkgtp — atlas"
+        onClick={() => navigate({ repo: route.repo, name: 'atlas' })}
       >
         <LogoMark />
-        <span className="rail-wordmark">checkGPT</span>
+        <span className="rail-wordmark">checkgtp</span>
       </button>
 
       <nav className="rail-nav">
@@ -39,7 +39,7 @@ export function Rail({ route, navigate, findingCount }: RailProps) {
           const active =
             item.name === 'findings'
               ? route.name === 'findings' || route.name === 'finding'
-              : route.name === item.name
+              : route.name === item.name || (item.name === 'atlas' && route.name === 'files')
           const Icon = item.icon
           return (
             <button

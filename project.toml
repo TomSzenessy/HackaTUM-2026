@@ -88,6 +88,11 @@ local_skills = ["product-kickoff", "stack-foundation", "ux-quality", "experiment
 #   severity = "advisory"
 #   reason = "generated docs link to build output that exists only in CI"
 
+[checks.file-hygiene]
+allow_paths = [
+  { glob = "web/public/data/keycloak/code_snippets.json", reason = "Pinned public Keycloak source contains PEM delimiter constants in PemUtils.java. The engine bundle test re-scans the bundle with only those exact declarations excluded." },
+]
+
 [budgets]
 # Byte limits (~4 bytes/token) for files agents load often; make check enforces.
 "AGENTS.md" = 7500
@@ -229,7 +234,8 @@ path = "web"
 kind = "web"
 owner = "TomSzenessy"
 status = "active"
-quality_oracle = "Strict TypeScript compile + Vite production bundle plus live interactive verification of graph overlays, Top 10 findings, code viewer drawer, and Pre/Post-March 2025 diff"
+quality_oracle = "TypeScript build and browser verification of Atlas drill-down, source evidence, light and dark themes, findings and snapshot evolution"
+extra_paths = ["design_ideas"]
 setup = [["npm", "ci", "--ignore-scripts"]]
 verification = [["npm", "run", "build"]]
 

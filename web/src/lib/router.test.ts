@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest'
 import { parseRoute, routeToHash } from './router'
 
 describe('router', () => {
-  it('defaults to the first repo overview', () => {
-    expect(parseRoute('')).toEqual({ repo: 'artemis', name: 'overview' })
-    expect(parseRoute('#/keycloak')).toEqual({ repo: 'keycloak', name: 'overview' })
+  it('defaults to the first repo atlas', () => {
+    expect(parseRoute('')).toEqual({ repo: 'artemis', name: 'atlas' })
+    expect(parseRoute('#/keycloak')).toEqual({ repo: 'keycloak', name: 'atlas' })
   })
 
   it('parses the main views', () => {
@@ -27,5 +27,22 @@ describe('router', () => {
 
   it('falls back to overview for unknown sections', () => {
     expect(parseRoute('#/artemis/nonsense')).toEqual({ repo: 'artemis', name: 'overview' })
+  })
+
+  it('round-trips exact file, symbol and finding references through an Atlas URL', () => {
+    const route = {
+      repo: 'artemis',
+      name: 'atlas',
+      moduleId: 'java:core/account',
+      fileId: 'accounts/Find+Update #1?.tsx',
+      symbolId: 'method:12:15:foo & bar',
+      atlasView: 'files',
+      findingId: 'finding/1',
+      evidenceIndex: 2,
+    } as const
+    expect(parseRoute(routeToHash(route))).toEqual(route)
+    expect(parseRoute('#/artemis/atlas/a%?evidence=bad')).toEqual({
+      repo: 'artemis', name: 'atlas', moduleId: 'a%',
+    })
   })
 })

@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react'
-import type { RepoBundle, RepoSummary } from '../types'
+import type { CodeSnippets, RepoBundle, RepoSummary } from '../types'
 import { assertReport, assertSnippets, assertSummaries } from './validate'
 
 const bundleCache = new Map<string, RepoBundle>()
 const inFlight = new Map<string, Promise<RepoBundle>>()
+const sourceCache = new Map<string, CodeSnippets>()
+const sourceRequests = new Map<string, Promise<CodeSnippets>>()
+const emptySnippets: CodeSnippets = {}
 
 const base = import.meta.env.BASE_URL
 
@@ -55,16 +58,14 @@ export async function loadBundle(slug: string): Promise<RepoBundle> {
 
   const request = Promise.all([
     fetchJson<RepoBundle['report']>(`data/${encodeURIComponent(slug)}/report.json`),
-    fetchJson<RepoBundle['snippets']>(`data/${encodeURIComponent(slug)}/code_snippets.json`),
     fetchJson<RepoSummary[]>('data/repositories.json'),
   ])
-    .then(([report, snippets, summaries]) => {
+    .then(([report, summaries]) => {
       assertReport(report)
-      assertSnippets(snippets)
       assertSummaries(summaries)
       const summary = summaries.find((item) => item.slug === slug)
       if (!summary) throw new Error(`Unknown repository: ${slug}`)
-      const bundle = { report, snippets, summary }
+      const bundle = { report, snippets: emptySnippets, summary }
       bundleCache.set(slug, bundle)
       return bundle
     })
@@ -81,6 +82,53 @@ export async function loadBundle(slug: string): Promise<RepoBundle> {
 export function resetBundleCache(): void {
   bundleCache.clear()
   inFlight.clear()
+  sourceCache.clear()
+  sourceRequests.clear()
+}
+
+function loadSource(slug: string) {
+  const active = sourceRequests.get(slug)
+  if (active) return active
+  const request = fetchJson<CodeSnippets>(`data/${encodeURIComponent(slug)}/code_snippets.json`)
+    .then((snippets) => {
+      assertSnippets(snippets)
+      sourceCache.set(slug, snippets)
+      return snippets
+    })
+    .finally(() => sourceRequests.delete(slug))
+  sourceRequests.set(slug, request)
+  return request
+}
+
+/** Fetch source only when an inspector needs it. Keep graph and findings usable if it fails. */
+export function useSource(bundle: RepoBundle, filePath?: string) {
+  const slug = bundle.summary.slug
+  const provided = filePath !== undefined && Object.hasOwn(bundle.snippets, filePath)
+  const enabled = Boolean(filePath) && !provided
+  const [attempt, setAttempt] = useState(0)
+  const [result, setResult] = useState<{ slug: string; error: string | null }>()
+  const cached = sourceCache.get(slug)
+  const error = enabled && !cached && result?.slug === slug ? result.error : null
+
+  useEffect(() => {
+    if (!enabled || sourceCache.has(slug)) return
+    let alive = true
+    loadSource(slug).then(
+      () => { if (alive) setResult({ slug, error: null }) },
+      (cause: Error) => { if (alive) setResult({ slug, error: cause.message }) },
+    )
+    return () => { alive = false }
+  }, [slug, enabled, attempt])
+
+  return {
+    snippets: provided ? bundle.snippets : cached ?? bundle.snippets,
+    loading: enabled && !cached && !error,
+    error,
+    retry: () => {
+      setResult(undefined)
+      setAttempt((value) => value + 1)
+    },
+  }
 }
 
 interface BundleState {

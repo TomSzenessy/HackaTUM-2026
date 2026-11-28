@@ -6,7 +6,7 @@ export class ContractError extends Error {}
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 
 function need(condition: boolean, what: string): void {
-  if (!condition) throw new ContractError(`Snapshot does not match the checkGPT contract: ${what}`)
+  if (!condition) throw new ContractError(`Snapshot does not match the checkgtp contract: ${what}`)
 }
 
 /** Checks the fields every view dereferences, so a partial file shows the error screen, not a crash. */

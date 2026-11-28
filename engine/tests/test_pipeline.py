@@ -189,6 +189,10 @@ def test_ui_bundle_contract_from_real_run(tmp_path: Path) -> None:
     assert cli_main(["--repo", str(repo), "--out", str(out), "--no-llm"]) == 0
     report = ArchitectureReport.model_validate_json((out / "report.json").read_text())
     snippets = json.loads((out / "code_snippets.json").read_text())
+    file = "src/main/webapp/app/shared/format.ts"
+    assert file not in snippets
+    original_source = (repo / file).read_text()
+    (repo / file).write_text("// uncommitted local edit\n")
     ui, ui_snippets, summary = build_ui_bundle(
         report, snippets, slug="demo", name="acme/demo", description="d", repo_root=repo
     )
@@ -196,6 +200,12 @@ def test_ui_bundle_contract_from_real_run(tmp_path: Path) -> None:
     edge_ids = {e["id"] for e in ui["graph"]["edges"]}
     module_ids = {m["id"] for m in ui["graph"]["modules"]}
     assert ui["findings"], "real run must produce findings"
+    assert {f["path"] for f in ui["graph"]["files"]} <= ui_snippets.keys()
+    assert ui_snippets[file] == original_source
+    assert set(ui["file_inspections"]) == {f["id"] for f in ui["graph"]["files"]}
+    assert ui["file_inspections"][file]["symbols"] == [
+        {"name": "fmt", "kind": "method", "start_line": 1, "end_line": 1, "loc": 1}
+    ]
     assert {f["module_id"] for f in ui["graph"]["files"]} <= module_ids
     for e in ui["graph"]["edges"]:
         assert e["source_id"] in node_ids and e["target_id"] in node_ids

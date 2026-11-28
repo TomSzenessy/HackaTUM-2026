@@ -57,11 +57,18 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run --repo /path/to/Artemis \
 |---|---|---|
 | `--report PATH` | required | Native `report.json` written by `engine.run`. |
 | `--snippets PATH` | required | Native `code_snippets.json` written by `engine.run`. |
-| `--repo-root PATH` | none | Analysed repository, used for test-file detection. |
+| `--repo-root PATH` | none | Analysed Git checkout. Exports source at the report commit and detects test files. |
 | `--slug SLUG` | required | Bundle directory name and switcher key. |
 | `--name OWNER/REPO` | required | Display name. |
 | `--description TEXT` | `""` | Short description shown in the switcher. |
 | `--out PATH` | required | Web data root, e.g. `web/public/data`; writes `<out>/<slug>/` and updates `repositories.json`. |
+
+Run analysis on a clean checkout so findings and symbols describe the recorded
+commit. With `--repo-root`, the web exporter reads the original Git blobs for
+every displayed file and referenced finding from that commit, indexes all
+recognised classes and methods in the displayed files, and rejects
+missing blobs or evidence text that disagrees with Git. Without a checkout,
+the export retains only the finding source in the native snippet input.
 
 ### `python -m engine.pr_check` (PR mode; `engine/pr_check.py`)
 

@@ -1,55 +1,38 @@
 # Visual direction and UX design
 
-<!-- index: design | Visual direction, design tokens, and UX principles for checkGPT | Designing, modifying, or reviewing any UI surface. -->
-<!-- covers: web/src/styles.css web/src/components/** web/src/pages/** -->
+<!-- index: design | Visual direction, design tokens, and UX principles for checkgtp | Designing, modifying, or reviewing any UI surface. -->
+<!-- covers: web/src/styles.css web/src/atlas.css web/src/components/** web/src/pages/** design_ideas/** -->
 
-## Aesthetic direction
+The checkgtp Atlas puts the architecture graph beside the file or finding
+inspector. The high-level graph is the entry point. Selecting a module reveals
+its key files and their connections. A file opens its original source, and
+the symbol picker jumps to an indexed declaration. The breadcrumb and repository
+minimap give readers a way back from every level. On a narrow display the
+minimap can collapse, and a selected source or finding appears before the graph.
 
-**Swiss editorial technical archive.** checkGPT reads like a technical journal,
-not a SaaS dashboard: warm paper, ink, one vermilion signal colour, an
-instrument-serif display face, and Geist / Geist Mono for data. Flat panels,
-hairline rules, no gradients, no glow, no card soup. The full four-round
-designer/critic loop that produced this direction (originally named "Strata")
-lives in [`web/DESIGN.md`](../web/DESIGN.md).
-
-Non-negotiables:
-
-1. Understand the system in 60 seconds (verdict headline, health instrument, layered plate).
-2. Finding → map → exact source with zero friction (case file puts the cited line next to the claim).
-3. Progressive disclosure: deterministic facts first, judge diagnosis second, fix third.
+The [dark sketch](../design_ideas/architecture_graph_inspector.html) inspired
+the near-black surfaces and colored layers. Light mode uses cool slate surfaces
+and deeper versions of the same module colors. The historical editorial design
+is recorded in [the web design notes](../web/DESIGN.md).
 
 ## Design tokens
 
-Defined once as CSS custom properties in the `:root` block at the top of
-`web/src/styles.css`; this table lists the colour and type tokens with their
-real values. The contrast guard is `web/src/lib/contrast.test.ts`.
+`web/src/styles.css` defines light and dark values for the same CSS custom
+properties. An explicit preference is kept locally. The system preference
+provides the initial value. The source panel uses a stable dark code palette in
+both modes.
 
-| Role | Token | Value | Usage |
-|---|---|---|---|
-| Paper | `--paper` · `--paper-raised` · `--paper-soft` · `--paper-deep` | `#F2EFE7` · `#F8F5EE` · `#ECE7DC` · `#E4DED1` | Page, raised panels, plates, deep wells |
-| Ink | `--ink` · `--ink-soft` | `#141510` · `#292A23` | Primary text and dark-on-light emphasis |
-| Muted text | `--muted` · `--muted-2` · `--faint` | `#5F5B51` · `#625E55` · `#656058` | Secondary text (AA 4.5:1 on every paper surface) |
-| Lines | `--line` · `--line-strong` | `rgba(20,21,16,0.13)` · `rgba(20,21,16,0.26)` | Hairline rules |
-| Signal | `--accent` · `--accent-deep` · `--accent-soft` · `--accent-wash` | `#E6532D` · `#AC381A` · `#F1D9CE` · `#F7E8E0` | Cycles, layer breaks, critical severity; accent-coloured text uses `--accent-deep` |
-| Healthy | `--moss` · `--moss-light` · `--moss-soft` | `#335D46` · `#9FBF9A` · `#DCE7D8` | Improvements, healthy scores |
-| Hidden coupling | `--blue` · `--blue-soft` | `#3B5DB3` · `#DBE2F4` | Git co-change edges |
-| Caution | `--amber` (`--aurum` is defined but no rule uses it) | `#825913` (`#D8B26B`) | High severity and warnings |
-| Dark panels | `--rail` · `--rail-soft` · `--code-bg` · `--code-bg-2` · `--cream` | `#151610` · `#20211A` · `#171812` · `#11120D` · `#F4F0E7` | Navigation rail, code viewer, text on dark |
-| Type | `--font-serif` · `--font-sans` · `--font-mono` | Instrument Serif · Geist Sans · Geist Mono | Display, interface, evidence |
-| Geometry | `--radius` · `--rail-w` · `--topbar-h` · `--page-x` · `--ease` · `--ease-in-out` | `3px` · `76px` · `64px` · `40px` · cubic-bezier curves | Corners, rail and top bar sizes, page gutter (responsive overrides in media queries), motion |
+| Role | Tokens or treatment |
+|---|---|
+| Canvas and panels | `--paper`, `--paper-raised`, `--paper-soft`, `--paper-deep` |
+| Text and dividers | `--ink`, `--muted`, `--line`, `--line-strong` |
+| Module bands | UI in amber, API in violet, core in blue, data in green |
+| Dependencies | Directed import arrows, width scaled to import count |
+| Findings | Long dashes for cycles, dash-dot for rule breaks, dots for co-change; warning markers and textual labels accompany color |
+| Type | Geist for the Atlas interface, Geist Mono for code and metrics, Instrument Serif for the editorial views |
 
-Corners are 3 px (`--radius`) with 2–4 px allowed on small controls; hover is quiet;
-numbers are tabular.
-
-## Architecture map
-
-Four horizontal bands, top to bottom: surface (frontend) → interface
-(controller) → domain (service) → data (repository). Normal imports recede;
-cycles are vermilion dashes, layer breaks solid vermilion, co-change cobalt
-dots. The engine caps the plate at 28 modules and folds the rest into one
-"+N smaller" node per band so the plate stays legible on 300k+ LOC systems.
-
-## Accessibility
-
-Nodes and findings are keyboard focusable, the map honours
-`prefers-reduced-motion`, and text tokens target WCAG AA contrast on paper.
+Source highlights identify a cited range or selected definition. Finding panels
+show measured facts, diagnosis and a suggested fix. Module and file nodes are
+native buttons and the symbol picker is a labelled select. The graph scrolls
+within its own bounds, including on mobile. Reduced motion and color contrast
+are checked in the browser suite.

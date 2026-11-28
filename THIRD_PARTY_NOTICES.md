@@ -92,3 +92,15 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Atlas demo source snapshots
+
+The Atlas displays original source for a selection of files in each public
+repository. The source is stored as text in `code_snippets.json` and retains its
+upstream license. Each bundle includes the upstream license text.
+
+| Upstream snapshot | License |
+| --- | --- |
+| [Artemis at d8fc451](https://github.com/ls1intum/Artemis/tree/d8fc4519563de28366e80edd77d2020a2c7a5157) | [MIT, TUM Applied Education Technologies](web/public/data/artemis/LICENSE.txt) |
+| [Cal.com at ae027bb](https://github.com/calcom/cal.com/tree/ae027bb70e694e2d2c44569f398d6cbcee0389b1) | [MIT, Cal.com, Inc.](web/public/data/calcom/LICENSE.txt) |
+| [Keycloak at 94ec569](https://github.com/keycloak/keycloak/tree/94ec569eb1fb59aa79f5a2dbd5d55621c9436717) | [Apache License 2.0](web/public/data/keycloak/LICENSE.txt) |

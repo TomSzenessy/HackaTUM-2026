@@ -263,4 +263,7 @@ export interface Route {
   findingId?: string
   moduleId?: string
   fileId?: string
+  symbolId?: string
+  atlasView?: 'modules' | 'files'
+  evidenceIndex?: number
 }

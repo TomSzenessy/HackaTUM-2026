@@ -405,9 +405,10 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
     )
 
 
-def parse_source_file(sf: SourceFile) -> ParsedFile:
-    """Parse a single Java or TypeScript/TSX file deterministically."""
-    raw_bytes = sf.abs_path.read_bytes()
+def parse_source_file(sf: SourceFile, *, raw_bytes: bytes | None = None) -> ParsedFile:
+    """Parse a Java or TypeScript/TSX source file, optionally from its original Git blob."""
+    if raw_bytes is None:
+        raw_bytes = sf.abs_path.read_bytes()
     text = raw_bytes.decode("utf-8", errors="replace")
     if sf.language == "java":
         return _parse_java(sf, raw_bytes, text)
