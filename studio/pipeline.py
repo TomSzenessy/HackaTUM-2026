@@ -1,6 +1,9 @@
 """One run, from a GitHub link (or a local clone) to the data the page renders.
 
     python -m studio.pipeline https://github.com/owner/repo     clone and analyse
+    python -m studio.pipeline https://github.com/owner/repo --ref v1.2.0
+                                                                analyse an earlier commit, tag or branch (also: a
+                                                                .../tree/<ref> or .../commit/<sha> link)
     python -m studio.pipeline --add /path/to/clone              analyse an existing local clone
     python -m studio.pipeline --known                           re-analyse every repository already imported
 
@@ -33,8 +36,14 @@ HOME = Path(__file__).resolve().parent
 DATA = HOME / "data"
 REPOS = HOME / "repos"
 REGISTRY = api.CACHE / "repos.json"
-GITHUB = re.compile(r"^(?:https://)?github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$")
-GIT_SAFE = ["-c", "protocol.file.allow=never", "-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null"]
+GITHUB = re.compile(r"^(?:https://)?github\.com/([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?"
+                    r"(?:/(?:tree|commit|releases/tag)/([^\s?#]{1,200}?))?/?(?:[?#]\S*)?$")
+# A commit, tag or branch as a person types it: no leading dash (never read as a git option), no "..", no ref syntax like @{ or ^.
+REF = re.compile(r"^(?!-)(?!.*\.\.)[A-Za-z0-9._/+-]{1,200}$")
+REMOTE = "https://github.com/{owner}/{name}.git"
+HISTORY_LOCKS = defaultdict(threading.Lock)
+HISTORY_GUARD = threading.Lock()
+GIT_SAFE =["-c", "protocol.file.allow=never", "-c", "core.symlinks=false", "-c", "core.hooksPath=/dev/null"]
 NOISE = re.compile(r"^\s*(import\s|package\s|export\s+\*\s+from|\}\s*from\s|from\s+[\w.]+\s+import\s|#include\s|using\s+[\w.]+;|require(_relative)?\s)")
 MIN_FILES = 3           # below this there is no structure to judge
 MIN_EMBEDDED = 20       # below this a meaning map says nothing
@@ -136,30 +145,122 @@ def slugify(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "repo"
 
 
-def parse_url(url):
+def parse_link(url):
+    """(owner, name, ref) of a GitHub link; ref is set for .../tree/<ref>, .../commit/<sha> and .../releases/tag/<tag>."""
     m = GITHUB.match((url or "").strip())
     if not m or m[2] in (".", ".."):
         raise ValueError("Paste a GitHub repository link such as https://github.com/owner/name")
-    return m[1], m[2]
+    return m[1], m[2], check_ref(m[3]) if m[3] else None
+
+
+def parse_url(url):
+    return parse_link(url)[:2]
+
+
+def check_ref(ref):
+    """A commit, tag or branch name that is safe to hand to git, or ValueError."""
+    ref = str(ref or "").strip()
+    if not REF.match(ref) or ref.endswith((".lock", "/")):
+        raise ValueError("Give a commit, tag or branch, such as 3f2c1ab, v1.2.0 or main.")
+    return ref
+
+
+def _git_env():
+    return {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
+
+
+def history_mirror(url):
+    """A bare clone with every commit, branch and tag of the repository but no file contents (`--filter=tree:0`).
+
+    It is small even for large repositories, answers "which commits exist and when" without the network, and is
+    refreshed on every call. A refresh that fails keeps the copy that is there."""
+    owner, name, _ = parse_link(url)
+    target = api.CACHE / "history" / f"{slugify(owner)}--{slugify(name)}.git"
+    with HISTORY_GUARD:
+        lock = HISTORY_LOCKS[str(target)]
+    with lock:
+        fetch = ["git", *GIT_SAFE, "-C", str(target), "fetch", "--quiet", "--force", "--prune", "--filter=tree:0", "origin",
+                 "+refs/heads/*:refs/heads/*", "+refs/tags/*:refs/tags/*"]
+        if (target / "HEAD").is_file():
+            try:
+                subprocess.run(fetch, capture_output=True, env=_git_env(), timeout=900)
+            except subprocess.TimeoutExpired:
+                pass  # offline or slow: the earlier copy still answers
+            return target
+        shutil.rmtree(target, ignore_errors=True)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            proc = subprocess.run(["git", *GIT_SAFE, "clone", "--quiet", "--bare", "--filter=tree:0", "--", REMOTE.format(owner=owner, name=name),
+                                   str(target)], capture_output=True, text=True, errors="replace", env=_git_env(), timeout=900)
+        except subprocess.TimeoutExpired:
+            proc = subprocess.CompletedProcess([], 1, "", "timed out after 15 minutes")
+        if proc.returncode:
+            shutil.rmtree(target, ignore_errors=True)
+            raise RuntimeError(f"GitHub did not give the history of {owner}/{name}: is the link right and the repository public? "
+                               + proc.stderr.strip()[-200:])
+    return target
+
+
+def timeline(url, max_tags=40, marked_tags=1000):
+    """Commits per month on the default branch, with the newest commit of each month, plus the newest tags.
+    Months carry the names of up to `marked_tags` tags; the list of tags holds the newest `max_tags`."""
+    owner, name, _ = parse_link(url)
+    root = history_mirror(url)
+    months = {}
+    rows = try_git(root, "log", "--first-parent", "--format=%H%x09%cs%x09%s", "HEAD").splitlines()
+    for row in rows:  # newest first: the first commit seen in a month is its last one
+        sha, day, subject = (row.split("\t", 2) + ["", ""])[:3]
+        month = months.setdefault(day[:7], {"month": day[:7], "commits": 0, "sha": sha, "date": day, "subject": subject[:120], "tags": []})
+        month["commits"] += 1
+    tags = []
+    for row in try_git(root, "for-each-ref", "--sort=-creatordate", f"--count={marked_tags}",
+                       "--format=%(refname:short)%09%(objectname)%09%(*objectname)%09%(creatordate:short)", "refs/tags").splitlines():
+        tag, obj, peeled, day = (row.split("\t") + ["", "", ""])[:4]
+        if len(tags) < max_tags:
+            tags.append({"name": tag, "sha": peeled or obj, "date": day})
+        if day[:7] in months:
+            months[day[:7]]["tags"].append(tag)
+    head = rows[0].split("\t", 2) if rows else ["", "", ""]
+    return {"repo": f"{owner}/{name}", "branch": try_git(root, "symbolic-ref", "--short", "HEAD") or None, "commits": len(rows),
+            "head": {"sha": head[0], "date": head[1] if len(head) > 1 else ""}, "months": [months[k] for k in sorted(months)], "tags": tags}
+
+
+def resolve_ref(url, ref):
+    """The full commit a commit prefix, tag or branch of the repository stands for, with its date and a short label."""
+    owner, name, _ = parse_link(url)
+    ref = check_ref(ref)
+    root = history_mirror(url)
+    sha = try_git(root, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
+        raise ValueError(f"{ref} is no commit, tag or branch of {owner}/{name} (a commit must be on a branch or tag; give at least 7 characters).")
+    day, subject = (try_git(root, "log", "-1", "--format=%cs%x09%s", sha).split("\t", 1) + [""])[:2]
+    label = sha[:8] if re.fullmatch(r"[0-9a-f]{4,40}", ref) and sha.startswith(ref) else ref
+    return {"sha": sha, "date": day, "subject": subject[:120], "label": label}
 
 
 class Cancelled(Exception):
     pass
 
 
-def clone(url, cfg, progress, cancelled=lambda: False):
+def clone(url, cfg, progress, cancelled=lambda: False, sha=None):
+    """Fetch the newest commit of the default branch, or the full commit `sha`, with `cloneDepth` commits of history
+    before it. The working tree is then exactly that commit, so every later HEAD in the analysis means it."""
     owner, name = parse_url(url)
-    target = REPOS / f"{slugify(owner)}--{slugify(name)}"
-    remote = f"https://github.com/{owner}/{name}.git"
-    env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_LFS_SKIP_SMUDGE": "1"}
+    # an earlier commit gets a folder of its own: the newest report's code view keeps reading the newest files
+    target = REPOS / (f"{slugify(owner)}--{slugify(name)}" + (f"--{sha[:12]}" if sha else ""))
+    remote = REMOTE.format(owner=owner, name=name)
+    env = _git_env()
     depth = str(max(2, cfg["run"]["cloneDepth"]))
-    if (target / ".git").is_dir():
-        commands = [["git", *GIT_SAFE, "-C", str(target), "fetch", "--progress", "--depth", depth, "--no-tags", "origin", "HEAD"],
-                    ["git", *GIT_SAFE, "-C", str(target), "reset", "--hard", "FETCH_HEAD"]]
-    else:
+    fresh = not (target / ".git").is_dir()
+    if fresh:
         REPOS.mkdir(parents=True, exist_ok=True)
         shutil.rmtree(target, ignore_errors=True)
+    if fresh and not sha:
         commands = [["git", *GIT_SAFE, "clone", "--progress", "--depth", depth, "--single-branch", "--no-tags", "--", remote, str(target)]]
+    else:
+        commands = [["git", "init", "--quiet", str(target)], ["git", "-C", str(target), "remote", "add", "origin", remote]] if fresh else []
+        commands += [["git", *GIT_SAFE, "-C", str(target), "fetch", "--progress", "--depth", depth, "--no-tags", "origin", sha or "HEAD"],
+                     ["git", *GIT_SAFE, "-C", str(target), "reset", "--hard", "--quiet", "FETCH_HEAD"]]
     for command in commands:
         proc = subprocess.Popen(command, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, env=env)
         buffer, tail = b"", []
@@ -168,7 +269,7 @@ def clone(url, cfg, progress, cancelled=lambda: False):
                 proc.kill()
                 proc.wait()  # reap the child: no zombie process
                 proc.stderr.close()
-                if len(commands) == 1:  # a fresh clone stopped halfway would break the next run (#69)
+                if fresh:  # a fresh clone stopped halfway would break the next run (#69)
                     shutil.rmtree(target, ignore_errors=True)
                 raise Cancelled()
             buffer += chunk
@@ -183,7 +284,7 @@ def clone(url, cfg, progress, cancelled=lambda: False):
                     progress("clone", weight[0] + weight[1] * int(m[2]) / 100, line[:90])
         proc.stderr.close()
         if proc.wait():
-            if len(commands) == 1:
+            if fresh:
                 shutil.rmtree(target, ignore_errors=True)
             raise RuntimeError("git could not fetch the repository: " + " | ".join(tail)[-300:])
     return target
@@ -611,7 +712,10 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     monthly = sorted(Counter(months.values()).items())
     ai_evidence = engine_bridge.extract_ai_evidence(root, run.get("aiSince", ""), paths, idx) if window["commits"] else None
     evolution = None
-    if run.get("baselineDate") and window["commits"] >= 5:
+    head_day = try_git(root, "log", "-1", "--format=%cs", "HEAD")
+    if run.get("baselineDate") and head_day and head_day <= run["baselineDate"]:
+        notes.append(f"The analysed commit is from {head_day}, not after the baseline date {run['baselineDate']}, so there is no before/after comparison.")
+    elif run.get("baselineDate") and window["commits"] >= 5:
         progress("history", .65, f"comparing against {run['baselineDate']}")
         evolution = engine_bridge.extract_snapshot_evolution(
             root, run["baselineDate"], idx, run["maxCommits"],
@@ -1044,8 +1148,11 @@ def write_index(cfg, row=None):
     write_atomic(DATA / "index.json", json.dumps(index, separators=(",", ":"), ensure_ascii=False))
 
 
-def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_metrics=None, cancelled=lambda: False):
-    """Analyse one repository and publish its data files. Returns the slug."""
+def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_metrics=None, cancelled=lambda: False, ref=None):
+    """Analyse one repository and publish its data files. Returns the slug.
+
+    `ref` (a commit, tag or branch; a .../tree/<ref> or .../commit/<sha> link sets it too) analyses that commit instead
+    of the newest one. Such a run gets its own report next to the newest one, named after the commit."""
     progress = progress or (lambda *a: None)
     emit = on_metrics or (lambda **kw: None)
     cfg = options_for(overrides)
@@ -1053,26 +1160,37 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
     if on_usage:
         on_usage(usage)
     known = registry()
+    pin = None
     if local:
+        if ref:
+            raise ValueError("A commit can only be chosen for a GitHub link, not for a local folder.")
         root = Path(local).resolve()
         if not root.is_dir():
             raise ValueError(f"{root} is not a folder")
         progress("clone", 1, "using the local folder")
     else:
-        owner, name = parse_url(url)
-        match = next((v for v in known.values() if (v.get("url") or "").lower() == f"https://github.com/{owner}/{name}".lower()), None)
-        if match and Path(match["path"]).is_dir() and REPOS not in Path(match["path"]).parents:
+        owner, name, link_ref = parse_link(url)
+        ref = check_ref(ref) if ref else link_ref
+        match = next((v for v in known.values() if not v.get("pin") and (v.get("url") or "").lower() == f"https://github.com/{owner}/{name}".lower()), None)
+        if ref:
+            progress("clone", 0, f"looking up {ref} in the history of {owner}/{name}")
+            pin = resolve_ref(url, ref)
+            progress("clone", .05, f"fetching {pin['label']} from {pin['date']}")
+            root = clone(url, cfg, progress, cancelled, sha=pin["sha"])  # never your own clone: its checkout stays as it is
+            progress("clone", 1, f"{pin['label']} · {pin['date']}")
+        elif match and Path(match["path"]).is_dir() and REPOS not in Path(match["path"]).parents:
             root = Path(match["path"])
             progress("clone", 1, "using the clone already on this computer")
         else:
             progress("clone", 0, "connecting to GitHub")
             root = clone(url, cfg, progress, cancelled)
             progress("clone", 1, "fetched")
-    link = web_url(try_git(root, "remote", "get-url", "origin"))
+    link = web_url(try_git(root, "remote", "get-url", "origin")) or (None if local else f"https://github.com/{owner}/{name}")
     name = link.rsplit("/", 1)[-1] if link else root.name
-    slug = next((s for s, v in known.items() if v.get("path") == str(root) or (link and v.get("url") == link)), None)
+    same = lambda v: (v.get("pin") or None) == (pin["sha"] if pin else None)  # the newest report and each pinned commit are separate
+    slug = next((s for s, v in known.items() if same(v) and (v.get("path") == str(root) or (link and v.get("url") == link))), None)
     if not slug:
-        slug = slugify(name)
+        slug = slugify(name + (f"-{pin['sha'][:7]}" if pin else ""))
         if slug in known or slug == "index":
             slug = slugify("-".join(link.split("/")[-2:]) if link else name)
         base_slug, n = slug, 2
@@ -1093,7 +1211,8 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
     score_val = overall(cfg, core["criteria"])
     emit(llmTokens=llm_tokens, score=score_val)
     meta.update({"slug": slug, "name": name, "url": link, "sha": try_git(root, "rev-parse", "HEAD"),
-                 "branch": try_git(root, "rev-parse", "--abbrev-ref", "HEAD"), "commitDate": try_git(root, "log", "-1", "--format=%cs"),
+                 "branch": None if pin else try_git(root, "rev-parse", "--abbrev-ref", "HEAD"), "pin": pin,
+                 "commitDate": try_git(root, "log", "-1", "--format=%cs"),
                  "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  "options": {**cfg["run"], **cfg["params"]}, "ai": cfg["run"]["ai"], "llm": api.llm_model() if cfg["run"]["ai"] else None,
                  "usage": usage_report, "llmTokens": llm_tokens, "score": score_val})
@@ -1112,9 +1231,9 @@ def run(url=None, local=None, overrides=None, progress=None, on_usage=None, on_m
     dump(DATA / f"{slug}.json", {"meta": meta, **core})
     dump(DATA / f"{slug}-files.json", detail)
     dump(DATA / f"{slug}-code.json", code)
-    known[slug] = {"path": str(root), "url": link}
+    known[slug] = {"path": str(root), "url": link, **({"pin": pin["sha"]} if pin else {})}
     write_atomic(REGISTRY, json.dumps(known, indent=1))
-    write_index(cfg, {k: meta[k] for k in ("slug", "name", "url", "sha", "commitDate", "generated", "files", "loc", "modules", "score", "usage")})
+    write_index(cfg, {k: meta[k] for k in ("slug", "name", "url", "sha", "commitDate", "generated", "files", "loc", "modules", "score", "usage", "pin")})
     progress("save", 1, f"score {meta['score']}")
     return slug
 
@@ -1125,6 +1244,7 @@ def main():
     parser.add_argument("--add", action="append", default=[], help="existing local clone to analyse")
     parser.add_argument("--known", action="store_true")
     parser.add_argument("--set", action="append", default=[], metavar="KEY=JSON")
+    parser.add_argument("--ref", help="commit, tag or branch of the GitHub link to analyse instead of the newest commit")
     args = parser.parse_args()
     overrides = {k: json.loads(v) for k, v in (s.split("=", 1) for s in args.set)}
     last = [None, 0.0]
@@ -1135,8 +1255,9 @@ def main():
             print(f"  {stage:8} {fraction:4.0%} {detail}", flush=True)
 
     jobs = [{"local": p} for p in args.add]
-    jobs += [{"local": v["path"]} for v in registry().values()] if args.known else []
-    jobs += [{"url": args.url}] if args.url else []
+    # a pinned report is fetched again at its commit; the clone folder may meanwhile hold another one
+    jobs += [{"url": v["url"], "ref": v["pin"]} if v.get("pin") else {"local": v["path"]} for v in registry().values()] if args.known else []
+    jobs += [{"url": args.url, "ref": args.ref}] if args.url else []
     if not jobs:
         parser.error("give a GitHub URL, --add PATH or --known")
     for job in jobs:

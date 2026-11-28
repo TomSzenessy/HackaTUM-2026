@@ -632,7 +632,7 @@ def test_job_snapshots_and_usage_reports_are_safe_while_a_run_writes(monkeypatch
     usage = api.Usage({})
     stop = threading.Event()
 
-    def busy_run(url, overrides, progress, on_usage, on_metrics, cancelled):
+    def busy_run(url, overrides, progress, on_usage, on_metrics, cancelled, ref=None):
         on_usage(usage)
         k = 0
         while not stop.is_set():

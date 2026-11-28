@@ -33,6 +33,8 @@ LOCK = threading.Lock()  # guards JOBS and every job dict: worker threads write 
 MODELS = {"at": 0, "list": []}
 MODELS_LOCK = threading.Lock()
 KEEP_JOBS = 20  # finished runs kept for /api/runs/<id>
+TIMELINES = {}  # "owner/name" -> (time, timeline): typing a link asks again within seconds
+TIMELINE_TTL = 120
 
 
 class BusyError(Exception):
@@ -67,13 +69,28 @@ def find_job(job_id):
         return JOBS.get(job_id)
 
 
-def start(url, options):
-    pipeline.parse_url(url)  # reject anything that is not a GitHub link before doing work
+def timeline_of(url):
+    """Commits per month and tags of a GitHub repository, for picking an earlier commit; cached for two minutes."""
+    owner, name, _ = pipeline.parse_link(url)
+    key = f"{owner}/{name}".lower()
+    with LOCK:
+        hit = TIMELINES.get(key)
+    if hit and time.time() - hit[0] < TIMELINE_TTL:
+        return hit[1]
+    data = pipeline.timeline(url)
+    with LOCK:
+        TIMELINES[key] = (time.time(), data)
+    return data
+
+
+def start(url, options, ref=None):
+    _, _, link_ref = pipeline.parse_link(url)  # reject anything that is not a GitHub link before doing work
+    ref = pipeline.check_ref(ref) if ref else link_ref
     pipeline.options_for(options)  # and options it cannot use (bad dates) before a thread starts (#69)
     with LOCK:
         if any(j["state"] == "running" for j in JOBS.values()):
             raise BusyError()
-        job = {"id": uuid.uuid4().hex[:12], "url": url, "state": "running", "stage": "clone", "fraction": 0, "detail": "", "done": {},
+        job = {"id": uuid.uuid4().hex[:12], "url": url, "ref": ref, "state": "running", "stage": "clone", "fraction": 0, "detail": "", "done": {},
                "metrics": {}, "started": time.time(), "ended": None, "slug": None, "error": None, "usage": None, "cancel": False}
         finished = [j["id"] for j in JOBS.values() if j["state"] != "running"]
         for old in finished[:max(0, len(finished) - KEEP_JOBS + 1)]:
@@ -102,7 +119,7 @@ def start(url, options):
 
     def work():
         try:
-            slug = pipeline.run(url=url, overrides=options, progress=progress, on_usage=set_usage, on_metrics=on_metrics,
+            slug = pipeline.run(url=url, ref=ref, overrides=options, progress=progress, on_usage=set_usage, on_metrics=on_metrics,
                                 cancelled=cancelled)
             result = {"slug": slug, "state": "done"}
         except pipeline.Cancelled:
@@ -240,6 +257,15 @@ class Handler(SimpleHTTPRequestHandler):
             if url.path.startswith("/api/runs/"):
                 job = find_job(url.path.rsplit("/", 1)[-1])
                 return self.reply(200, public_job(job)) if job else self.reply(404, {"error": "unknown run"})
+            if url.path == "/api/timeline":
+                if not self.trusted():  # it reaches GitHub: only this page may ask
+                    return self.reply(403, {"error": "missing header"})
+                try:
+                    return self.reply(200, timeline_of(query.get("url", "")))
+                except ValueError as exc:
+                    return self.reply(400, {"error": str(exc)[:300]})
+                except RuntimeError as exc:
+                    return self.reply(502, {"error": str(exc)[:300]})
             if url.path in ("/api/file", "/api/search", "/api/compare"):
                 if not self.trusted():
                     return self.reply(403, {"error": "missing header"})
@@ -278,7 +304,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(400, {"error": "the request body must be a JSON object"})
             if self.path == "/api/runs":
                 options = body.get("options") if isinstance(body.get("options"), dict) else {}
-                return self.reply(202, public_job(start(str(body.get("url", "")), options)))
+                ref = body.get("ref")
+                return self.reply(202, public_job(start(str(body.get("url", "")), options, str(ref) if ref else None)))
             if self.path.startswith("/api/runs/") and self.path.endswith("/cancel"):
                 job = find_job(self.path.split("/")[-2])
                 if not job:

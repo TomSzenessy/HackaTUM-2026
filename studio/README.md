@@ -80,7 +80,33 @@ The same analysis without the page:
 .venv/bin/python -m studio.pipeline https://github.com/pallets/flask
 ```
 
-`--add PATH` analyses a folder on this computer, `--known` repeats every earlier analysis, and
+### An earlier version
+
+Below the link field, **Version** picks which commit is analysed; choosing nothing analyses the newest
+commit of the default branch. Two ways, both always on screen, and choosing one clears the other:
+
+- **Pick a month** on the timeline (commits per month on the default branch; a dot marks months with
+  tags). A click analyses the last commit of that month, a second click undoes it.
+- **Type a commit, tag or branch**, such as `3f2c1ab`, `v8.5.0` or `main`. Pasting a link like
+  `https://github.com/owner/name/tree/v8.5.0`, `.../commit/<sha>` or `.../releases/tag/<tag>` fills it in.
+
+The same from the command line:
+
+```bash
+.venv/bin/python -m studio.pipeline https://github.com/pallets/flask --ref 2.0.0
+.venv/bin/python -m studio.pipeline https://github.com/pallets/flask/commit/2f0c62f5
+```
+
+The timeline comes from a copy of the history without file contents (`git clone --bare --filter=tree:0`,
+in `studio/cache/history/`; about 20 MB and 2 s for Artemis), refreshed on each lookup. A commit is
+fetched with `cloneDepth` commits of history before it into a folder of its own, so the history numbers
+end at that commit and the newest report keeps its code view. Its report is a separate entry
+(`<name>-<sha7>`, shown as `name @ <commit> (<date>)` in the repository menu and marked "earlier version"
+on the overview). A commit not newer than `baselineDate` has no before/after comparison. A commit must be
+on a branch or tag of the repository; a folder added with `--add` cannot be pinned.
+
+`--add PATH` analyses a folder on this computer, `--known` repeats every earlier analysis (an earlier
+version at its own commit), and
 `--set ai=false --set meaning=false` makes a run that calls no model and costs nothing.
 Run options are clamped to working ranges (`LIMITS` in `studio/pipeline.py`); `baselineDate` and
 `aiSince` must be ISO dates such as `2025-02-28`, otherwise the run is refused with HTTP 400.

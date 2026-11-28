@@ -79,7 +79,7 @@
 
   CG.header = () => {
     const repo = CG.state.repo, index = CG.state.index;
-    const pick = h("select", { class: "pick", "aria-label": "Repository" }, index.repos.map((r) => h("option", { value: r.slug }, `${r.name} · ${r.score ?? "–"}`)));
+    const pick = h("select", { class: "pick", "aria-label": "Repository" }, index.repos.map((r) => h("option", { value: r.slug }, `${r.name}${r.pin ? ` @ ${r.pin.label} (${r.pin.date})` : ""} · ${r.score ?? "–"}`)));
     if (repo) pick.value = repo.meta.slug;
     pick.addEventListener("change", () => { location.hash = `#/${pick.value}/${["overview", "fix", "files", "map", "similar", "history"].includes(current) ? current : "overview"}`; });
     CG.replace(bar, h("div", { class: "bar-row" },

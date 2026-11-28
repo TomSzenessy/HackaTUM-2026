@@ -149,6 +149,80 @@
     return { board, bottom: h("div", { class: "grid2" }, inspectCard, efficiencyCard), update };
   };
 
+  /* Which commit to analyse: a month on the timeline, or a commit, tag or branch typed in. Both stay on screen;
+     choosing one clears the other, and choosing neither analyses the newest commit. */
+  const LINK = /^(?:https:\/\/)?github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/([A-Za-z0-9._-]{1,100}?)(?:\.git)?(?:\/(?:tree|commit|releases\/tag)\/([^\s?#]{1,200}?))?\/?(?:[?#]\S*)?$/;
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const monthName = (ym) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}`;
+  const versionPicker = (live) => {
+    let pick = null, loadedFor = null, token = 0, data = null;   /* pick: {sha, label, date} chosen on the timeline */
+    const status = h("p", { class: "small", "aria-live": "polite" });
+    const clear = h("button", { type: "button", class: "btn ghost sm", hidden: true }, "Use the newest commit");
+    const bars = h("div", { class: "tl-bars", role: "group", "aria-label": "Commits per month: pick one to analyse the repository as it was then" });
+    const axis = h("div", { class: "tl-axis", "aria-hidden": "true" });
+    const tlNote = h("p", { class: "small muted" }, live ? "Paste a link above to see its history." : "The timeline needs the local server.");
+    const commit = h("input", { type: "text", spellcheck: "false", autocomplete: "off", placeholder: "e.g. 3f2c1ab, v8.5.0 or main", "aria-label": "Commit, tag or branch" });
+    const describe = () => {
+      const typed = commit.value.trim();
+      clear.hidden = !pick && !typed;
+      status.textContent = pick ? `Analyses ${pick.label}: the last commit of ${monthName(pick.date.slice(0, 7))} (${pick.date}).`
+        : typed ? `Analyses ${typed} instead of the newest commit.`
+        : `Analyses the newest commit${data?.branch ? ` on ${data.branch}` : ""}.`;
+      for (const b of bars.children) b.setAttribute("aria-pressed", String(!!pick && b.dataset.sha === pick.sha));
+    };
+    const draw = () => {
+      CG.replace(bars); CG.replace(axis);
+      if (!data?.months.length) return;
+      const top = Math.max(...data.months.map((m) => m.commits));
+      const years = new Set(data.months.map((m) => m.month.slice(0, 4))).size, every = Math.max(1, Math.ceil(years / 10));
+      data.months.forEach((m, i) => {
+        const tags = m.tags.length ? ` · tags: ${m.tags.slice(0, 4).join(", ")}${m.tags.length > 4 ? " …" : ""}` : "";
+        bars.append(h("button", { type: "button", class: "tl-month" + (m.tags.length ? " tagged" : ""), "data-sha": m.sha,
+          title: `${monthName(m.month)} · ${plural(m.commits, "commit")}${tags}\nlast: ${m.sha.slice(0, 8)} ${m.subject}`,
+          "aria-label": `${monthName(m.month)}, ${plural(m.commits, "commit")}`,
+          onclick: () => {
+            pick = pick?.sha === m.sha ? null : { sha: m.sha, label: m.sha.slice(0, 8), date: m.date };
+            if (pick) commit.value = "";
+            describe();
+          } }, h("i", { style: `height:${Math.max(6, Math.round((100 * Math.sqrt(m.commits)) / Math.sqrt(top)))}%` })));
+        if ((m.month.endsWith("-01") && Number(m.month.slice(0, 4)) % every === 0) || (i === 0 && !m.month.endsWith("-12"))) axis.append(h("span", { style: `left:${(100 * i) / data.months.length}%` }, m.month.slice(0, 4)));
+      });
+    };
+    const load = async (url) => {
+      const m = LINK.exec(url.trim());
+      const key = m ? `${m[1]}/${m[2]}`.toLowerCase() : null;
+      if (!live || key === loadedFor) return;
+      loadedFor = key; data = null; pick = null; draw(); describe();
+      if (!key) { tlNote.textContent = "Paste a link above to see its history."; return; }
+      const mine = ++token;
+      tlNote.textContent = `Reading the history of ${m[1]}/${m[2]}… (the first time takes a while for large repositories)`;
+      try {
+        const got = await CG.api(`/api/timeline?url=${encodeURIComponent(`https://github.com/${m[1]}/${m[2]}`)}`);
+        if (mine !== token) return;
+        data = got;
+        const span = got.months.length ? `${monthName(got.months[0].month)} – ${monthName(got.months.at(-1).month)}` : "no commits";
+        tlNote.textContent = `${plural(got.commits, "commit")} on ${got.branch || "the default branch"}, ${span}. Marked months have tags. Click a month to analyse its last commit; click again to undo.`;
+        draw(); describe();
+      } catch (e) { if (mine === token) { loadedFor = null; tlNote.textContent = e.message; } }
+    };
+    /* a pasted .../tree/<ref> or .../commit/<sha> link: keep the repository link, move the commit into the field */
+    const takeLink = (urlInput) => {
+      const m = LINK.exec(urlInput.value.trim());
+      if (m?.[3]) {
+        urlInput.value = `https://github.com/${m[1]}/${m[2]}`;
+        commit.value = m[3]; pick = null; describe();
+      }
+    };
+    commit.addEventListener("input", () => { if (commit.value.trim()) pick = null; describe(); });
+    clear.addEventListener("click", () => { pick = null; commit.value = ""; describe(); });
+    describe();
+    const el = h("div", { class: "card stack version" },
+      h("div", { class: "row between" }, h("div", {}, h("h2", {}, "Version"), status), clear),
+      h("div", { class: "stack tight" }, h("h3", {}, "Pick a month"), h("div", { class: "tl" }, bars, axis), tlNote),
+      h("label", { class: "field" }, "…or type a commit, tag or branch", commit));
+    return { el, load, takeLink, ref: () => pick?.sha || commit.value.trim() || null };
+  };
+
   const setup = () => {
     const index = CG.state.index, live = CG.state.live;
     const d = { ...(live?.defaults || index.defaults), ...store.get("options", {}) };
@@ -194,17 +268,23 @@
     const url = h("input", { class: "url", type: "url", required: true, placeholder: "https://github.com/owner/repository", "aria-label": "GitHub repository link", value: store.get("url", "") });
     const error = h("p", { class: "note-line", role: "alert", hidden: true });
     const submit = h("button", { class: "btn", type: "submit", disabled: !live }, "Analyse repository");
+    const version = versionPicker(live);
+    let typing = 0;
+    const onLink = () => { version.takeLink(url); clearTimeout(typing); typing = setTimeout(() => version.load(url.value), 600); };
+    url.addEventListener("input", onLink);
+    url.addEventListener("change", onLink);
     const form = h("form", { class: "view", onsubmit: async (e) => {
       e.preventDefault();
       error.hidden = true; submit.disabled = true;
       store.set("url", url.value);
       store.set("options", Object.fromEntries(Object.entries(o).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify((live.defaults || {})[k]))));
-      try { const job = await CG.api("/api/runs", { url: url.value, options: o }); location.hash = "#/new/" + job.id; }
+      try { const job = await CG.api("/api/runs", { url: url.value, ref: version.ref(), options: o }); location.hash = "#/new/" + job.id; }
       catch (err) { error.textContent = err.message; error.hidden = false; submit.disabled = false; }
     } },
       h("div", {}, h("h1", {}, "Analyse a repository"), h("p", { class: "muted" }, "Paste a GitHub link. Cloned locally, parsed deterministically into DuckDB, and scored without executing repo code.")),
       live ? null : h("div", { class: "card stack" }, h("b", {}, "This published page is a snapshot and cannot run analyses."), h("p", { class: "muted" }, "Start the local server in the project folder, then open the address it prints:"), h("div", { class: "code" }, h("pre", {}, h("div", { class: "ln" }, h("i", {}, "1"), h("span", {}, COMMAND))))),
       h("div", { class: "row", style: "flex-wrap:nowrap" }, h("div", { class: "grow" }, url), submit), error,
+      version.el,
       live?.running ? h("a", { class: "chip blue", href: "#/new/" + live.running.id }, "A run is in progress: watch it →") : null,
       h("div", { class: "grid2" },
         toggle("meaning", "Embeddings", "Computes semantic vectors for look-alikes, topics, misplaced files, method outliers, commit topics, and doc gaps (cached locally)."),
@@ -224,6 +304,8 @@
         h("button", { type: "button", class: "btn ghost sm", style: "margin-top:12px", onclick: () => { store.set("options", {}); CG.render(); } }, "Back to defaults")),
       h("p", { class: "small muted" }, "Source excerpts are sent to the API configured in .env only when embeddings or AI are enabled. Prices: ", h("a", { href: index.prices.source, target: "_blank", rel: "noopener" }, "list prices"), ` (${index.prices.date}).`));
     update();
+    version.takeLink(url);
+    if (url.value) version.load(url.value);
     return form;
   };
 
@@ -299,7 +381,7 @@
       const share = job.state === "done" ? 100 : Math.round((100 * doneWeight) / NODES.length);
       bar.style.width = share + "%";
       title.textContent = job.state === "running" ? `${BY_ID[activeId]?.label || "Working"}…` : job.state === "done" ? `${job.slug || "Repository"} is ready` : job.state === "cancelled" ? "Cancelled" : "The run failed";
-      detail.textContent = job.state === "failed" ? job.error : `${job.url}${job.detail && job.state === "running" ? " · " + job.detail : ""}`;
+      detail.textContent = job.state === "failed" ? job.error : `${job.url}${job.ref ? ` @ ${job.ref}` : ""}${job.detail && job.state === "running" ? " · " + job.detail : ""}`;
       clock.textContent = job.elapsed + " s";
       if (job.usage) spent.textContent = `AI cost ${money(job.usage.usd)}${job.usage.fullUsd > job.usage.usd * 1.01 ? ` (${money(job.usage.fullUsd)} uncached)` : ""}`;
       canvas.update({ nodes, activeId: job.state === "done" ? "save" : activeId, llmTokens: llmTok, sourceTokens: m.sourceTokens || 0 });
