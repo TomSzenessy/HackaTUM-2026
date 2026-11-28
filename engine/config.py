@@ -170,3 +170,7 @@ HOTSPOT_MIN_LCOM: float = 0.55
 DEFAULT_LLM_MODEL: str = "gpt-4o-mini"
 LLM_PRICE_EUR_PER_1M_INPUT: float = 0.14
 LLM_PRICE_EUR_PER_1M_OUTPUT: float = 0.56
+
+# LLM Judge request bounds (#21): never hang a run or let one answer run away in cost.
+JUDGE_TIMEOUT_SECONDS: float = 60.0
+JUDGE_MAX_TOKENS: int = 2500

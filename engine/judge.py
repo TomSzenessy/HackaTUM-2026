@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
-import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from engine.config import (
     DEFAULT_LLM_MODEL,
+    JUDGE_MAX_TOKENS,
+    JUDGE_TIMEOUT_SECONDS,
     LLM_PRICE_EUR_PER_1M_INPUT,
     LLM_PRICE_EUR_PER_1M_OUTPUT,
 )
+from engine.envfile import get_setting
 from engine.models import Finding
 from engine.scoring import DeterministicFinding
 
@@ -65,55 +69,109 @@ def _build_prompt_payload(repo_root: Path, findings: list[DeterministicFinding])
     return items
 
 
+SYSTEM_PROMPT = (
+    "You are a Principal Software Architect judging deterministically verified architectural findings. "
+    "You MUST NOT invent facts, file paths, or metrics. Base your diagnosis strictly on the "
+    "deterministic_facts and code_slices provided. Return ONLY valid JSON with shape: "
+    '{"judgments": [{"id": "<finding_id>", "llm_diagnosis": "<2-3 crisp sentences>", '
+    '"actionable_fix": "<concrete refactoring step with class/module names>"}]}'
+)
+
+
+def _clean_text(value: Any) -> str | None:
+    """Only a non-blank string is a usable judgement field; anything else falls back (#21)."""
+    if isinstance(value, str) and value.strip():
+        return value.strip()
+    return None
+
+
+def parse_judgments(content: str) -> dict[str, dict[str, str]]:
+    """Tolerantly parse the model answer into {finding_id: {field: text}}.
+
+    Accepts {"judgments": [...]} or a bare top-level list; ignores non-dict items, missing ids,
+    and non-string fields. Raises ValueError only when the content is not JSON at all.
+    """
+    try:
+        parsed = json.loads(content or "{}")
+    except json.JSONDecodeError as error:
+        raise ValueError(f"LLM answer is not JSON: {error.msg}") from error
+    items = parsed.get("judgments") if isinstance(parsed, dict) else parsed
+    if not isinstance(items, list):
+        return {}
+    judged: dict[str, dict[str, str]] = {}
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get("id"), str):
+            continue
+        fields = {
+            key: text
+            for key in ("llm_diagnosis", "actionable_fix")
+            if (text := _clean_text(item.get(key))) is not None
+        }
+        if fields:
+            judged[item["id"]] = fields
+    return judged
+
+
+def _warn(message: str) -> None:
+    print(f"[checkgpt] LLM judge: {message}", file=sys.stderr)
+
+
 def run_llm_judge(
     repo_root: Path,
     det_findings: list[DeterministicFinding],
     use_llm: bool = True,
     model: str = DEFAULT_LLM_MODEL,
+    client: Any | None = None,
 ) -> JudgeResult:
-    """Enrich Top 10 deterministic findings with LLM diagnosis & fix, or use deterministic fallback."""
-    api_key = os.environ.get("OPENAI_API_KEY")
-    base_url = os.environ.get("OPENAI_BASE_URL")
+    """Enrich Top 10 deterministic findings with LLM diagnosis & fix, or use deterministic fallback.
 
+    The key comes from the environment or the gitignored `.env` (OPENAI_API_KEY, optional
+    OPENAI_BASE_URL); placeholders count as unset. Any provider or parsing failure falls back
+    per finding and field to the deterministic text and is reported on stderr, never raised.
+    """
     llm_map: dict[str, dict[str, str]] = {}
     used_model: str | None = None
     in_tokens = 0
     out_tokens = 0
 
-    if use_llm and api_key and det_findings:
-        try:
-            from openai import OpenAI
+    if use_llm and det_findings:
+        if client is None:
+            api_key = get_setting("OPENAI_API_KEY")
+            base_url = get_setting("OPENAI_BASE_URL")
+            if api_key:
+                try:
+                    from openai import OpenAI
 
-            client = OpenAI(api_key=api_key, base_url=base_url) if base_url else OpenAI(api_key=api_key)
-            payload = _build_prompt_payload(repo_root, det_findings)
-            system_msg = (
-                "You are a Principal Software Architect judging deterministically verified architectural findings. "
-                "You MUST NOT invent facts, file paths, or metrics. Base your diagnosis strictly on the "
-                "deterministic_facts and code_slices provided. Return ONLY valid JSON with shape: "
-                '{"judgments": [{"id": "<finding_id>", "llm_diagnosis": "<2-3 crisp sentences>", '
-                '"actionable_fix": "<concrete refactoring step with class/module names>"}]}'
-            )
-            resp = client.chat.completions.create(
-                model=model,
-                temperature=0,
-                response_format={"type": "json_object"},
-                messages=[
-                    {"role": "system", "content": system_msg},
-                    {"role": "user", "content": json.dumps(payload, indent=2)},
-                ],
-            )
-            used_model = model
-            if resp.usage:
-                in_tokens = int(resp.usage.prompt_tokens or 0)
-                out_tokens = int(resp.usage.completion_tokens or 0)
-            content = resp.choices[0].message.content or "{}"
-            parsed = json.loads(content)
-            for item in parsed.get("judgments", []):
-                if isinstance(item, dict) and "id" in item:
-                    llm_map[item["id"]] = item
-        except Exception as exc:
-            # Never crash the deterministic pipeline on transient LLM failure
-            used_model = f"{model} (fallback: {type(exc).__name__})"
+                    client = OpenAI(api_key=api_key, base_url=base_url) if base_url else OpenAI(api_key=api_key)
+                except Exception as exc:  # missing package or bad config
+                    _warn(f"client unavailable ({type(exc).__name__}); using deterministic fallback")
+            else:
+                _warn("no OPENAI_API_KEY in environment or .env; using deterministic fallback")
+        if client is not None:
+            try:
+                payload = _build_prompt_payload(repo_root, det_findings)
+                resp = client.chat.completions.create(
+                    model=model,
+                    temperature=0,
+                    max_tokens=JUDGE_MAX_TOKENS,
+                    timeout=JUDGE_TIMEOUT_SECONDS,
+                    response_format={"type": "json_object"},
+                    messages=[
+                        {"role": "system", "content": SYSTEM_PROMPT},
+                        {"role": "user", "content": json.dumps(payload, indent=2)},
+                    ],
+                )
+                usage = getattr(resp, "usage", None)
+                if usage:
+                    # Tokens were spent even if the answer turns out unusable, so cost stays truthful.
+                    in_tokens = int(getattr(usage, "prompt_tokens", 0) or 0)
+                    out_tokens = int(getattr(usage, "completion_tokens", 0) or 0)
+                content = resp.choices[0].message.content or "{}"
+                llm_map = parse_judgments(content)
+                used_model = model
+            except Exception as exc:
+                used_model = f"{model} (fallback: {type(exc).__name__})"
+                _warn(f"request or parse failed ({type(exc).__name__}); using deterministic fallback")
 
     cost_eur = round(
         (in_tokens / 1_000_000) * LLM_PRICE_EUR_PER_1M_INPUT

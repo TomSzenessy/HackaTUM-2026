@@ -1,0 +1,94 @@
+"""#21: the LLM judge tolerates malformed answers, bounds requests, and reads keys safely."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+
+from engine.config import JUDGE_MAX_TOKENS, JUDGE_TIMEOUT_SECONDS
+from engine.envfile import get_setting
+from engine.judge import run_llm_judge
+from engine.models import EvidenceRef, ScoreBreakdown
+from engine.scoring import DeterministicFinding
+
+
+def _finding(fid: str) -> DeterministicFinding:
+    return DeterministicFinding(
+        id=fid, category="cycle", severity="high", title=f"T {fid}", score=10.0,
+        score_breakdown=ScoreBreakdown(severity=1, reach=1, churn=1),
+        deterministic_facts=["fact"], affected_nodes=[], affected_edges=[],
+        evidence_refs=[EvidenceRef(file="missing.java", start_line=1, end_line=1)],
+        default_diagnosis="default diagnosis", default_fix="default fix",
+    )
+
+
+class FakeClient:
+    def __init__(self, content: str, usage: tuple[int, int] = (1_000_000, 1_000_000), error: Exception | None = None):
+        self.calls: list[dict[str, Any]] = []
+        self._content, self._usage, self._error = content, usage, error
+        self.chat = SimpleNamespace(completions=SimpleNamespace(create=self._create))
+
+    def _create(self, **kwargs: Any) -> Any:
+        self.calls.append(kwargs)
+        if self._error:
+            raise self._error
+        return SimpleNamespace(
+            usage=SimpleNamespace(prompt_tokens=self._usage[0], completion_tokens=self._usage[1]),
+            choices=[SimpleNamespace(message=SimpleNamespace(content=self._content))],
+        )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        json.dumps({"judgments": [{"id": "a", "llm_diagnosis": ["list"], "actionable_fix": "   "}]}),
+        json.dumps({"judgments": None}),
+        json.dumps([{"id": "a", "llm_diagnosis": 3}]),
+        "not json at all",
+    ],
+)
+def test_malformed_answers_fall_back_per_field(tmp_path: Path, content: str) -> None:
+    result = run_llm_judge(tmp_path, [_finding("a")], client=FakeClient(content))
+    assert result.findings[0].llm_diagnosis == "default diagnosis"
+    assert result.findings[0].actionable_fix == "default fix"
+
+
+def test_top_level_list_answer_is_accepted(tmp_path: Path) -> None:
+    content = json.dumps([{"id": "a", "llm_diagnosis": "Real diagnosis.", "actionable_fix": 7}])
+    result = run_llm_judge(tmp_path, [_finding("a")], client=FakeClient(content))
+    assert result.findings[0].llm_diagnosis == "Real diagnosis."
+    assert result.findings[0].actionable_fix == "default fix"
+
+
+def test_valid_answer_updates_fields_cost_and_bounds_request(tmp_path: Path) -> None:
+    content = json.dumps({"judgments": [{"id": "a", "llm_diagnosis": "D.", "actionable_fix": "F."}]})
+    client = FakeClient(content)
+    result = run_llm_judge(tmp_path, [_finding("a")], client=client)
+    assert (result.findings[0].llm_diagnosis, result.findings[0].actionable_fix) == ("D.", "F.")
+    assert result.cost_eur == pytest.approx(0.14 + 0.56)
+    assert client.calls[0]["timeout"] == JUDGE_TIMEOUT_SECONDS
+    assert client.calls[0]["max_tokens"] == JUDGE_MAX_TOKENS
+    assert client.calls[0]["temperature"] == 0
+
+
+def test_provider_failure_is_reported_not_raised(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    result = run_llm_judge(tmp_path, [_finding("a")], client=FakeClient("", error=TimeoutError("slow")))
+    assert result.findings[0].llm_diagnosis == "default diagnosis"
+    assert "fallback" in (result.llm_model or "")
+    assert "TimeoutError" in capsys.readouterr().err
+
+
+def test_env_file_placeholders_are_rejected(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    env = tmp_path / ".env"
+    env.write_text("OPENAI_API_KEY=<your-key>\nOPENAI_BASE_URL='https://example.test/v1'\n", encoding="utf-8")
+    assert get_setting("OPENAI_API_KEY", env) is None
+    assert get_setting("OPENAI_BASE_URL", env) == "https://example.test/v1"
+    env.write_text("OPENAI_API_KEY=sk-test-123\n", encoding="utf-8")
+    assert get_setting("OPENAI_API_KEY", env) == "sk-test-123"
+    monkeypatch.setenv("OPENAI_API_KEY", "from-process")
+    assert get_setting("OPENAI_API_KEY", env) == "from-process"
