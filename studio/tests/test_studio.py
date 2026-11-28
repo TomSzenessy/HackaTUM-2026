@@ -45,6 +45,15 @@ def test_imports_circle_and_copy_are_found(analysed):
     assert "tests/test_money.py" not in paths  # tests are evidence, not production files
 
 
+def test_every_circle_names_the_import_to_cut_as_its_first_hop(analysed):
+    """The map draws the cut import dashed red; file-level ids ("cycles:files:...") do not name it (#71)."""
+    _, data = analysed
+    loops = [f["loop"] for f in data["main"]["findings"] if f["c"] == "cycles" and f.get("loop")]
+    assert loops
+    for loop in loops:
+        assert loop["cut"] == [loop["hops"][0]["from"], loop["hops"][0]["to"]]
+
+
 def test_every_score_is_on_the_same_scale_and_explained(analysed):
     _, data = analysed
     cfg = pipeline.config()

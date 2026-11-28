@@ -110,7 +110,7 @@
       const by = d3.group(d3.range(n), (i) => groupOf(repo, layout, i));
       const root = d3.hierarchy({ children: [...by].map(([g, ids]) => ({ g, ids, children: ids.map((i) => ({ i })) })) }).sum((d) => (d.i === undefined ? 0 : value(d.i))).sort((a, b) => b.value - a.value);
       d3.pack().size([SIZE, SIZE]).padding((d) => (d.depth === 0 ? 8 : 0.6))(root);
-      for (const g of root.children) {
+      for (const g of root.children || []) {
         groups.push({ g: g.data.g, ids: g.data.ids, name: groupName(repo, layout, g.data.g, g.data.ids), x: g.x, y: g.y, r: g.r });
         for (const leaf of g.children) pos.set([leaf.x, leaf.y, leaf.r], leaf.data.i * 3);
       }
@@ -124,15 +124,16 @@
     const state = { layout: "module", color: "module", size: "loc", links: true, intended: false, selected: null, blast: false, isolate: null, query: "", finding: null, hover: null, hits: null };
     const [kind, ...restParts] = (arg || "").split(":");
     const rest = restParts.join(":");
-    if (kind === "layout") state.layout = rest;
+    /* hash arguments come from the address bar: ignore anything this repository cannot show */
+    if (kind === "layout" && layouts(repo).some(([id]) => id === rest)) state.layout = rest;
     if (kind === "loops") state.color = "loops";
-    if (kind === "file") state.selected = Number(rest);
+    if (kind === "file" && /^\d+$/.test(rest) && Number(rest) < n) state.selected = Number(rest);
     if (kind === "finding") state.finding = CG.findings(repo).all.find((x) => x.id === rest) || null;
     if (state.finding) state.selected = null;
 
     const colour = colourings(repo);
     let layout = place(repo, state.layout, state.size);
-    let current = Float32Array.from(layout.pos), anim = 0;
+    let current = Float32Array.from(layout.pos), anim = 0, settle = 0;
     const canvas = h("canvas", { "aria-label": "Map of all files. Use the file list for a text version." });
     const legend = h("div", { class: "overlay left small" });
     const side = h("div", { class: "overlay right stack", hidden: true });
@@ -254,10 +255,12 @@
       }
       ctx.globalAlpha = 1;
       const at = (i) => [current[i * 3], current[i * 3 + 1]];
-      if (state.selected !== null) {
+      /* files without a vector sit off the meaning map at -999: draw no line to them */
+      const placed_ = (i) => current[i * 3] > -900;
+      if (state.selected !== null && placed_(state.selected)) {
         const me = at(state.selected);
-        for (const [j] of repo.out[state.selected]) { line(me, at(j), tone("--accent"), 1.4, 0.7); arrow(me, at(j), tone("--accent"), 7); }
-        for (const [j] of repo.in[state.selected].slice(0, 300)) line(at(j), me, tone("--watch-fill"), 1.1, repo.in[state.selected].length > 60 ? 0.25 : 0.65);
+        for (const [j] of repo.out[state.selected].filter(([j]) => placed_(j))) { line(me, at(j), tone("--accent"), 1.4, 0.7); arrow(me, at(j), tone("--accent"), 7); }
+        for (const [j] of repo.in[state.selected].filter(([j]) => placed_(j)).slice(0, 300)) line(at(j), me, tone("--watch-fill"), 1.1, repo.in[state.selected].length > 60 ? 0.25 : 0.65);
         ctx.beginPath(); ctx.arc(me[0], me[1], current[state.selected * 3 + 2] + 4 / view.k, 0, 7); ctx.strokeStyle = tone("--ink"); ctx.lineWidth = 2.5 / view.k; ctx.stroke();
       }
       const loop = state.finding?.loop;
@@ -269,7 +272,7 @@
         };
         const points = loop.hops.map((x) => centre(x.from));
         loop.hops.forEach((x, k) => {
-          const a = points[k], b = points[(k + 1) % points.length], cut = state.finding.id === `cycles:${x.from}>${x.to}`;
+          const a = points[k], b = points[(k + 1) % points.length], cut = loop.cut ? x.from === loop.cut[0] && x.to === loop.cut[1] : state.finding.id === `cycles:${x.from}>${x.to}`;
           const mid = line(a, b, tone(cut ? "--bad" : "--accent"), cut ? 4.5 : 3, 0.95, 0.2, cut);
           arrow(mid, b, tone(cut ? "--bad" : "--accent"), 14);
         });
@@ -290,7 +293,7 @@
     };
 
     const moveTo = (target) => {
-      cancelAnimationFrame(anim); clearTimeout(anim.timer);
+      cancelAnimationFrame(anim); clearTimeout(settle);
       const from = Float32Array.from(current), start = performance.now(), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
       const step = (now) => {
         const t = still ? 1 : Math.min(1, (now - start) / 750), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
@@ -303,7 +306,7 @@
       };
       anim = requestAnimationFrame(step);
       /* a hidden tab stops animation frames: still end in the right place */
-      setTimeout(() => { if (layout.pos === target) { current.set(target); draw(); } }, 900);
+      settle = setTimeout(() => { if (layout.pos === target) { current.set(target); draw(); } }, 900);
     };
 
     const drawLegend = () => {
@@ -317,7 +320,7 @@
         button.style.opacity = state.isolate === null || selected ? "1" : "0.4";
       });
       update();
-      legend.replaceChildren(h("b", {}, c.label), h("div", { class: "stack", style: "gap:2px;margin-top:6px" }, buttons),
+      CG.replace(legend, h("b", {}, c.label), h("div", { class: "stack", style: "gap:2px;margin-top:6px" }, buttons),
         h("p", { class: "muted", style: "margin-top:6px" }, state.layout === "meaning" ? "Close dots read alike." : "Click a colour to isolate it. Scroll to zoom."));
     };
 
@@ -325,7 +328,7 @@
       const i = state.selected;
       if (i !== null) {
         const d = state.blast ? blastSet(i) : null;
-        side.replaceChildren(h("div", { class: "row between" }, h("b", { style: "overflow-wrap:anywhere" }, base(f.path[i])), h("button", { class: "chip", "aria-label": "Close", onclick: () => { state.selected = null; state.blast = false; drawSide(); draw(); } }, "✕")),
+        CG.replace(side, h("div", { class: "row between" }, h("b", { style: "overflow-wrap:anywhere" }, base(f.path[i])), h("button", { class: "chip", "aria-label": "Close", onclick: () => { state.selected = null; state.blast = false; drawSide(); draw(); } }, "✕")),
           h("p", { class: "small muted" }, CG.moduleName(i)),
           CG.facts([["Needs", repo.out[i].length], ["Used by", repo.in[i].length], ["Affects", f.dep[i]]]),
           h("button", { class: "chip", "aria-pressed": String(state.blast), onclick: () => { state.blast = !state.blast; drawSide(); draw(); } }, "Show blast radius"),
@@ -334,7 +337,7 @@
           h("a", { class: "btn sm", href: CG.fileHref(i) }, "Inspect file →"));
       } else if (state.finding) {
         const x = state.finding;
-        side.replaceChildren(h("div", { class: "row between" }, h("span", { class: "chip " + x.crit.status }, x.crit.title), h("button", { class: "chip", "aria-label": "Close", onclick: () => { state.finding = null; drawSide(); draw(); } }, "✕")),
+        CG.replace(side, h("div", { class: "row between" }, h("span", { class: "chip " + x.crit.status }, x.crit.title), h("button", { class: "chip", "aria-label": "Close", onclick: () => { state.finding = null; drawSide(); draw(); } }, "✕")),
           h("b", {}, x.title), h("p", { class: "small" }, x.why),
           x.loop ? h("p", { class: "small muted" }, "Arrows follow the imports around the loop. The dashed red one is the link to cut.") : null,
           h("a", { class: "btn sm", href: CG.href("fix", x.id) }, "How to fix →"));
@@ -413,7 +416,7 @@
     const links = h("button", { class: "chip", "aria-pressed": "true", onclick: () => { state.links = !state.links; links.setAttribute("aria-pressed", String(state.links)); draw(); } }, "Actual links");
     const intendedBtn = repo.intendedEdges?.length ? h("button", { class: "chip", "aria-pressed": "false", onclick: () => { state.intended = !state.intended; intendedBtn.setAttribute("aria-pressed", String(state.intended)); draw(); } }, "Intended rules") : null;
     const toolbar = h("div", { class: "row between" },
-      CG.segment(layouts(repo), state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; if (intendedBtn) intendedBtn.hidden = id !== "module"; relayout(true); }),
+      CG.segment(layouts(repo), state.layout, (id) => { state.layout = id; links.hidden = id !== "module"; if (intendedBtn) intendedBtn.hidden = id !== "module"; relayout(true); drawLegend(); }),
       h("div", { class: "row" }, h("div", { class: "field" }, search), pickColor, pickSize, links, intendedBtn,
         h("button", { class: "chip", "aria-label": "Zoom in", onclick: () => zoom(1.4) }, "+"), h("button", { class: "chip", "aria-label": "Zoom out", onclick: () => zoom(0.7) }, "−"), h("button", { class: "chip", onclick: () => { fit(); draw(); } }, "Fit")));
     links.hidden = state.layout !== "module";
@@ -430,7 +433,7 @@
       };
       const observer = new ResizeObserver(resize); observer.observe(wrap);
       const unwatch = CG.onTheme(draw);
-      root.onUnmount = () => { observer.disconnect(); unwatch(); cancelAnimationFrame(anim); CG.card.hide(); };
+      root.onUnmount = () => { observer.disconnect(); unwatch(); cancelAnimationFrame(anim); clearTimeout(settle); CG.card.hide(); };
       drawLegend(); drawSide(); resize();
       /* entrance: dots fly out from their group centres */
       for (const g of layout.groups) for (const i of g.ids) if (current[i * 3] > -900) current.set([g.x, g.y, current[i * 3 + 2]], i * 3);

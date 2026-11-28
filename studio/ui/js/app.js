@@ -50,7 +50,7 @@
       const match = (t) => words.every((w) => t.toLowerCase().includes(w));
       const files = words.length ? f.path.map((_, i) => i).filter((i) => match(f.path[i])).sort((a, b) => Number(match(base(f.path[b]))) - Number(match(base(f.path[a]))) || f.rank[b] - f.rank[a]).slice(0, 12).map((i) => ({ kind: "File", text: base(f.path[i]), sub: dir(f.path[i]), go: CG.fileHref(i) })) : [];
       hits = [...files, ...items.filter((x) => match(x.text)).slice(0, 14)];
-      list.replaceChildren(...hits.map((x) => h("a", { class: "item", href: x.go, onclick: () => box.close() }, h("span", { class: "chip" }, x.kind), h("span", { class: "stack", style: "gap:0" }, h("span", { class: "ellipsis" }, x.text), x.sub ? h("span", { class: "small muted ellipsis" }, x.sub) : null), h("span"))));
+      CG.replace(list, ...hits.map((x) => h("a", { class: "item", href: x.go, onclick: () => box.close() }, h("span", { class: "chip" }, x.kind), h("span", { class: "stack", style: "gap:0" }, h("span", { class: "ellipsis" }, x.text), x.sub ? h("span", { class: "small muted ellipsis" }, x.sub) : null), h("span"))));
     };
     const box = h("dialog", {}, input, list);
     input.addEventListener("input", draw);
@@ -82,7 +82,7 @@
     const pick = h("select", { class: "pick", "aria-label": "Repository" }, index.repos.map((r) => h("option", { value: r.slug }, `${r.name} · ${r.score ?? "–"}`)));
     if (repo) pick.value = repo.meta.slug;
     pick.addEventListener("change", () => { location.hash = `#/${pick.value}/${["overview", "fix", "files", "map", "similar", "history"].includes(current) ? current : "overview"}`; });
-    bar.replaceChildren(h("div", { class: "bar-row" },
+    CG.replace(bar, h("div", { class: "bar-row" },
       h("a", { class: "logo", href: repo ? CG.href("overview") : "#/new" }, "check", h("b", {}, "GPT")), index.repos.length ? pick : null,
       h("nav", { class: "tabs" }, repo ? TABS.map(([id, text]) => h("a", { href: CG.href(id), "aria-current": id === (UNDER[current] || current) ? "page" : null }, text)) : null),
       repo ? h("button", { class: "searchbox", "aria-label": "Search files, modules and actions", onclick: palette }, magnifier(), h("span", {}, "Search"), h("kbd", {}, "⌘K")) : null, aiChip(),
@@ -99,9 +99,17 @@
     try {
       if (slug === "new") { view = "new"; rest = parts.slice(1); slug = CG.state.repo?.meta.slug; }
       const known = CG.state.index.repos.find((r) => r.slug === slug) || CG.state.index.repos[0];
-      if (known) CG.state.repo = await CG.loadRepo(known.slug);
-      else view = "new";
-      if (view === "new" && CG.state.live) CG.state.live = await CG.api("/api/status").catch(() => CG.state.live);
+      /* a newer navigation may finish first: never let an older one overwrite shared state */
+      if (known) {
+        const repo = await CG.loadRepo(known.slug);
+        if (mine !== ticket) return;
+        CG.state.repo = repo;
+      } else view = "new";
+      if (view === "new" && CG.state.live) {
+        const live = await CG.api("/api/status").catch(() => CG.state.live);
+        if (mine !== ticket) return;
+        CG.state.live = live;
+      }
       if (!CG.views[view]) view = "overview";
       current = view;
       const node = await CG.views[view](rest.join("/") || undefined);
@@ -109,12 +117,13 @@
       mounted?.onUnmount?.();
       document.querySelectorAll("dialog").forEach((d) => d.close());
       CG.header();
-      main.replaceChildren(node);
+      CG.replace(main, node);
       mounted = node;
       node.onMount?.();
     } catch (error) {
+      if (mine !== ticket) return;
       console.error(error);
-      main.replaceChildren(h("div", { class: "card stack" }, h("h2", {}, "This view could not be shown"), h("p", { class: "muted" }, error.message), h("a", { class: "btn", href: "#/" }, "Start over")));
+      CG.replace(main, h("div", { class: "card stack" }, h("h2", {}, "This view could not be shown"), h("p", { class: "muted" }, error.message), h("a", { class: "btn", href: "#/" }, "Start over")));
     }
   };
 

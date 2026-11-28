@@ -51,7 +51,7 @@
     const proof = h("div", { class: "stack" });
     const show = (k) => {
       const x = hops[k];
-      proof.replaceChildren(h("div", { class: "row small" }, h("b", {}, `${name(x.from)} → ${name(x.to)}`), h("span", { class: "muted" }, level === "module" ? `${plural(x.n, "import")}, for example:` : "through this line:")),
+      CG.replace(proof, h("div", { class: "row small" }, h("b", {}, `${name(x.from)} → ${name(x.to)}`), h("span", { class: "muted" }, level === "module" ? `${plural(x.n, "import")}, for example:` : "through this line:")),
         CG.code({ file: repo.files.path[x.file], from: x.line, marks: [[x.line, x.line]], lines: [x.code] }));
     };
     const cut = hops.findIndex((x) => x.from === cutFrom && x.to === cutTo);
@@ -61,7 +61,8 @@
   };
 
   /* Columns: how many methods or files fall into each range; red columns are over the limit. */
-  CG.histogram = (bins, limit, what, measure) => CG.responsive((W) => {
+  /* every chart below gets an explicit empty state: d3 and Math.max misbehave on [] (#71) */
+  CG.histogram = (bins, limit, what, measure) => !bins?.counts?.length ? CG.empty(`No ${what} to count.`) : CG.responsive((W) => {
     const n = bins.counts.length, bw = W / n, H = 190, max = Math.max(1, ...bins.counts);
     const range = (k) => (bins.edges[k + 1] === undefined ? `${bins.edges[k]}+` : bins.edges[k + 1] - 1 === bins.edges[k] ? `${bins.edges[k]}` : `${bins.edges[k]}–${bins.edges[k + 1] - 1}`);
     return s("svg", { width: W, height: H + 40 }, bins.counts.map((c, k) => {
@@ -75,7 +76,7 @@
   });
 
   /* Modules as rectangles: area is lines of code, colour is a share from 0 to 100. */
-  CG.treemap = (rows, value, text) => CG.responsive((W) => {
+  CG.treemap = (rows, value, text) => !rows?.length ? CG.empty("No module is large enough to show here.") : CG.responsive((W) => {
     const H = W < 560 ? 360 : 420;
     const root = d3.hierarchy({ children: rows }).sum((d) => d.loc || 0).sort((a, b) => b.value - a.value);
     d3.treemap().size([W, H]).paddingInner(3).round(true)(root);
@@ -143,11 +144,11 @@
   };
 
   /* Forbidden directions between two sets of names: the width is the number of imports. */
-  CG.flowDiagram = (flows, onpick) => CG.responsive((width) => {
+  CG.flowDiagram = (flows, onpick) => !flows?.length ? CG.empty("No import breaks an architecture rule.") : CG.responsive((width) => {
     const left = [...new Set(flows.map((f) => f.from))], right = [...new Set(flows.map((f) => f.to))];
     const W = Math.min(820, width), bw = Math.min(220, W * 0.34), row = 42, H = Math.max(left.length, right.length) * row + 34;
     const yl = (k) => 38 + k * row + (H - 34 - left.length * row) / 2, yr = (k) => 38 + k * row + (H - 34 - right.length * row) / 2;
-    const max = Math.max(...flows.map((f) => f.n));
+    const max = Math.max(1, ...flows.map((f) => f.n));
     const box = (x, y, name) => {
       const text = fitName(name, bw - 12, 12, 600);
       return CG.hover(s("g", { "aria-label": name },

@@ -1,5 +1,5 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/ui/** studio/tests/responsive.cjs -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/ui/** studio/tests/responsive.cjs studio/tests/runtime.cjs -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -128,6 +128,11 @@ with `npm ci --prefix web` and `web/node_modules/.bin/playwright install chromiu
 
 ```bash
 node studio/tests/responsive.cjs http://127.0.0.1:4177 .agent/reviews/studio-responsive
+node studio/tests/runtime.cjs http://127.0.0.1:4177 [slug]
 ```
+
+`runtime.cjs` opens every tab and criterion page plus malformed addresses (`map/file:abc`,
+`map/layout:meaning` without embeddings, `code/…:L0-5`) and fails on an uncaught error, the
+"could not be shown" card or a literal `null` in the page.
 
 Reports, clones and caches (`data/`, `repos/`, `cache/`) are never committed.

@@ -124,7 +124,7 @@
       const level = (loop) => (repo.byPath.has(loop[0].from) ? "file" : "module");
       const stage = h("div");
       const label = (loop) => loop.map((x) => (level(loop) === "file" ? base(x.from) : CG.moduleById(x.from))).join(" → ");
-      const show = (k) => stage.replaceChildren(CG.loopStory(repo.loops[k], level(repo.loops[k])));
+      const show = (k) => CG.replace(stage, CG.loopStory(repo.loops[k], level(repo.loops[k])));
       show(0);
       const big = repo.modules.filter((m) => m.cycle === 1);
       return [h("div", { class: "card stack" }, h("h2", {}, "See the circle"),
@@ -172,7 +172,7 @@
         c.suggest?.length ? h("details", {}, h("summary", {}, "Suggested rules you could write down"), h("ul", { class: "plain" }, c.suggest.map((t) => h("li", {}, t)))) : null);
       if (!repo.flows.length) return where;
       const proof = h("div", { class: "stack" });
-      const show = (flow) => { proof.replaceChildren(); CG.add(proof, [h("h3", {}, `${flow.from} → ${flow.to}: ${flow.message}`),
+      const show = (flow) => { CG.replace(proof); CG.add(proof, [h("h3", {}, `${flow.from} → ${flow.to}: ${flow.message}`),
         h("p", { class: "small muted" }, `${flow.declared ? "stated by the repository" : "common convention"} · ${plural(flow.n, "import")}`),
         h("div", { class: "list" }, flow.examples.map(([a, line, b]) => h("a", { class: "item", href: CG.codeHref(repo.files.path[a], line) }, CG.moduleDot(a), h("span", { class: "ellipsis" }, `${base(repo.files.path[a])}:${line} imports ${base(repo.files.path[b])}`), h("span", { class: "small muted" }, "read →"))))]); };
       show(repo.flows[0]);
@@ -254,8 +254,8 @@
     const draw = () => {
       const rows = pool();
       const current = rows.find((f) => f.id === id) || rows[0];
-      list.replaceChildren(...rows.map((f, k) => findingRow(f, k, f === current)));
-      detail.replaceChildren(current ? CG.findingDetail(current) : CG.empty("Nothing to fix here."));
+      CG.replace(list, ...rows.map((f, k) => findingRow(f, k, f === current)));
+      CG.replace(detail, current ? CG.findingDetail(current) : CG.empty("Nothing to fix here."));
     };
     const groups = CG.state.index.groups;
     const bar = h("div", { class: "row" }, [["top", "Top 15"], ["all", `All ${all.length}`], ...groups.map((g) => [g.id, g.title])].map(([key, text]) =>

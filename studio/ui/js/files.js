@@ -63,7 +63,7 @@
       const centre = h("a", { class: "centre plainlink", href: CG.codeHref(f.path[i]) }, CG.ring(fileScore(i), 46, 5), h("b", {}, base(f.path[i])));
       CG.hover(centre, () => CG.fileCard(i, { hint: "Click to inspect code" }));
       /* one grid with named places, so that a phone can stack each list under its own heading */
-      holder.replaceChildren();
+      CG.replace(holder);
       CG.add(holder, [h("div", { class: "deps" }, L.head,
         h("div", { class: "col l-list" }, L.nodes, L.count ? null : CG.empty("Imports nothing from this repository.")),
         L.more, wires(L.count, height, "out", (k) => repo.moduleColors.of(f.mod[needs[k][0]])), centre,
@@ -86,9 +86,9 @@
     const show = async (from, to) => {
       if (!viewer) {
         const text = await CG.fileText(path);
-        if (text === null) { box.replaceChildren(CG.noSource(path)); return; }
+        if (text === null) { CG.replace(box, CG.noSource(path)); return; }
         viewer = CG.viewer(path, text, [], { height: "560px" });
-        box.replaceChildren(viewer.el);
+        CG.replace(box, viewer.el);
       }
       if (from) requestAnimationFrame(() => { viewer.el.scrollIntoView({ block: "nearest", behavior: "smooth" }); viewer.show(from, to || from); });
     };
@@ -123,7 +123,7 @@
       const list = h("div", { class: "list" });
       const draw = (type) => {
         const rows = type === "all" ? d.near[i] : type === "unlinked" ? d.near[i].filter(([j]) => !repo.out[i].some(([k]) => k === j) && !repo.in[i].some(([k]) => k === j)) : d.nearType[i][type];
-        list.replaceChildren(...rows.map(([j, sim]) => {
+        CG.replace(list, ...rows.map(([j, sim]) => {
           const imports = repo.out[i].some(([k]) => k === j), used = repo.in[i].some(([k]) => k === j);
           const relation = imports ? "it imports this" : used ? "this imports it" : f.mod[j] !== f.mod[i] ? "no link · other module" : "no link";
           return h("div", { class: "item similar" },
@@ -131,7 +131,7 @@
             h("span", { class: "row", style: "flex-wrap:nowrap" }, h("span", { class: "grow" }, CG.meter(sim * 100, !imports && !used && f.mod[j] !== f.mod[i] ? "var(--watch-fill)" : "var(--ai)")), h("span", { class: "small num" }, Math.round(sim * 100) + "%")),
             h("a", { class: "btn ghost sm", href: CG.compareHref(i, j) }, "Compare"));
         }));
-        if (!rows.length) list.replaceChildren(CG.empty("All its closest files are already linked to it."));
+        if (!rows.length) CG.replace(list, CG.empty("All its closest files are already linked to it."));
       };
       draw("all");
       CG.add(similar, [h("h2", {}, "Similar in meaning"), CG.segment([["all", "All"], ["unlinked", "No import link"], ...(types.length > 1 ? types.map((t) => [t, t]) : [])], "all", draw), list]);
@@ -189,8 +189,8 @@
       const ids = f.path.map((_, i) => i).filter((i) => (module < 0 || f.mod[i] === module) && words.every((w) => f.path[i].toLowerCase().includes(w)));
       const get = columns[sort][1];
       ids.sort((a, b) => { const x = get(a), y = get(b); return (typeof x === "number" ? x - y : x.localeCompare(y)) * (down ? -1 : 1) || f.path[a].localeCompare(f.path[b]); });
-      head.replaceChildren(...columns.map(([name], k) => h("th", {}, h("button", { onclick: () => { down = k === sort ? !down : k > 1; sort = k; draw(); } }, name + (k === sort ? (down ? " ↓" : " ↑") : "")))));
-      body.replaceChildren(...ids.slice(0, shown).map((i) => h("tr", { onclick: () => CG.openFile(i) },
+      CG.replace(head, ...columns.map(([name], k) => h("th", {}, h("button", { onclick: () => { down = k === sort ? !down : k > 1; sort = k; draw(); } }, name + (k === sort ? (down ? " ↓" : " ↑") : "")))));
+      CG.replace(body, ...ids.slice(0, shown).map((i) => h("tr", { onclick: () => CG.openFile(i) },
         h("td", {}, CG.hover(h("a", { href: CG.fileHref(i) }, base(f.path[i])), () => CG.fileCard(i))), h("td", {}, h("span", { class: "row", style: "flex-wrap:nowrap;gap:6px" }, CG.moduleDot(i), h("span", { class: "ellipsis", style: "max-width:220px" }, CG.moduleName(i)))),
         [2, 3, 4, 5, 6].map((k) => h("td", { class: "num" }, fmt(columns[k][1](i)))),
         h("td", {}, h("span", { class: "row", style: "gap:3px;flex-wrap:nowrap" }, CG.flags(i).map((x) => CG.hover(h("span", { class: "dot", style: `background:${statusColor(x.kind)}` }), () => ({ title: x.text, text: [x.why] }))))))));

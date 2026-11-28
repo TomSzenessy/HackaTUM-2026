@@ -499,7 +499,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     def make_loop(level, a, b):
         g = lmg if level == "module" else lg
         path = loop_through(g, a, b) if g.has_edge(a, b) else None
-        return {"level": level, "hops": hops(path, level)} if path else None
+        # "cut" names the import the finding asks to remove, so the map can draw it dashed (#71)
+        return {"level": level, "hops": hops(path, level), "cut": [a, b]} if path else None
 
     def cycle_after(pairs):
         """(% of files in a circle, modules in a circle) once these imports are gone."""

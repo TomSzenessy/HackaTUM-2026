@@ -5,6 +5,8 @@ CG.add = (el, kids) => {
   for (const k of kids.flat(Infinity)) if (k !== null && k !== undefined && k !== false) el.append(k instanceof Node ? k : String(k));
   return el;
 };
+/* replaceChildren() would print a null child as the text "null"; this skips it like CG.add does. */
+CG.replace = (el, ...kids) => { el.replaceChildren(); return CG.add(el, kids); };
 CG.set = (el, attrs) => {
   for (const [key, v] of Object.entries(attrs || {})) {
     if (v === null || v === undefined || v === false) continue;
@@ -59,10 +61,17 @@ CG.colors = (values) => {
 };
 const STATUS = { good: "Good", watch: "Could be better", improve: "Needs work", none: "Not measured" };
 const statusColor = (st) => ({ good: "var(--good)", watch: "var(--watch-fill)", improve: "var(--bad)", none: "var(--none)" })[st];
-const statusOf = (score) => (score === null ? "none" : score >= 80 ? "good" : score >= 50 ? "watch" : "improve");
+const statusOf = (score) => (score === null || score === undefined ? "none" : score >= 80 ? "good" : score >= 50 ? "watch" : "improve");
 
 /* ---------- scoring: same formulas as score_of in pipeline.py, so thresholds can be changed here ---------- */
-CG.thresholds = (c) => ({ good: c.good, watch: c.watch, ...(store.get("limits", {})[c.key] || {}) });
+/* user limits come from local storage: ignore non-numbers and put an inverted pair back in order (#71) */
+CG.thresholds = (c) => {
+  const own = store.get("limits", {})[c.key] || {};
+  const num = (v, fallback) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v)) ? fallback : Number(v));
+  let good = num(own.good, c.good), watch = num(own.watch, c.watch);
+  if (c.better === "high" ? watch > good : watch < good) [good, watch] = [watch, good];
+  return { good, watch };
+};
 CG.score = (c, value) => {
   if (value === null || value === undefined) return null;
   const { good, watch } = CG.thresholds(c);
@@ -264,7 +273,7 @@ CG.card = (() => {
     if (!box.isConnected) document.body.append(box);
     owner = el;
     input = source;
-    box.replaceChildren();
+    CG.replace(box);
     CG.add(box, [h("b", {}, data.title), data.sub ? h("span", { class: "sub" }, data.sub) : null,
       (data.text || []).filter(Boolean).map((t) => h("p", {}, t)),
       data.rows?.length ? h("dl", {}, data.rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])) : null,
@@ -370,7 +379,7 @@ CG.responsive = (draw) => {
   let last = 0;
   const redraw = () => {
     const w = Math.round(box.clientWidth);
-    if (w && w !== last) { last = w; box.replaceChildren(draw(w)); }
+    if (w && w !== last) { last = w; CG.replace(box, draw(w)); }
   };
   /* drawing changes the box, so do it after the observer has finished */
   new ResizeObserver(() => setTimeout(redraw)).observe(box);

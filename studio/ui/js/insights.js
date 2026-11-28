@@ -20,7 +20,7 @@
     input.addEventListener("input", () => {
       const q = input.value.toLowerCase();
       const hits = q.length < 2 ? [] : f.path.map((_, i) => i).filter((i) => f.path[i].toLowerCase().includes(q)).sort((a, b) => f.rank[b] - f.rank[a]).slice(0, 8);
-      options.replaceChildren(...hits.map((i) => h("button", { class: "item", onclick: () => onpick(i) }, CG.moduleDot(i), h("span", { class: "ellipsis" }, base(f.path[i])), h("span", { class: "small muted ellipsis", title: f.path[i] }, folder(i)))));
+      CG.replace(options, ...hits.map((i) => h("button", { class: "item", onclick: () => onpick(i) }, CG.moduleDot(i), h("span", { class: "ellipsis" }, base(f.path[i])), h("span", { class: "small muted ellipsis", title: f.path[i] }, folder(i)))));
     });
     return h("div", { class: "stack" }, h("label", { class: "field" }, label, input),
       current === null ? null : h("span", { class: "small muted ellipsis", title: f.path[current] }, folder(current)), options);
@@ -47,7 +47,7 @@
       const repo = CG.state.repo;
       const kinds = [...new Set(repo.bridges.map((b) => b.kind))].sort();
       const list = h("div", { class: "list" });
-      const draw = (kind) => list.replaceChildren(...repo.bridges.filter((b) => kind === "all" || b.kind === kind).sort((a, b) => b.sim - a.sim).slice(0, 60).map((b) => pairRow(b.a, b.b, b.sim, Math.round(b.sim * 100) + "% alike")));
+      const draw = (kind) => CG.replace(list, ...repo.bridges.filter((b) => kind === "all" || b.kind === kind).sort((a, b) => b.sim - a.sim).slice(0, 60).map((b) => pairRow(b.a, b.b, b.sim, Math.round(b.sim * 100) + "% alike")));
       draw("all");
       return [h("p", { class: "muted" }, "Files in different modules that read almost the same but do not import each other: copies, mirrored types, or the same rule implemented twice."),
         h("div", { class: "card stack" }, kinds.length > 1 ? CG.segment([["all", `All ${repo.bridges.length}`], ...kinds.map((k) => [k, `${k} ${repo.bridges.filter((b) => b.kind === k).length}`])], "all", draw) : null, list, repo.bridges.length ? null : CG.empty("No look-alike pairs above the threshold."))];
@@ -100,23 +100,26 @@
       const results = h("div", { class: "card list", hidden: true });
       const note = h("p", { class: "small muted" }, CG.state.live && repo.topics ? "Describe what the code does, then press Enter." : "Keyword match on names and doc comments. Searching by meaning needs the local server. Press Enter.");
       const input = h("input", { class: "url", type: "search", placeholder: "e.g. where are payments refunded?", "aria-label": "Search the code" });
-      const show = (hits, scale) => (results.hidden = false) || results.replaceChildren(...hits.map(([i, score]) => h("button", { class: "item hit", onclick: () => CG.openFile(i) },
+      const show = (hits, scale) => (results.hidden = false) || CG.replace(results, ...hits.map(([i, score]) => h("button", { class: "item hit", onclick: () => CG.openFile(i) },
         h("span", { class: "stack", style: "gap:0" }, h("span", { class: "row", style: "gap:6px;flex-wrap:nowrap" }, CG.moduleDot(i), h("span", { class: "ellipsis", style: "font-weight:550" }, base(f.path[i]))), h("span", { class: "small muted ellipsis" }, CG.moduleName(i))),
         CG.meter((100 * score) / scale, "var(--ai)"), h("span", { class: "small muted ellipsis" }, d.about[i] || d.symbols[i].slice(0, 5).map((x) => x[0]).join(", ")))), hits.length ? "" : CG.empty("Nothing found."));
+      let latest = 0;
       const run = async () => {
         const q = input.value.trim();
         if (!q) return;
+        const mine = ++latest;
         if (CG.state.live && repo.topics) {
           note.textContent = "Searching…";
           try {
             const r = await CG.api(`/api/search?repo=${encodeURIComponent(repo.meta.slug)}&q=${encodeURIComponent(q)}`);
+            if (mine !== latest) return; /* a newer search was started meanwhile */
             const hits = r.hits.map(([p, score]) => [repo.byPath.get(p), score]).filter((x) => x[0] !== undefined);
             note.textContent = `Matched by meaning through the embedding API · this search cost ${money(r.usd)}.`;
             show(hits, Math.max(0.01, hits[0]?.[1] || 1));
-          } catch (e) { note.textContent = e.message; }
+          } catch (e) { if (mine === latest) note.textContent = e.message; }
           return;
         }
-        const words = q.toLowerCase().split(/\W+/).filter((w) => w.length > 2);
+        const words = q.toLowerCase().split(/\W+/).filter((w) => w.length > 1); /* keep "db", "ai", "ui", "id" */
         const hits = f.path.map((p, i) => {
           const name = base(p).toLowerCase(), text = `${p} ${d.about[i]} ${d.symbols[i].map((x) => x[0]).join(" ")}`.toLowerCase();
           return [i, sum(words.map((w) => (name.includes(w) ? 3 : text.includes(w) ? 1 : 0)))];
@@ -204,7 +207,7 @@
         + (data.backend ? ` · ${data.backend}${data.model ? " / " + data.model : ""}` : "")
         + (data.shallow ? " · shallow clone" : "");
       if (!files.length) {
-        body.replaceChildren(CG.empty(windowSize < available ? "No file has ≥ 2 supported commit topics in this window. Increase the commit count." : "No file meets the ≥ 2 topics (≥ 2 commits each) threshold."));
+        CG.replace(body, CG.empty(windowSize < available ? "No file has ≥ 2 supported commit topics in this window. Increase the commit count." : "No file meets the ≥ 2 topics (≥ 2 commits each) threshold."));
         return;
       }
       const rows = files.slice(0, shown).map(({ file, totalCommits, topics }) => {
@@ -225,7 +228,7 @@
               }));
           })));
       });
-      body.replaceChildren(...rows, files.length > shown ? h("button", { class: "btn ghost sm", onclick: () => { shown += 8; draw(); } }, `Show more (${files.length - shown} remaining)`) : null);
+      CG.replace(body, ...rows, files.length > shown ? h("button", { class: "btn ghost sm", onclick: () => { shown += 8; draw(); } }, `Show more (${files.length - shown} remaining)`) : null);
     };
     input.addEventListener("change", () => {
       const v = clamp(Math.round(Number(input.value) || windowSize), 1, available);
@@ -268,8 +271,8 @@
     const list = h("div", { class: "list" });
     const draw = (which) => {
       const rows = all.filter((c) => which === "all" || c[4] === (which === "linked" ? 1 : 0));
-      list.replaceChildren(...rows.slice(0, 25).map(([a, b, n, conf, link]) => pairRow(a, b, conf, plural(n, "shared commit"), h("span", { class: "chip " + (link ? "" : "watch") }, link ? "linked by import" : "no import"))));
-      if (!rows.length) list.replaceChildren(CG.empty(which === "hidden" ? "Every pair that changes together is linked by an import." : "No such pair."));
+      CG.replace(list, ...rows.slice(0, 25).map(([a, b, n, conf, link]) => pairRow(a, b, conf, plural(n, "shared commit"), h("span", { class: "chip " + (link ? "" : "watch") }, link ? "linked by import" : "no import"))));
+      if (!rows.length) CG.replace(list, CG.empty(which === "hidden" ? "Every pair that changes together is linked by an import." : "No such pair."));
     };
     const start = unlinked ? "hidden" : "all";
     draw(start);

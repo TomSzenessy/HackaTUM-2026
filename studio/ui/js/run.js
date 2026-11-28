@@ -123,7 +123,9 @@
         const su = state.nodes[u]?.status || "idle", sv = state.nodes[v]?.status || "idle";
         const edge = edgeEls[`${u}>${v}`];
         const active = (su === "done" && sv === "active") || (su === "active" && sv === "active");
-        const done = su === "done" && (sv === "done" || sv === "skipped");
+        /* a skipped stage is finished too: its outgoing edges must not stay idle */
+        const finished = (x) => x === "done" || x === "skipped";
+        const done = finished(su) && finished(sv);
         edge.baseLine.dataset.status = done ? "done" : active ? "active" : "idle";
         edge.activeLine.dataset.status = active ? "active" : "idle";
       }
@@ -177,10 +179,13 @@
     dims.addEventListener("change", () => { o.embeddingDim = Number(dims.value); });
     const exclude = h("textarea", { rows: 3, placeholder: "one pattern per line, e.g.\n*/generated/*\napps/docs/*" }, (o.exclude || []).join("\n"));
     exclude.addEventListener("change", () => { o.exclude = exclude.value.split("\n").map((x) => x.trim()).filter(Boolean); });
+    o.embedLanguages ||= [];
     const known = live?.languages || [];
     const languages = known.map((x) => x.id);
     const chips = h("div", { class: "row" }, known.map(({ id: lang, title }) => h("button", { type: "button", class: "chip", "aria-pressed": String(!o.embedLanguages.length || o.embedLanguages.includes(lang)), onclick: (e) => {
       const on = new Set(o.embedLanguages.length ? o.embedLanguages : languages);
+      /* [] means "every language", so the last language cannot be switched off */
+      if (on.has(lang) && on.size === 1) return;
       on.has(lang) ? on.delete(lang) : on.add(lang);
       o.embedLanguages = on.size === languages.length ? [] : [...on];
       e.currentTarget.setAttribute("aria-pressed", String(on.has(lang)));
@@ -227,7 +232,7 @@
     const bar = h("i", { style: "width:0%" }), title = h("h1", {}, "Starting analysis…");
     const detail = h("p", { class: "small muted" }), spent = h("span", { class: "chip ai" }, "AI cost $0"), clock = h("span", { class: "chip" }, "0 s");
     const actions = h("div", { class: "row" });
-    const cancel = h("button", { class: "btn ghost sm", onclick: () => CG.api(`/api/runs/${id}/cancel`, {}).catch(() => {}) }, "Cancel");
+    const cancel = h("button", { class: "btn ghost sm", onclick: () => CG.api(`/api/runs/${encodeURIComponent(id)}/cancel`, {}).catch(() => {}) }, "Cancel");
     actions.append(cancel);
     const canvas = buildPipelineCanvas();
     const root = h("div", { class: "view" },
@@ -238,16 +243,17 @@
     let timer = null, alive = true;
     const poll = async () => {
       let job;
-      try { job = await CG.api(`/api/runs/${id}`); }
-      catch (e) { title.textContent = "This run is not available"; detail.textContent = e.message; actions.replaceChildren(h("a", { class: "btn sm", href: "#/new" }, "Start a new one")); return; }
+      try { job = await CG.api(`/api/runs/${encodeURIComponent(id)}`); }
+      catch (e) { if (!alive) return; title.textContent = "This run is not available"; detail.textContent = e.message; CG.replace(actions, h("a", { class: "btn sm", href: "#/new" }, "Start a new one")); return; }
       if (!alive) return;
       const m = { ...(job.metrics || {}) };
       /* Fallback if an older server process is running without `job.metrics`: parse counts from stage details or final repo. */
       const firstNum = (text) => { const match = String(text || "").match(/([\d,]+)/); return match ? Number(match[1].replace(/,/g, "")) : undefined; };
       if (job.state === "done" && job.slug) {
-        delete CG.state.repos[job.slug]; delete CG.state.detail[job.slug];
+        delete CG.state.repos[job.slug]; delete CG.state.detail[job.slug]; delete CG.state.code[job.slug];
         try {
           const loaded = await CG.loadRepo(job.slug);
+          if (!alive) return;
           const rm = loaded.meta || {};
           m.trackedFiles ??= rm.trackedFiles ?? rm.files;
           m.sourceFiles ??= rm.files;
@@ -279,12 +285,13 @@
         save: m.findings !== undefined ? short(m.findings) : "–",
       };
       const nodes = {};
-      let activeId = "clone", doneWeight = 0;
+      /* "safety" (safe-move checks) runs after "graph" has finished: show it under Dependencies */
+      const stageNode = { safety: "graph" }[job.stage] || job.stage;
+      let activeId = job.state === "running" && BY_ID[stageNode] ? stageNode : "clone", doneWeight = 0;
       for (const n of NODES) {
         const isDone = Boolean(job.done[n.id]) || job.state === "done";
-        const skipped = isDone && job.done[n.id]?.detail === "skipped";
-        const isActive = !isDone && job.state === "running" && (job.stage === n.id || (job.stage === "safety" && n.id === "graph"));
-        if (isActive) activeId = n.id;
+        const skipped = isDone && String(job.done[n.id]?.detail || "").startsWith("skipped");
+        const isActive = !isDone && job.state === "running" && stageNode === n.id;
         const prog = isDone ? 1 : isActive ? Math.max(0.15, job.fraction || 0.2) : 0;
         doneWeight += prog;
         nodes[n.id] = { status: skipped ? "skipped" : isDone ? "done" : isActive ? "active" : "idle", progress: prog, value: values[n.id], detail: job.done[n.id]?.detail || (isActive ? job.detail : ""), at: job.done[n.id]?.at };
@@ -298,12 +305,13 @@
       canvas.update({ nodes, activeId: job.state === "done" ? "save" : activeId, llmTokens: llmTok, sourceTokens: m.sourceTokens || 0 });
       if (job.state === "running") { timer = setTimeout(poll, 450); return; }
       if (job.state === "done") {
-        CG.state.index = await CG.json("data/index.json");
+        try { CG.state.index = await CG.json("data/index.json"); } catch (e) { console.error(e); }
+        if (!alive) return;
         CG.header();
-        actions.replaceChildren(
+        CG.replace(actions,
           h("a", { class: "btn ghost sm", href: `#/${job.slug}/map` }, "Open the map"),
           h("a", { class: "btn sm", href: `#/${job.slug}/overview` }, "Open report →"));
-      } else actions.replaceChildren(h("a", { class: "btn sm", href: "#/new" }, "Back"));
+      } else CG.replace(actions, h("a", { class: "btn sm", href: "#/new" }, "Back"));
     };
     root.onMount = () => { poll(); root.onUnmount = () => { alive = false; clearTimeout(timer); }; };
     return root;
