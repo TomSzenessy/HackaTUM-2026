@@ -233,3 +233,27 @@ def test_flat_long_class_is_not_a_hotspot_but_branchy_one_is(tmp_path: Path) -> 
     titles = [f.title for f in rank_top_findings([flat, branchy], graph, git)]
     assert any("Branchy.java" in t for t in titles)
     assert not any("Flat.java" in t for t in titles)
+
+
+def test_rule_rediscovery_agreement_and_candidates(tmp_path: Path) -> None:
+    from engine.graph import build_dependency_graph
+    from engine.parser import ModuleApiRule
+    from engine.rule_rediscovery import rediscover
+
+    files = {
+        "exam/api/ExamApi.java": "package org.app.exam.api;\nclass ExamApi {}\n",
+        "exam/service/ExamService.java": "package org.app.exam.service;\nclass ExamService {}\n",
+        "quiz/service/QuizService.java": "package org.app.quiz.service;\nclass QuizService {}\n",
+        "quiz/api/QuizApi.java": "package org.app.quiz.api;\nclass QuizApi {}\n",
+        "text/web/TextResource.java": "package org.app.text.web;\nimport org.app.exam.api.ExamApi;\nimport org.app.quiz.service.QuizService;\nclass TextResource {}\n",
+        "text/service/TextService.java": "package org.app.text.service;\nimport org.app.exam.api.ExamApi;\nclass TextService {}\n",
+    }
+    parsed = [_parse(tmp_path, f"src/main/java/org/app/{rel}", text) for rel, text in files.items()]
+    # _parse assigns one module; give each file its real module for this test
+    from dataclasses import replace
+    parsed = [replace(pf, source=replace(pf.source, module="java:" + pf.source.rel_path.split("/")[5])) for pf in parsed]
+    rules = [ModuleApiRule("org.app.exam", ("api", "domain", "dto"), frozenset(), "T.java", 1)]
+    result = rediscover(parsed, build_dependency_graph(parsed), rules)
+    assert result["agreement_pct"] == 100.0
+    assert result["candidate_rules"][0]["module"] == "java:quiz"
+    assert result["candidate_rules"][0]["internal_imports"] == 1
