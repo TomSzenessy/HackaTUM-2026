@@ -125,7 +125,12 @@ its level and sorted membership. Its example is one shortest directed cycle thro
 the lexicographically first member, with a concrete source file, target file, and import line
 for each hop. Module hops use cross-module imports, so a cycle inside one module cannot
 create a module cycle. File self-imports are listed separately. Unresolved internal import sites
-and unmatched exception IDs are recorded. Resolution totals by language remain in
+and unmatched exception IDs are recorded. An import the type checker alone reads (Python inside
+`if TYPE_CHECKING:` but not its `else`; TypeScript `import type` or `export type ... from`, not `import { type X }`,
+which still loads the module under `verbatimModuleSyntax`) is still an edge with `ResolvedEdge.type_only = true`, but it is no hop of a cycle: the plugins list its
+line in `ParsedFile.type_only_lines`, and `graph.runtime_graphs` builds the graphs cycles come from (#90). When a
+spec is imported for types and at run time, `import_lines` names the runtime import; a line that also holds a
+runtime import is never type-only. Resolution totals by language remain in
 `meta.import_resolution`. The report covers resolved static dependencies and may miss runtime
 relationships. Accepted exceptions remain visible with `excepted: true`.
 

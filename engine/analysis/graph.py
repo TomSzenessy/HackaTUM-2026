@@ -23,6 +23,7 @@ class ResolvedEdge:
     is_layer_violation: bool = False
     is_archunit_violation: bool = False
     rule_violated: str | None = None
+    type_only: bool = False  # every import behind it exists only for the type checker: no runtime dependency
 
 
 @dataclass
@@ -67,6 +68,18 @@ def has_layered_convention(parsed_files: list[ParsedFile]) -> bool:
     return all(counts[layer] >= threshold for layer in CORE_LAYERS)
 
 
+def runtime_graphs(edges: list[ResolvedEdge]) -> tuple[nx.DiGraph, nx.DiGraph]:
+    """File and module graphs of the imports the program runs (type-only imports left out): what circles are made of."""
+    files, modules = nx.DiGraph(), nx.DiGraph()
+    for edge in edges:
+        if edge.type_only:
+            continue
+        files.add_edge(edge.source_file, edge.target_file)
+        if edge.source_module != edge.target_module:
+            modules.add_edge(edge.source_module, edge.target_module)
+    return files, modules
+
+
 def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
     """Resolve imports into file & module DiGraphs and compute Fan-In/Out and cycles.
 
@@ -93,6 +106,7 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
     resolvers = {}  # one per language plugin, each indexing the parsed files once
 
     external_import_count = 0
+    runtime_pairs: set[tuple[str, str]] = set()  # pairs with at least one import the program runs
     for pf in parsed_files:
         src_path = pf.source.rel_path
         src_mod = pf.source.module
@@ -111,6 +125,8 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
             if src_path in imp.targets:
                 self_imports.add((src_path, imp.line))
             for tgt_path in imp.targets:
+                if tgt_path != src_path and imp.line not in pf.type_only_lines:
+                    runtime_pairs.add((src_path, tgt_path))
                 if tgt_path == src_path or (src_path, tgt_path) in seen_file_edges or tgt_path not in by_path:
                     continue
                 seen_file_edges.add((src_path, tgt_path))
@@ -134,13 +150,18 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
                     else:
                         module_graph.add_edge(src_mod, tgt_mod, weight=1)
 
-    # Tarjan Strongly Connected Components for circular dependencies
+    for edge in resolved_edges:
+        edge.type_only = (edge.source_file, edge.target_file) not in runtime_pairs
+
+    # Tarjan Strongly Connected Components for circular dependencies. Type-only imports stay in both graphs
+    # (they are coupling), but a circle needs imports the program runs: `runtime_graphs` leaves them out.
+    runtime_files, runtime_modules = runtime_graphs(resolved_edges)
     file_cycles = sorted(
-        [sorted(scc) for scc in nx.strongly_connected_components(file_graph) if len(scc) >= 2],
+        [sorted(scc) for scc in nx.strongly_connected_components(runtime_files) if len(scc) >= 2],
         key=lambda c: (-len(c), c[0]),
     )
     module_cycles = sorted(
-        [sorted(scc) for scc in nx.strongly_connected_components(module_graph) if len(scc) >= 2],
+        [sorted(scc) for scc in nx.strongly_connected_components(runtime_modules) if len(scc) >= 2],
         key=lambda c: (-len(c), c[0]),
     )
 
@@ -165,7 +186,7 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
             and edge.source_module in module_scc_id
             and module_scc_id[edge.source_module] == module_scc_id.get(edge.target_module)
         )
-        if in_file_scc or in_mod_scc:
+        if (in_file_scc or in_mod_scc) and not edge.type_only:
             edge.is_cycle = True
 
     file_fan_in = {n: int(file_graph.in_degree(n)) for n in file_graph.nodes}

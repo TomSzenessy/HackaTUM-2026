@@ -91,7 +91,8 @@ def test_ts_config_with_no_package_and_with_parent_fallback(tmp_path):
     main = next(pf for pf in parsed if pf.source.rel_path == path)
     assert main.source.layer == "service"
     assert main.imports == ["../tool.js", "@inner/local", "@outer/remote"]
-    assert main.import_lines["../tool.js"] == 1
+    assert main.import_lines["../tool.js"] == 2       # the runtime import, not the `import type` above it
+    assert main.type_only_lines == frozenset()
     assert _edges(parsed) == {(path, target) for target in ("app/src/tool.ts", "app/src/local.ts", "shared/remote.ts")}
     plugin = plugin_for("typescript")
     for rel, layer in {

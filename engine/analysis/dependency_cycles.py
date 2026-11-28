@@ -6,7 +6,7 @@ import json
 
 import networkx as nx
 
-from engine.analysis.graph import GraphAnalysis, ResolvedEdge
+from engine.analysis.graph import GraphAnalysis, ResolvedEdge, runtime_graphs
 from engine.core.models import DependencyCycle, DependencyCycleHop, DependencyCycles, GraphLevel
 
 
@@ -59,12 +59,14 @@ def _groups(
 def build_dependency_cycles(graph: GraphAnalysis, exceptions: set[str]) -> DependencyCycles:
     file_evidence = {}
     module_evidence = {}
-    for edge in sorted(graph.edges, key=lambda edge: (edge.source_file, edge.target_file, edge.import_line)):
+    runtime = [edge for edge in graph.edges if not edge.type_only]      # a type-only import is never a hop of a circle
+    for edge in sorted(runtime, key=lambda edge: (edge.source_file, edge.target_file, edge.import_line)):
         file_evidence.setdefault((edge.source_file, edge.target_file), edge)
         if edge.source_module != edge.target_module:
             module_evidence.setdefault((edge.source_module, edge.target_module), edge)
-    files = _groups(graph.file_graph, graph.file_cycles, file_evidence, "file", exceptions)
-    modules = _groups(graph.module_graph, graph.module_cycles, module_evidence, "module", exceptions)
+    runtime_files, runtime_modules = runtime_graphs(runtime)
+    files = _groups(runtime_files, graph.file_cycles, file_evidence, "file", exceptions)
+    modules = _groups(runtime_modules, graph.module_cycles, module_evidence, "module", exceptions)
     return DependencyCycles(
         file_cycles=files,
         module_cycles=modules,

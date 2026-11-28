@@ -31,7 +31,7 @@ from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.cost import estimate_tokens
 from engine.history.ai_evidence import tools_in_commit
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
-from studio import api, compare, discover, engine_bridge, finding_context, findings, measure, resolve, source, zones
+from studio import api, compare, discover, engine_bridge, finding_context, findings, measure, reach, resolve, source, zones
 from studio.engine_bridge import Cancelled
 from studio.languages import BY_ID
 from studio.meaning import MIN_EMBEDDED, meaning
@@ -512,16 +512,25 @@ def _evolution(root, run, window, idx, notes, progress):
         cancelled=lambda: progress("history", .7, f"analysing {baseline} and HEAD the same way") or False)
 
 
-def _test_reach(test_units, units, paths, root):
-    """Which tests import each file (directly, through re-exports, a C header, or tests inside the file itself), and how much of it each uses."""
+def _test_reach(test_units, units, paths, root, source_edges):
+    """Which tests reach each file (directly, through re-exports, through the code they call, a C header, or tests
+    inside the file itself), and how much of it each uses. `source_edges` are the dependencies between source files."""
     tests = {u.path: u for u in test_units}
     tested_by = defaultdict(set)
+    imports = defaultdict(set)                                  # test -> the source files it imports and uses itself
+    called = {}
     if tests:
         test_result = resolve.resolve(list(tests.values()), list(units.values()), root)
         extra = resolve.through_reexports(test_result.edges, list(tests.values()), list(units.values()), root)
-        for a, b in [*test_result.edges, *extra]:
-            if a in tests:
-                tested_by[b].add(a)
+        test_edges = [(a, b) for a, b in [*test_result.edges, *extra] if a in tests]
+        for a, b in test_edges:
+            tested_by[b].add(a)
+        for a, b in test_result.edges:                          # imported and used by name, not through loose re-exports
+            if a in tests and compare.used_names(tests[a], units[b]):
+                imports[a].add(b)
+        called = reach.symbol_reach(tests, units, source_edges, test_edges)    # e.g. a package front door's functions
+        for p, by_test in called.items():
+            tested_by[p].update(by_test)
         stems = defaultdict(list)
         for p in paths:
             stems[p.rsplit(".", 1)[0]].append(p)
@@ -534,11 +543,14 @@ def _test_reach(test_units, units, paths, root):
             tested_by[p].add(p)
     tested_by = {p: sorted(v) for p, v in tested_by.items()}
     test_names = {t: {} for t in tests}                       # how much of each file a test mentions
+    checked = defaultdict(set)                                  # file -> its names some test uses or calls into
     for p, users in tested_by.items():
         for t in users:
             if t in tests:
-                test_names[t][p] = len(compare.used_names(tests[t], units[p]))
-    return tests, tested_by, test_names
+                names = set(compare.used_names(tests[t], units[p])) | called.get(p, {}).get(t, set())
+                checked[p] |= names
+                test_names[t][p] = len(names)
+    return tests, tested_by, test_names, dict(imports), dict(checked)
 
 
 def _rule_flows(comparison, label, units):
@@ -613,6 +625,11 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
 
     progress("graph", .05, "resolving imports")
     resolved = resolve.resolve(list(units.values()), list(units.values()), root)
+    # a name imported through a package front door (`from pkg import X`, X declared in pkg/x.py) links to pkg/x.py
+    reexported = resolve.through_reexports(resolved.edges, list(units.values()), list(units.values()), root)
+    reexport_targets = defaultdict(set)
+    for a, b in reexported:
+        reexport_targets[a].add(b)
     graph = resolve.analysis(list(units.values()), resolved)
     docs = found["docs"]
     rules = IntendedContext(config_files=found["rules"], doc_files=[p for _, p in docs])
@@ -659,7 +676,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     history = analyze_git_history(root, set(paths), set(), snapshot="HEAD", max_commits=run["maxCommits"])
     window = history_window(root, run["maxCommits"])
     churn, lines_changed = history.file_churn, history.file_lines_changed
-    linked = lambda c: fg.has_edge(c.file_a, c.file_b) or fg.has_edge(c.file_b, c.file_a)
+    links = set(fg.edges) | set(reexported)            # an import through a package front door is an import too
+    linked = lambda c: (c.file_a, c.file_b) in links or (c.file_b, c.file_a) in links
     pairs = sorted(history.cochange_pairs, key=lambda c: (-c.shared_commits * c.confidence, c.file_a, c.file_b))
     hidden = [c for c in pairs if not linked(c) and module_of[c.file_a] != module_of[c.file_b]]
     commits, together, monthly = _commit_rows(history)
@@ -669,7 +687,10 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     progress("history", 1, f"{window['commits']:,} commits over {window['span']}")
 
     progress("safety", .05, "following test imports")
-    tests, tested_by, test_names = _test_reach(test_units, units, paths, root)
+    tests, tested_by, test_names, test_imports, checked = _test_reach(test_units, units, paths, root, [*resolved.edges, *reexported])
+    # a test that imports both files of a pair already fails when they disagree (a round trip, for example)
+    guarded = [c for c in hidden if any(c.file_a in used and c.file_b in used for used in test_imports.values())]
+    hidden = [c for c in hidden if c not in guarded]
     about = {p: units[p].about for p in paths}
     progress("safety", 1, f"{len(tests):,} test files, {len(docs):,} documents")
 
@@ -798,7 +819,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         put("hidden", pct(len(partnered), n),
             f"{len(partnered):,} of {n:,} files keep changing together with a file in another module that nothing connects them to "
             f"({len(hidden):,} pair{'s' if len(hidden) != 1 else ''}, {window['phrase']}).",
-            stats={"pairs": len(pairs), "linked": sum(linked(c) for c in pairs), "hidden": len(hidden)})
+            stats={"pairs": len(pairs), "linked": sum(linked(c) for c in pairs), "tested": len(guarded), "hidden": len(hidden)})
     else:
         reason = f"Only {window['commits']} commits are available; at least 20 are needed."
         put("churn", None, reason)
@@ -807,7 +828,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     context = finding_context.Context(
         units=units, fg=fg, line_of=line_of, module_of=module_of, label=label, dependents=dependents, churn=churn,
         lines_changed=lines_changed, window=window, commits=commits, together=together, src=src, methods=methods, params=par,
-        criteria=criteria, graph=loop_graph, rank=rank, flows=flows, tested_by=tested_by, test_names=test_names, clones=groups, repeated=repeated,
+        criteria=criteria, graph=loop_graph, rank=rank, flows=flows, tested_by=tested_by, test_names=test_names, tested_names=checked,
+        reexports=reexport_targets, typed=resolved.typed, clones=groups, repeated=repeated,
         type_files=types, loose=loose, hidden=hidden, outliers=sem["outliers"] if sem else [], checked=sem["checked"] if sem else 0,
         misplaced=sem["misplaced"] if sem else [], embedded=sem["embedded"] if sem else 0, cycle_after=cycle_after,
         recompute=recompute, module_loop=lambda a, b: make_loop("module", a, b), file_loop=lambda a, b: make_loop("file", a, b))

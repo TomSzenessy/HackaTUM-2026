@@ -55,6 +55,9 @@ class ParsedFile:
     loc: int  # non-blank lines of code
     total_lines: int
     lcom: float  # file-level LCOM (max across classes, or 0.0)
+    # Lines of imports that exist only for the type checker (`if TYPE_CHECKING:`, `import type`): every
+    # import of that spec is type-only. They are dependencies, but they cannot close a runtime circle.
+    type_only_lines: frozenset[int] = frozenset()
 
 _PARSERS: dict[str, object] = {}
 
