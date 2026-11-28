@@ -168,7 +168,8 @@ svg .muted-t { fill: var(--muted); }
 .node:hover { border-color: var(--accent); }
 .node b { font-weight: 550; font-size: 12.5px; display: block; overflow: hidden; white-space: nowrap; line-height: 1.3; }
 .node small { color: var(--muted); font-size: 10.5px; display: block; overflow: hidden; white-space: nowrap; line-height: 1.3; }
-.centre { grid-area: c; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 1.5px solid var(--accent); border-radius: 14px; padding: 12px 10px; background: var(--panel); text-align: center; box-shadow: var(--shadow); overflow-wrap: anywhere; min-width: 0; }
+.centre { grid-area: c; display: flex; flex-direction: column; align-items: center; gap: 6px; border: 1.5px solid var(--accent); border-radius: 14px; padding: 12px 10px; background: var(--panel); text-align: center; box-shadow: var(--shadow); overflow-wrap: anywhere; min-width: 0; transition: background .15s ease; }
+a.centre:hover { background: var(--soft); text-decoration: none; }
 .centre b { font-size: 13px; line-height: 1.3; max-width: 100%; }
 .wires { width: 100%; height: 100%; align-self: stretch; }
 .wires path { fill: none; stroke-width: 1.5; opacity: .55; }
