@@ -233,7 +233,7 @@ itself, and no remote calls. It displays data from the bundle.
   (`GET /api/file`, `/api/compare`, `/api/search`) also require the custom
   `X-CheckGPT: 1` header, and `POST /api/runs` and `/cancel` require it plus
   `Content-Type: application/json`. A cross-origin page cannot send either
-  without a CORS preflight, and the server answers no `OPTIONS` request.
+  without a CORS preflight, and the server answers `OPTIONS` with 501 and no CORS headers.
 - **T17 — Reading files outside an analysis.** `/api/file` and `/api/compare`
   return source text. *Mitigations:* only paths that are files of a stored
   analysis are served (`test_server_reads_only_files_of_the_analysis`); data
@@ -245,12 +245,12 @@ itself, and no remote calls. It displays data from the bundle.
   run options are clamped to working ranges and dates validated (#69); finished
   jobs are capped. *Residual:* a very large public repository still costs disk
   and CPU on the operator's machine.
+- **T19 — Repository text in the Studio page.** Studio inserts repository text
+  only as text nodes (`studio/ui/js/core.js` `h()`/`CG.add`), never as HTML.
 - **T20 — The embedding lab's `--serve` mode.** `engine/tools/embedding_lab.py`
   binds to `127.0.0.1:8787` but checks neither `Host` nor `Origin`, so a DNS
   rebinding page could read search hits (file paths) and spend embedding quota.
   *Residual:* tracked in #81; run `--serve` only while needed.
-- **T19 — Repository text in the Studio page.** Studio inserts repository text
-  only as text nodes (`studio/ui/js/core.js` `h()`/`CG.add`), never as HTML.
 
 ## 4. STRIDE summary
 
