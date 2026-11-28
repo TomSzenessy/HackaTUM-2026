@@ -194,7 +194,9 @@ def run_pipeline(
 
     health_scores = compute_health_scores(parsed_files, graph, git_data)
     arch_graph = build_architecture_graph(parsed_files, graph, git_data)
-    det_hash = compute_determinism_hash(parsed_files, graph, det_findings)
+    det_hash = compute_determinism_hash(
+        parsed_files, graph, det_findings, git_data, health_scores, archunit_rules + module_api_rules
+    )
 
     # Stage 6: LLM Judge (ONLY Top K findings + exact code slices)
     judge_result = run_llm_judge(
@@ -251,6 +253,13 @@ def run_pipeline(
     return report
 
 
+def _positive_int(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be >= 1")
+    return number
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Analyze a codebase deterministically and export static report.json + code_snippets.json"
@@ -260,7 +269,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--db", type=Path, default=None, help="Optional path to analysis.duckdb")
     parser.add_argument("--snapshot", default="HEAD", help="Git ref/snapshot label (default: HEAD)")
     parser.add_argument("--max-commits", type=int, default=2000, help="Max git commits to scan")
-    parser.add_argument("--top-k", type=int, default=10, help="Number of top findings to keep")
+    parser.add_argument("--top-k", type=_positive_int, default=10, help="Number of top findings to keep (>= 1)")
     parser.add_argument("--no-llm", action="store_true", help="Skip LLM Judge call (deterministic fallback)")
     parser.add_argument("--no-embeddings", action="store_true", help="Disable Phase 3 selective embeddings & commit clustering")
     parser.add_argument("--embedding-model", default=None, help="Embedding model name (e.g. google/embeddinggemma-2)")

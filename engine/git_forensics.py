@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import itertools
+import re
 import subprocess
+import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -48,6 +50,31 @@ def get_head_sha(repo_root: Path, ref: str = "HEAD") -> str:
         return "unknown"
 
 
+GIT_LOG_TIMEOUT_SECONDS = 300
+_BRACE_RENAME = re.compile(r"^(?P<pre>.*)\{(?P<old>[^{}]*) => (?P<new>[^{}]*)\}(?P<post>.*)$")
+
+
+def parse_numstat_path(path: str) -> tuple[str, str | None]:
+    """(current_path, previous_path) from a numstat path, which may encode a rename (#26).
+
+    `dir/{old => new}/f.java` and `old/f.java => new/f.java` both mean "renamed in this commit".
+    """
+    match = _BRACE_RENAME.match(path)
+    if match:
+        def join(middle: str) -> str:
+            return re.sub(r"/{2,}", "/", f"{match.group('pre')}{middle}{match.group('post')}").strip("/")
+
+        return join(match.group("new")), join(match.group("old"))
+    if " => " in path:
+        old, new = path.split(" => ", 1)
+        return new, old
+    return path, None
+
+
+def _warn(message: str) -> None:
+    print(f"[checkgpt] git forensics: {message}", file=sys.stderr)
+
+
 def analyze_git_history(
     repo_root: Path,
     tracked_files: set[str],
@@ -57,16 +84,29 @@ def analyze_git_history(
 ) -> GitForensics:
     """Parse git log in a single pass to compute per-file churn and hidden co-change coupling."""
     sha = get_head_sha(repo_root, snapshot)
-    if not (repo_root / ".git").exists():
+    try:
+        inside = subprocess.run(
+            ["git", "-C", str(repo_root), "rev-parse", "--is-inside-work-tree"],
+            capture_output=True, text=True, timeout=10,
+        ).stdout.strip() == "true"
+    except Exception:
+        inside = False
+    if not inside:
         return GitForensics(commit_sha=sha)
 
+    # --relative: a --repo pointing at a subdirectory gets paths relative to it (#26).
+    # core.quotePath=false: non-ASCII paths arrive verbatim instead of octal-quoted (#26).
     cmd = [
         "git",
+        "-c",
+        "core.quotePath=false",
         "-C",
         str(repo_root),
         "log",
         f"-n{max_commits}",
         "--no-merges",
+        "--relative",
+        "-M",
         "--format=__COMMIT__%H%x1f%aI%x1f%s",
         "--numstat",
         snapshot,
@@ -77,10 +117,14 @@ def analyze_git_history(
             capture_output=True,
             text=True,
             check=True,
-            timeout=60,
+            timeout=GIT_LOG_TIMEOUT_SECONDS,
             errors="replace",
         )
-    except Exception:
+    except subprocess.TimeoutExpired:
+        _warn(f"git log timed out after {GIT_LOG_TIMEOUT_SECONDS}s; churn and co-change are empty for this run")
+        return GitForensics(commit_sha=sha)
+    except subprocess.CalledProcessError as exc:
+        _warn(f"git log failed ({exc.returncode}); churn and co-change are empty for this run")
         return GitForensics(commit_sha=sha)
 
     file_churn: Counter[str] = Counter()
@@ -92,6 +136,7 @@ def analyze_git_history(
     current_ts = ""
     current_msg = ""
     current_files: list[str] = []
+    renamed_to: dict[str, str] = {}
 
     def flush_commit() -> None:
         if not current_hash or not current_files:
@@ -122,7 +167,12 @@ def analyze_git_history(
 
         cols = line.split("\t")
         if len(cols) == 3:
-            added, deleted, path = cols
+            added, deleted, raw_path = cols
+            current, previous = parse_numstat_path(raw_path)
+            # Newest-first log: a file's history before a rename is credited to its current name.
+            path = renamed_to.get(current, current)
+            if previous is not None:
+                renamed_to[previous] = path
             if path in tracked_files:
                 current_files.append(path)
                 if added.isdigit():

@@ -165,8 +165,8 @@ def build_architecture_graph(
         agg["is_cycle"] = agg["is_cycle"] or e.is_cycle
         agg["is_violation"] = agg["is_violation"] or e.is_layer_violation or e.is_archunit_violation
         agg["is_archunit"] = agg["is_archunit"] or e.is_archunit_violation
-        if e.rule_violated and not agg["rule"]:
-            agg["rule"] = e.rule_violated
+        if e.rule_violated and (not agg["rule"] or (e.is_archunit_violation and not str(agg["rule"]).startswith("archunit:"))):
+            agg["rule"] = e.rule_violated  # a declared ArchUnit rule beats the generic layer rule (#26)
 
     graph_edges: list[GraphEdge] = []
     for (src_m, tgt_m) in sorted(mod_edge_agg.keys()):
@@ -265,7 +265,11 @@ def compute_health_scores(
 
     avg_fan_out = sum(graph.file_fan_out.values()) / n_files
     cycle_mod_ratio = len(graph.modules_in_cycle) / n_mods
-    violation_ratio = (len(graph.layer_violations) + len(graph.archunit_violations)) / max(1, len(graph.edges))
+    # An edge breaking both a layer rule and an ArchUnit rule is one violation, not two (#26).
+    violating_edges = {
+        (e.source_file, e.target_file) for e in graph.layer_violations + graph.archunit_violations
+    }
+    violation_ratio = len(violating_edges) / max(1, len(graph.edges))
     avg_lcom = sum(pf.lcom for pf in parsed_files) / n_files
     cochange_ratio = len(git_data.cochange_pairs) / n_files
 
@@ -663,7 +667,8 @@ def rank_top_findings(
         )
 
     # 5. Hidden co-change coupling (divergent change)
-    for idx, pair in enumerate(git_data.cochange_pairs[:15], start=1):
+    # Score every pair, not the 15 with most shared commits: reach decides the rank (#26).
+    for idx, pair in enumerate(git_data.cochange_pairs, start=1):
         reach = max(
             1,
             graph.file_fan_in.get(pair.file_a, 0) + graph.file_fan_in.get(pair.file_b, 0),
@@ -716,9 +721,22 @@ def compute_determinism_hash(
     parsed_files: list[ParsedFile],
     graph: GraphAnalysis,
     findings: list[DeterministicFinding],
+    git_data: GitForensics | None = None,
+    health: HealthScores | None = None,
+    rules: list | None = None,
 ) -> str:
-    """Compute a reproducible SHA-256 hash of all deterministic analysis outputs."""
+    """Compute a reproducible SHA-256 hash of all deterministic analysis outputs.
+
+    Covers files, edges, findings, and (#26) churn, co-change pairs, health scores and the
+    declared rules, so any change in what the report says changes the hash.
+    """
     payload = {
+        "churn": sorted((git_data.file_churn or {}).items()) if git_data else [],
+        "cochange": [
+            (p.file_a, p.file_b, p.shared_commits, p.confidence) for p in (git_data.cochange_pairs if git_data else [])
+        ],
+        "health": health.model_dump() if health else {},
+        "rules": sorted(repr(r) for r in (rules or [])),
         "files": [
             (pf.source.rel_path, pf.loc, round(pf.lcom, 4), graph.file_fan_in.get(pf.source.rel_path, 0))
             for pf in parsed_files
