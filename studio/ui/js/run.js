@@ -241,7 +241,31 @@
       try { job = await CG.api(`/api/runs/${id}`); }
       catch (e) { title.textContent = "This run is not available"; detail.textContent = e.message; actions.replaceChildren(h("a", { class: "btn sm", href: "#/new" }, "Start a new one")); return; }
       if (!alive) return;
-      const m = job.metrics || {};
+      const m = { ...(job.metrics || {}) };
+      /* Fallback if an older server process is running without `job.metrics`: parse counts from stage details or final repo. */
+      const firstNum = (text) => { const match = String(text || "").match(/([\d,]+)/); return match ? Number(match[1].replace(/,/g, "")) : undefined; };
+      if (job.state === "done" && job.slug) {
+        delete CG.state.repos[job.slug]; delete CG.state.detail[job.slug];
+        try {
+          const loaded = await CG.loadRepo(job.slug);
+          const rm = loaded.meta || {};
+          m.trackedFiles ??= rm.trackedFiles ?? rm.files;
+          m.sourceFiles ??= rm.files;
+          m.loc ??= rm.loc;
+          m.vectors ??= (rm.embedded || 0) + (rm.embeddedMethods || 0) + (rm.docSections || 0);
+          m.imports ??= rm.imports;
+          m.commits ??= rm.commits;
+          m.criteriaMeasured ??= CG.criteria(loaded).filter((c) => c.score !== null).length;
+          m.findings ??= CG.findings(loaded).top.length;
+          m.sourceTokens ??= rm.sourceTokens || Math.round((rm.loc || 0) * 14);
+        } catch { /* keep streamed metrics */ }
+      } else {
+        m.sourceFiles ??= firstNum(job.done.scan?.detail);
+        m.imports ??= firstNum(job.done.graph?.detail);
+        m.commits ??= firstNum(job.done.history?.detail);
+        m.vectors ??= firstNum(job.done.meaning?.detail);
+        m.findings ??= firstNum(job.done.score?.detail);
+      }
       const llmTok = m.llmTokens ?? sum((job.usage?.rows || []).filter((r) => !r.model.includes("embed")).map((r) => r.input + r.reused + r.output + r.reusedOutput));
       const values = {
         clone: m.trackedFiles !== undefined ? short(m.trackedFiles) : job.done.clone ? "ready" : "…",
@@ -275,7 +299,6 @@
       if (job.state === "running") { timer = setTimeout(poll, 450); return; }
       if (job.state === "done") {
         CG.state.index = await CG.json("data/index.json");
-        delete CG.state.repos[job.slug]; delete CG.state.detail[job.slug];
         CG.header();
         actions.replaceChildren(
           h("a", { class: "btn ghost sm", href: `#/${job.slug}/map` }, "Open the map"),

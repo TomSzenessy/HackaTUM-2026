@@ -60,8 +60,8 @@
       const redraw = (side, n) => { limits[side] = n; draw(); };
       const L = column("It imports", needs, i, "out", redraw, limits.out), R = column("Imported by", users, i, "in", redraw, limits.in);
       const height = Math.max(L.count, R.count, 3) * ROW;
-      const centre = h("div", { class: "centre" }, CG.ring(fileScore(i), 46, 5), h("b", {}, base(f.path[i])));
-      CG.hover(centre, () => CG.fileCard(i, { hint: "" }));
+      const centre = h("a", { class: "centre plainlink", href: CG.codeHref(f.path[i]) }, CG.ring(fileScore(i), 46, 5), h("b", {}, base(f.path[i])));
+      CG.hover(centre, () => CG.fileCard(i, { hint: "Click to inspect code" }));
       /* one grid with named places, so that a phone can stack each list under its own heading */
       holder.replaceChildren();
       CG.add(holder, [h("div", { class: "deps" }, L.head,
@@ -159,7 +159,10 @@
     const github = CG.github(path);
     const dependencies = depsGraph(i);
     const view = h("div", { class: "view" },
-      h("div", { class: "row between" }, h("a", { href: CG.href("files") }, "← All files"), h("div", { class: "row" }, h("a", { class: "btn ghost sm", href: CG.href("map", "file:" + i) }, "Show on map"), github ? h("a", { class: "btn ghost sm", href: github, target: "_blank", rel: "noopener" }, "GitHub ↗") : null)),
+      h("div", { class: "row between" }, h("a", { href: CG.href("files") }, "← All files"),
+        h("div", { class: "row" }, h("a", { class: "btn sm", href: CG.codeHref(path) }, "Inspect code"),
+          h("a", { class: "btn ghost sm", href: CG.href("map", "file:" + i) }, "Show on map"),
+          github ? h("a", { class: "btn ghost sm", href: github, target: "_blank", rel: "noopener" }, "GitHub ↗") : null)),
       h("section", { class: "card stack" },
         h("div", {}, h("h1", { style: "overflow-wrap:anywhere" }, base(path)), h("p", { class: "mono muted", style: "overflow-wrap:anywhere" }, dir(path))),
         h("div", { class: "row" }, h("a", { class: "chip", href: CG.href("files", "module:" + repo.modules[f.mod[i]].id) }, CG.moduleDot(i), CG.moduleName(i)), h("span", { class: "chip" }, f.lang[i]), f.layer[i] && f.layer[i] !== "unknown" ? h("span", { class: "chip" }, `${f.layer[i]} layer`) : null,
