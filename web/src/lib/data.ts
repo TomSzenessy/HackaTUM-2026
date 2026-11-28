@@ -4,6 +4,22 @@ import { assertCommitTopics, assertReport, assertSnippets, assertSummaries } fro
 
 const bundleCache = new Map<string, RepoBundle>()
 const inFlight = new Map<string, Promise<RepoBundle>>()
+let summariesRequest: Promise<RepoSummary[]> | null = null
+
+/** One shared, validated repositories.json request; a failure is not remembered. */
+function loadSummaries(): Promise<RepoSummary[]> {
+  if (!summariesRequest) {
+    const request = fetchJson<RepoSummary[]>('data/repositories.json').then((data) => {
+      assertSummaries(data)
+      return data
+    })
+    summariesRequest = request
+    request.catch(() => {
+      if (summariesRequest === request) summariesRequest = null
+    })
+  }
+  return summariesRequest
+}
 
 const base = import.meta.env.BASE_URL
 
@@ -38,9 +54,8 @@ export function useRepositories(): {
 
   useEffect(() => {
     let alive = true
-    fetchJson<RepoSummary[]>('data/repositories.json')
+    loadSummaries()
       .then((data) => {
-        assertSummaries(data)
         if (!alive) return
         setRepositories(data)
         setLoading(false)
@@ -68,12 +83,11 @@ export async function loadBundle(slug: string): Promise<RepoBundle> {
   const request = Promise.all([
     fetchJson<RepoBundle['report']>(`data/${encodeURIComponent(slug)}/report.json`),
     fetchJson<RepoBundle['snippets']>(`data/${encodeURIComponent(slug)}/code_snippets.json`),
-    fetchJson<RepoSummary[]>('data/repositories.json'),
+    loadSummaries(),
   ])
     .then(([report, snippets, summaries]) => {
       assertReport(report)
       assertSnippets(snippets)
-      assertSummaries(summaries)
       const summary = summaries.find((item) => item.slug === slug)
       if (!summary) throw new Error(`Unknown repository: ${slug}`)
       const bundle = { report, snippets, summary }
@@ -93,6 +107,14 @@ export async function loadBundle(slug: string): Promise<RepoBundle> {
 export function resetBundleCache(): void {
   bundleCache.clear()
   inFlight.clear()
+  summariesRequest = null
+}
+
+/** Warm every repository except `current`; called when the user shows intent to switch. */
+export function prefetchOtherBundles(current: string, repositories: RepoSummary[]): void {
+  for (const repo of repositories) {
+    if (repo.slug !== current) void loadBundle(repo.slug).catch(() => undefined)
+  }
 }
 
 interface BundleState {
@@ -136,19 +158,6 @@ export function useRepoBundle(
   const current = state && state.slug === slug ? state : null
   const bundle = cached ?? current?.bundle ?? null
   const error = bundle ? null : (current?.error ?? null)
-
-  // Warm the other two repositories after the first paint so switching is instant.
-  useEffect(() => {
-    if (!enabled) return
-    const timer = window.setTimeout(() => {
-      for (const repo of repositories) {
-        if (repo.slug !== slug && !bundleCache.has(repo.slug)) {
-          void loadBundle(repo.slug).catch(() => undefined)
-        }
-      }
-    }, 1200)
-    return () => window.clearTimeout(timer)
-  }, [slug, repositories, enabled])
 
   return { bundle, loading: !bundle && !error, error }
 }

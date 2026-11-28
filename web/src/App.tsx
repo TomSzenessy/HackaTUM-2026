@@ -55,6 +55,8 @@ export default function App() {
     [paletteOpen]
   )
 
+  const closePalette = useCallback(() => setPaletteOpen(false), [])
+
   const onSelectRepo = useCallback(
     (slug: string) => {
       if (slug === route.repo) return
@@ -93,7 +95,7 @@ export default function App() {
     <div className="app">
       <Rail
         route={route}
-        navigate={(next) => navigate(next)}
+        navigate={navigate}
         findingCount={findingCount}
       />
       <div className="app-main">
@@ -135,7 +137,7 @@ export default function App() {
 
       <CommandPalette
         open={paletteOpen}
-        onClose={() => setPaletteOpen(false)}
+        onClose={closePalette}
         repositories={repositories}
         currentRepo={currentRepository}
         bundle={bundle}
