@@ -62,7 +62,7 @@ itself and this table cannot drift. Edit the line in the document, not here.
 | [`security.md`](./security.md) | Secure implementation baseline | Auth, secrets, CI, dependencies, deployment, or untrusted input changes. |
 | [`architecture/README.md`](./architecture/README.md) | Current structure, seams, kit module map, and design rules | Adding a surface, changing dependencies, or locating ownership. |
 | [`architecture/engine.md`](./architecture/engine.md) | Deterministic Python analysis engine, DuckDB schema, scoring, embeddings, diff, and LLM judge | Changing AST parsing, graph rules, DuckDB tables, scoring, embeddings, or snapshot diff. |
-| [`architecture/web.md`](./architecture/web.md) | checkGPT editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. |
+| [`architecture/web.md`](./architecture/web.md) | DEPRECATED (use Studio) checkGPT editorial architecture UI (React 19 + Vite), static web-bundle contract, routes, and verification | Changing the UI layout, the architecture map, findings, case files, evolution view, or the web data contract. |
 | [`product/research.md`](./product/research.md) | Comparable architecture analysis tools, design references, and checkGPT positioning | Scoping features or evaluating architectural visualization trade-offs. |
 
 ### Product, privacy, and launch

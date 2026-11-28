@@ -19,8 +19,8 @@ github = "TomSzenessy/HackaTUM-2026"
 infrastructure_paths = []
 # Single source for the README description block and the GitHub repository
 # metadata (`make sync` renders the README; `make github-sync` applies GitHub).
-description = "checkGPT — Deterministic codebase architecture visualizer and LLM judge for CHECK24 HackaTUM: tree-sitter AST parsing, NetworkX Tarjan cycles, DuckDB forensics, selective embeddings, and a zero-backend React interactive UI."
-topics = ["hackatum", "check24", "architecture-analysis", "tree-sitter", "duckdb", "networkx", "react", "typescript", "python"]
+description = "checkGPT — Deterministic codebase architecture visualizer and LLM judge for CHECK24 HackaTUM: tree-sitter AST parsing, NetworkX Tarjan cycles, DuckDB forensics, selective embeddings, and the local checkGPT Studio UI."
+topics = ["hackatum", "check24", "architecture-analysis", "tree-sitter", "duckdb", "networkx", "python"]
 is_template = false
 
 [template]
