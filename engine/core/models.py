@@ -262,6 +262,61 @@ class CommitTopics(BaseModel):
     files: dict[str, CommitTopicFile]
 
 
+class ImportSite(BaseModel):
+    file: str
+    line: int
+
+
+class DependencyCycleHop(BaseModel):
+    source: str
+    target: str
+    source_file: str
+    target_file: str
+    line: int
+
+
+class DependencyCycle(BaseModel):
+    id: str
+    members: list[str]
+    example: list[DependencyCycleHop]
+    excepted: bool = False
+
+
+class DependencyCycles(BaseModel):
+    schema_version: Literal[1] = 1
+    file_cycles: list[DependencyCycle]
+    module_cycles: list[DependencyCycle]
+    self_imports: list[ImportSite]
+    unresolved_imports: list[ImportSite]
+    unmatched_exceptions: list[str]
+
+
+class DependentPath(BaseModel):
+    file: str
+    distance: int
+    path: list[str]
+
+
+class FileChangeReach(BaseModel):
+    direct_dependents: list[str]
+    dependent_count: int
+    blast_ratio: float
+    affected_components: list[str]
+    paths: list[DependentPath]
+    paths_truncated: bool
+
+
+class ChangeReach(BaseModel):
+    schema_version: Literal[1] = 1
+    snapshot: str
+    commit_sha: str
+    denominator: int
+    path_limit: int
+    import_resolution: dict[str, dict[str, int]] = Field(default_factory=dict)
+    external_import_count: int = 0
+    files: dict[str, FileChangeReach]
+
+
 class ArchitectureReport(BaseModel):
     meta: ReportMeta
     health_scores: HealthScores
@@ -271,6 +326,8 @@ class ArchitectureReport(BaseModel):
     ai_assistance: AiAssistance | None = None
     file_inspections: dict[str, FileInspection] = Field(default_factory=dict)
     commit_topics: CommitTopics | None = None
+    dependency_cycles: DependencyCycles | None = None
+    change_reach: ChangeReach | None = None
 
 
 # Type alias for code_snippets.json: { "<repo_relative_path>": "<full file content>" }

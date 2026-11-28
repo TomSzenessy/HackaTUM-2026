@@ -13,12 +13,21 @@ def infer_layer(rel_path: str, language: str) -> str:
     parts = set(lower.split("/"))
     filename = lower.rsplit("/", 1)[-1]
 
-    if language in ("typescript", "tsx") or "webapp" in parts or "frontend" in parts:
-        if "shared" in parts or "core" in parts:
-            return "shared"
-        return "client"
+    is_ts = language in ("typescript", "tsx", "javascript")
+    if "webapp" in parts or "frontend" in parts:
+        return "shared" if parts & {"shared", "core"} else "client"
+    if is_ts:
+        stem = filename.rsplit(".", 1)[0]
+        if parts & {"api", "route", "routes"} or stem.endswith(("controller", "resource", "router")):
+            return "web"
+        if stem.endswith("repository"):
+            return "repository"
+        if stem.endswith("service"):
+            return "service"
+        if stem.endswith((".entity", ".model", ".dto")):
+            return "domain"
 
-    # Java / backend layers
+    # Java and Node backend layer conventions
     if "web" in parts or "controller" in parts or "controllers" in parts or "rest" in parts or "resource" in parts:
         return "web"
     if filename.endswith(("resource.java", "controller.java")):
@@ -29,9 +38,9 @@ def infer_layer(rel_path: str, language: str) -> str:
         return "service"
     if "domain" in parts or "model" in parts or "models" in parts or "entity" in parts or "entities" in parts or "dto" in parts:
         return "domain"
-    if "security" in parts or "config" in parts or "shared" in parts or "util" in parts:
+    if "security" in parts or "config" in parts or "shared" in parts or "util" in parts or (is_ts and "core" in parts):
         return "shared"
-    return "unknown"
+    return "client" if is_ts else "unknown"
 
 def infer_module(rel_path: str, language: str) -> str:
     """Infer intended module from folder hierarchy.

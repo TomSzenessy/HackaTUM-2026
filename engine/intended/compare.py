@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from engine.analysis.graph import GraphAnalysis, ResolvedEdge
-from engine.intended.model import FileFacts, IntendedArchitecture, IntendedRule
+from engine.intended.model import FileFacts, IntendedArchitecture, IntendedRule, Selector
 
 
 @dataclass
@@ -30,13 +30,12 @@ class ArchitectureComparison:
 
 
 def _decides(rule: IntendedRule, src: FileFacts, tgt: FileFacts) -> bool | None:
-    """True: the edge breaks the rule; False: the rule permits it and ends the search; None: not applicable."""
+    """Return True for a violation and None to continue checking other rules."""
     if not rule.active or rule.kind == "allowed":
         return None
     if rule.cross_module_only and src.module == tgt.module:
         return None
-    selectors = (rule.source, rule.target, *rule.exceptions)
-    if any(s.uses_package for s in selectors) and not (src.package and tgt.package):
+    if rule.requires_package and not (src.package and tgt.package):
         return None
     if rule.kind == "only_depends_on":
         if not rule.source.matches(src) or rule.source.matches(tgt):
@@ -53,19 +52,20 @@ def _decides(rule: IntendedRule, src: FileFacts, tgt: FileFacts) -> bool | None:
     base = rule.target.package_prefix
     pkg = tgt.package or ""
     sub = pkg[len(base) + 1:].split(".", 1)[0] if base and pkg != base else ""
-    return not (sub in rule.allowed_subpackages or f"{pkg}.{tgt.class_name}" in rule.ignored_classes)
+    if sub in rule.allowed_subpackages or f"{pkg}.{tgt.class_name}" in rule.ignored_classes:
+        return None
+    return True
 
 
 def first_violation(rules: list[IntendedRule], src: FileFacts, tgt: FileFacts) -> IntendedRule | None:
     for rule in rules:
-        verdict = _decides(rule, src, tgt)
-        if verdict is not None:
-            return rule if verdict else None
+        if _decides(rule, src, tgt):
+            return rule
     return None
 
 
 def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis) -> ArchitectureComparison:
-    """Check every actual edge against the intended rules, in rule order; the first rule that decides wins.
+    """Check every actual edge against the intended rules, in rule order; the first violated rule wins.
 
     Declared and convention rules are judged separately, so an edge can break both; the
     declared rule names the edge (`archunit_violation`, `rule_violated`). For backward
@@ -101,12 +101,17 @@ def compare_architectures(intended: IntendedArchitecture, actual: GraphAnalysis)
     actual.has_declared_rules = intended.has_declared_rules
 
     active = [r for r in enforced if r.active]
+    any_file = Selector()
     constrained = {
         actual.file_graph.nodes[path].get("module")
         for path, facts in intended.files.items()
         if path in actual.file_graph
         and any(
-            r.target.matches(facts) or (r.kind in ("forbidden", "only_depends_on") and r.source.matches(facts))
+            (facts.package or not r.requires_package)
+            and (
+                ((r.kind != "only_depends_on" or r.target != any_file) and r.target.matches(facts))
+                or (r.kind in ("forbidden", "only_depends_on") and r.source.matches(facts))
+            )
             for r in active
         )
     }

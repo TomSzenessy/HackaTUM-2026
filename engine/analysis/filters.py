@@ -115,12 +115,14 @@ def discover_source_files(
     marked = [(p.name, m) for p in plugins() for m in p.build_markers]
 
     for dirpath, dirnames, filenames in os.walk(repo_root):
-        # Prune excluded directories in-place (sorted for determinism)
+        relative = Path(dirpath).relative_to(repo_root)
+        # Java resource roots are excluded without pruning Java packages called resources.
+        java_source_set = relative.parts[-2:] in (("src", "main"), ("src", "test"))
         dirnames[:] = sorted(
-            d for d in dirnames if d not in EXCLUDED_DIRS and not d.startswith(".")
+            d for d in dirnames
+            if d not in EXCLUDED_DIRS and not d.startswith(".") and not (java_source_set and d == "resources")
         )
-        rel_dir = Path(dirpath).relative_to(repo_root).as_posix()
-        rel_dir = "" if rel_dir == "." else rel_dir
+        rel_dir = relative.as_posix() if relative.parts else ""
         for plugin_name, marker in marked:
             if any(marker_matches(marker, f) for f in filenames):
                 build_roots.setdefault(plugin_name, set()).add(rel_dir)

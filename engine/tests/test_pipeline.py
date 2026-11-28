@@ -220,3 +220,41 @@ def test_ui_bundle_contract_from_real_run(tmp_path: Path) -> None:
     write_ui_bundle(tmp_path / "data", ui, ui_snippets, summary)
     index = json.loads((tmp_path / "data" / "repositories.json").read_text())
     assert [e["slug"] for e in index] == ["demo"]
+
+
+def test_snapshot_label_uses_checkout_history_and_attributes_lcom(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "test@hackatum.dev")
+    _git(repo, "config", "user.name", "Test")
+    source = repo / "Mixed.java"
+    source.write_text("class SmallHelper {}\n")
+    _git(repo, "add", "Mixed.java")
+    _git(repo, "commit", "-m", "Add helper")
+    _git(repo, "tag", "v1")
+    source.write_text(
+        "class SmallHelper {}\n"
+        "class GodClass {\n"
+        "  int a;\n  int b;\n"
+        "  int alpha() { return a; }\n"
+        "  int beta() { return b; }\n}\n"
+    )
+    _git(repo, "add", "Mixed.java")
+    _git(repo, "commit", "-m", "Add a separate class")
+    head = _git(repo, "rev-parse", "--short=12", "HEAD")
+    for label in ("nightly", "v1"):
+        out = tmp_path / label
+        assert cli_main([
+            "--repo", str(repo), "--out", str(out), "--snapshot", label, "--no-llm", "--no-embeddings",
+        ]) == 0
+        report = ArchitectureReport.model_validate_json((out / "report.json").read_text())
+        assert report.meta.snapshot == label
+        assert report.meta.commit_sha == head
+        with duckdb.connect(str(out / "analysis.duckdb"), read_only=True) as db:
+            assert db.execute(
+                "SELECT snapshot, class_name, lcom FROM files_and_methods WHERE method_name IS NULL"
+            ).fetchall() == [(label, "GodClass", 1.0)]
+            assert db.execute(
+                "SELECT DISTINCT snapshot FROM commit_history WHERE file_path = 'Mixed.java'"
+            ).fetchall() == [(label,)]

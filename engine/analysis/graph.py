@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 import networkx as nx
 
 from engine.core.code import ParsedFile
+from engine.core.models import ImportSite
 
 
 @dataclass
@@ -43,6 +44,9 @@ class GraphAnalysis:
     import_resolution: dict[str, dict[str, int]] = field(default_factory=dict)
     layered_convention: bool = True
     has_declared_rules: bool = False
+    unresolved_imports: list[ImportSite] = field(default_factory=list)
+    self_imports: list[ImportSite] = field(default_factory=list)
+    external_import_count: int = 0
 
 
 CORE_LAYERS: tuple[str, ...] = ("web", "service", "repository", "domain")
@@ -84,8 +88,11 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
     seen_file_edges: set[tuple[str, str]] = set()
     resolved_edges: list[ResolvedEdge] = []
     coverage: dict[str, dict[str, int]] = defaultdict(lambda: {"internal": 0, "resolved": 0})
+    unresolved_imports: set[tuple[str, int]] = set()
+    self_imports: set[tuple[str, int]] = set()
     resolvers = {}  # one per language plugin, each indexing the parsed files once
 
+    external_import_count = 0
     for pf in parsed_files:
         src_path = pf.source.rel_path
         src_mod = pf.source.module
@@ -97,6 +104,12 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
             if imp.internal:
                 coverage[plugin.coverage_key]["internal"] += 1
                 coverage[plugin.coverage_key]["resolved"] += 1 if imp.targets else 0
+                if not imp.targets:
+                    unresolved_imports.add((src_path, imp.line))
+            else:
+                external_import_count += 1
+            if src_path in imp.targets:
+                self_imports.add((src_path, imp.line))
             for tgt_path in imp.targets:
                 if tgt_path == src_path or (src_path, tgt_path) in seen_file_edges or tgt_path not in by_path:
                     continue
@@ -174,4 +187,7 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
         modules_in_cycle=modules_in_cycle,
         import_resolution={k: dict(v) for k, v in sorted(coverage.items())},
         layered_convention=has_layered_convention(parsed_files),
+        unresolved_imports=[ImportSite(file=path, line=line) for path, line in sorted(unresolved_imports)],
+        self_imports=[ImportSite(file=path, line=line) for path, line in sorted(self_imports)],
+        external_import_count=external_import_count,
     )

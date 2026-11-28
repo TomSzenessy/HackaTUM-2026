@@ -168,7 +168,7 @@ def _php_imports(node: Node, src: bytes) -> list[str]:
     for clause in _all(node, ("namespace_use_clause",)):
         qualified = _first(clause, {"qualified_name"})
         name = text_of(qualified, src) if qualified is not None else text_of(_first(clause, {"name"}), src)
-        if prefix and qualified is None:
+        if prefix:
             name = f"{prefix}\\{name}"
         out.append(name.lstrip("\\"))
     return out
@@ -180,7 +180,8 @@ def _rust_use_paths(node: Node, src: bytes, prefix: str) -> list[str]:
         path = text_of(node, src)
         return [f"{prefix}::{path}" if prefix else path]
     if t == "use_as_clause":
-        return _rust_use_paths(node.child_by_field_name("path") or node.named_children[0], src, prefix)
+        path = node.child_by_field_name("path")
+        return _rust_use_paths(path, src, prefix) if path is not None else []
     if t == "use_wildcard":
         inner = node.named_children[0] if node.named_children else None
         return _rust_use_paths(inner, src, prefix) if inner is not None else [prefix]
