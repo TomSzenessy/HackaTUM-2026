@@ -9,20 +9,33 @@ temporary detached `git worktree`) and classifies architectural drift into:
 
 from __future__ import annotations
 
+import re
 import subprocess
 import tempfile
+from collections.abc import Iterable
 from pathlib import Path
+
+import networkx as nx
 
 from engine.filters import discover_archunit_files, discover_source_files
 from engine.git_forensics import analyze_git_history
 from engine.graph import build_dependency_graph
 from engine.models import ArchitectureReport, DriftClassification, HotspotShift, SnapshotDiff
 from engine.parser import extract_archunit_rules, parse_source_file
-from engine.scoring import build_architecture_graph, compute_health_scores
+from engine.scoring import compute_health_scores
+
+
+_DATE_ONLY = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _before_bound(iso_date: str) -> str:
+    """A bare date means 'end of that day'; a value that already carries a time is used as given (#20)."""
+    value = iso_date.strip()
+    return f"{value} 23:59:59" if _DATE_ONLY.match(value) else value
 
 
 def resolve_commit_before_date(repo_root: Path, iso_date: str) -> str | None:
-    """Resolve the latest commit SHA on or before `iso_date` (e.g. '2025-02-28 23:59:59')."""
+    """Resolve the latest commit SHA on or before `iso_date` ('2025-02-28' or '2025-02-28 12:00:00')."""
     try:
         res = subprocess.run(
             [
@@ -32,7 +45,7 @@ def resolve_commit_before_date(repo_root: Path, iso_date: str) -> str | None:
                 "rev-list",
                 "-n",
                 "1",
-                f"--before={iso_date} 23:59:59",
+                f"--before={_before_bound(iso_date)}",
                 "HEAD",
             ],
             capture_output=True,
@@ -62,9 +75,8 @@ def _analyze_snapshot_metrics(repo_path: Path, snapshot_ref: str, max_commits: i
         max_commits=max_commits,
     )
     health = compute_health_scores(parsed, graph, git_data)
-    arch_graph = build_architecture_graph(parsed, graph, git_data)
 
-    cycle_sigs = {tuple(scc) for scc in graph.module_cycles}
+    cycle_sigs = {frozenset(scc) for scc in graph.module_cycles}
     violation_sigs = {
         (e.source_file, e.target_file)
         for e in graph.edges
@@ -78,9 +90,41 @@ def _analyze_snapshot_metrics(repo_path: Path, snapshot_ref: str, max_commits: i
         "cycle_sigs": cycle_sigs,
         "violation_sigs": violation_sigs,
         "avg_churn": avg_churn,
-        "files_by_id": {f.id: f for f in arch_graph.files},
-        "modules_by_id": {m.id: m for m in arch_graph.modules},
+        "files_by_id": file_metrics(parsed),
     }
+
+
+def file_metrics(parsed_files: Iterable) -> dict[str, dict[str, float]]:
+    """Comparable per-file metrics without building the full report graph models (#20)."""
+    return {
+        pf.source.rel_path: {"loc": float(pf.loc), "lcom": float(pf.lcom)}
+        for pf in parsed_files
+    }
+
+
+def module_sccs(edges: Iterable[tuple[str, str]]) -> set[frozenset[str]]:
+    """Strongly connected module groups (size >= 2) from directed module edges."""
+    graph = nx.DiGraph()
+    graph.add_edges_from((a, b) for a, b in edges if a != b)
+    return {frozenset(c) for c in nx.strongly_connected_components(graph) if len(c) > 1}
+
+
+def count_cycle_changes(
+    baseline: set[frozenset[str]], current: set[frozenset[str]]
+) -> tuple[int, int]:
+    """(new, resolved) cycles, comparing whole SCCs: a 6-module SCC counts once, a reshuffled pair counts both ways (#20)."""
+    return len(current - baseline), len(baseline - current)
+
+
+def rank_hotspot_shifts(shifts: list[HotspotShift], sizes: dict[str, float]) -> list[HotspotShift]:
+    """Order shifts by absolute impact in lines: LOC growth by its delta, an LCOM change weighted by file size (#20)."""
+
+    def impact(shift: HotspotShift) -> float:
+        if shift.metric == "LOC":
+            return abs(shift.after - shift.before)
+        return abs(shift.after - shift.before) * sizes.get(shift.target, 0.0)
+
+    return sorted(shifts, key=lambda s: (-impact(s), s.target, s.metric))
 
 
 def classify_drift(
@@ -153,22 +197,12 @@ def compute_snapshot_diff(
                 timeout=30,
             )
 
-    # Compute current comparable signatures from current_report
-    curr_cycle_edges = {
-        (e.source, e.target) for e in current_report.graph.edges if e.level == "module" and e.is_cycle
-    }
-    curr_mods_in_cycle = {m.id for m in current_report.graph.modules if m.in_cycle}
-    base_mods_in_cycle = {m for scc in base["cycle_sigs"] for m in scc}
-
-    # Count module-cycle changes
-    new_cycle_mods = curr_mods_in_cycle - base_mods_in_cycle
-    resolved_cycle_mods = base_mods_in_cycle - curr_mods_in_cycle
-    new_cycles = max(0, len(new_cycle_mods) // 2 + (1 if len(new_cycle_mods) == 1 else 0))
-    resolved_cycles = max(
-        0, len(resolved_cycle_mods) // 2 + (1 if len(resolved_cycle_mods) == 1 else 0)
+    curr_sccs = module_sccs(
+        (e.source, e.target)
+        for e in current_report.graph.edges
+        if e.level == "module" and e.edge_type != "cochange"
     )
-    if curr_cycle_edges and not base["cycle_sigs"] and new_cycles == 0:
-        new_cycles = 1
+    new_cycles, resolved_cycles = count_cycle_changes(base["cycle_sigs"], curr_sccs)
 
     curr_violation_sigs = {
         (e.source, e.target)
@@ -205,13 +239,13 @@ def compute_snapshot_diff(
         bf = base["files_by_id"].get(f.id)
         if not bf:
             continue
-        if bf.loc > 0 and abs(f.loc - bf.loc) >= 20:
-            pct = round(((f.loc - bf.loc) / bf.loc) * 100.0, 1)
+        if bf["loc"] > 0 and abs(f.loc - bf["loc"]) >= 20:
+            pct = round(((f.loc - bf["loc"]) / bf["loc"]) * 100.0, 1)
             shifts.append(
                 HotspotShift(
                     target=f.label,
                     metric="LOC",
-                    before=float(bf.loc),
+                    before=float(bf["loc"]),
                     after=float(f.loc),
                     delta_pct=pct,
                     interpretation=(
@@ -221,25 +255,25 @@ def compute_snapshot_diff(
                     ),
                 )
             )
-        if abs(f.lcom - bf.lcom) >= 0.08:
-            pct = round(((f.lcom - bf.lcom) / max(0.05, bf.lcom)) * 100.0, 1)
+        if abs(f.lcom - bf["lcom"]) >= 0.08:
+            pct = round(((f.lcom - bf["lcom"]) / max(0.05, bf["lcom"])) * 100.0, 1)
             shifts.append(
                 HotspotShift(
                     target=f.label,
                     metric="LCOM",
-                    before=round(bf.lcom, 2),
+                    before=round(bf["lcom"], 2),
                     after=round(f.lcom, 2),
                     delta_pct=pct,
                     interpretation=(
                         "Cohesion degraded as unrelated responsibilities accumulated."
-                        if f.lcom > bf.lcom
+                        if f.lcom > bf["lcom"]
                         else "Cohesion improved after refactoring."
                     ),
                 )
             )
 
-    shifts.sort(key=lambda s: -abs(s.delta_pct))
-    shifts = shifts[:5]
+    sizes = {f.label: float(f.loc) for f in current_report.graph.files}
+    shifts = rank_hotspot_shifts(shifts, sizes)[:5]
 
     summary = (
         f"Between {baseline_label or baseline_ref} and {current_report.meta.snapshot}, "

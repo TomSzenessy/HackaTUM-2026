@@ -38,7 +38,7 @@ OPENAI_API_KEY=... .venv/bin/python -m engine.run \
 | `embeddings_cli.py` | CLI for inspecting (`stats`), querying (`search` via DuckDB SQL `list_cosine_similarity`), and live-testing (`test-live`) the DuckDB embeddings database. |
 | `scoring.py` | Computes `Score = Severity × Reach × Churn`, 0–100 `HealthScores`, Top-K selection, and reproducible SHA-256 `determinism_hash`. |
 | `judge.py` | OpenAI-compatible LLM Judge (`temperature=0`, `json_object`) receiving ONLY the Top 10 deterministic findings + exact `start_line–end_line` code slices; tracks token € cost; falls back deterministically when offline. |
-| `diff.py` | Runs the deterministic pipeline on a historical commit via a temporary detached `git worktree`, computes deltas, and classifies drift into `Healthy Evolution`, `AI-Induced Decay`, or `Mixed`. |
+| `diff.py` | Runs the deterministic pipeline on a historical commit via a temporary detached `git worktree`, compares whole module SCCs (a reshuffled cycle counts as new and resolved), honours a baseline date with or without a time, ranks hotspot shifts by absolute line impact, and classifies drift into `Healthy Evolution`, `AI-Induced Decay`, or `Mixed`. |
 | `exporter.py` | Writes `report.json` and `code_snippets.json` (only files referenced in `findings[].evidence_refs`). |
 | `run.py` | Orchestrator and CLI entry point (`python -m engine.run`). |
 
