@@ -42,7 +42,8 @@ def _commit(root, message, day, env_extra=None):
 
 @pytest.fixture
 def remote(workspace, tmp_path, monkeypatch):
-    """A repository standing in for GitHub: version 1 (tagged v1) in January 2024, version 2 in June 2025."""
+    """A repository standing in for GitHub: version 1 (tagged v1) in January 2024, version 2 in June 2025,
+    written with Claude as its Co-authored-by trailer says."""
     from conftest import FILES
 
     root = tmp_path / "remote"
@@ -55,19 +56,32 @@ def remote(workspace, tmp_path, monkeypatch):
     first = _commit(root, "first version", "2024-01-15")
     subprocess.run(["git", "-C", str(root), "tag", "v1"], check=True)
     (root / "shop/billing/tax.py").write_text("def vat(value):\n    return value * 0.19\n", encoding="utf-8")
-    second = _commit(root, "add tax", "2025-06-10")
+    second = _commit(root, "add tax\n\nCo-authored-by: Claude <noreply@anthropic.com>", "2025-06-10")
     monkeypatch.setattr(pipeline, "REMOTE", str(root))  # every acme/shop fetch reads this folder
     monkeypatch.setattr(pipeline, "GIT_SAFE", [])  # the stand-in is a local path, which GIT_SAFE forbids for GitHub links
     return {"root": root, "first": first, "second": second}
 
 
-def test_timeline_lists_months_with_their_last_commit_and_tags(remote):
+def test_timeline_lists_months_with_their_last_commit_and_ai_commits(remote):
     data = pipeline.timeline(URL)
     assert data["commits"] == 2 and data["branch"] == "main"
-    assert [(m["month"], m["commits"], m["sha"]) for m in data["months"]] == [("2024-01", 1, remote["first"]), ("2025-06", 1, remote["second"])]
-    assert data["months"][0]["tags"] == ["v1"]
-    assert data["tags"] == [{"name": "v1", "sha": remote["first"], "date": "2024-01-15"}]
+    assert [(m["month"], m["commits"], m["sha"], m["ai"]) for m in data["months"]] == [
+        ("2024-01", 1, remote["first"], 0), ("2025-06", 1, remote["second"], 1)]
+    assert data["months"][1]["aiTools"] == ["Claude"] and data["aiCommits"] == 1
+    assert data["firstAi"]["sha"] == remote["second"] and data["firstAi"]["date"] == "2025-06-10"
     assert data["head"]["sha"] == remote["second"]
+
+
+def test_timeline_without_ai_commits_has_no_first(workspace, tmp_path, monkeypatch):
+    root = tmp_path / "plain"
+    (root / "a.py").parent.mkdir(parents=True)
+    (root / "a.py").write_text("x = 1\n")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(root)], check=True)
+    _commit(root, "start\n\nCo-authored-by: Ada <ada@example.org>", "2024-03-01")  # a person, not an AI tool
+    monkeypatch.setattr(pipeline, "REMOTE", str(root))
+    monkeypatch.setattr(pipeline, "GIT_SAFE", [])
+    data = pipeline.timeline("https://github.com/acme/plain")
+    assert data["aiCommits"] == 0 and data["firstAi"] is None and data["months"][0]["ai"] == 0
 
 
 def test_a_tag_or_a_commit_prefix_resolves_to_the_full_commit(remote):

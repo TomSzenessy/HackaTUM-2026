@@ -176,10 +176,10 @@
       const top = Math.max(...data.months.map((m) => m.commits));
       const years = new Set(data.months.map((m) => m.month.slice(0, 4))).size, every = Math.max(1, Math.ceil(years / 10));
       data.months.forEach((m, i) => {
-        const tags = m.tags.length ? ` · tags: ${m.tags.slice(0, 4).join(", ")}${m.tags.length > 4 ? " …" : ""}` : "";
-        bars.append(h("button", { type: "button", class: "tl-month" + (m.tags.length ? " tagged" : ""), "data-sha": m.sha,
-          title: `${monthName(m.month)} · ${plural(m.commits, "commit")}${tags}\nlast: ${m.sha.slice(0, 8)} ${m.subject}`,
-          "aria-label": `${monthName(m.month)}, ${plural(m.commits, "commit")}`,
+        const ai = m.ai ? ` · ${plural(m.ai, "AI-declared commit")} (${m.aiTools.join(", ")})` : "";
+        bars.append(h("button", { type: "button", class: "tl-month" + (m.ai ? " ai" : ""), "data-sha": m.sha,
+          title: `${monthName(m.month)} · ${plural(m.commits, "commit")}${ai}\nlast: ${m.sha.slice(0, 8)} ${m.subject}`,
+          "aria-label": `${monthName(m.month)}, ${plural(m.commits, "commit")}${m.ai ? `, ${plural(m.ai, "AI-declared commit")}` : ""}`,
           onclick: () => {
             pick = pick?.sha === m.sha ? null : { sha: m.sha, label: m.sha.slice(0, 8), date: m.date };
             if (pick) commit.value = "";
@@ -201,7 +201,10 @@
         if (mine !== token) return;
         data = got;
         const span = got.months.length ? `${monthName(got.months[0].month)} – ${monthName(got.months.at(-1).month)}` : "no commits";
-        tlNote.textContent = `${plural(got.commits, "commit")} on ${got.branch || "the default branch"}, ${span}. Marked months have tags. Click a month to analyse its last commit; click again to undo.`;
+        const ai = got.firstAi
+          ? ` Purple dots mark months with commits that declare AI assistance (Co-authored-by trailer or AI agent account): ${plural(got.aiCommits, "commit")}, the first on ${got.firstAi.date} (${got.firstAi.tools.join(", ")}).`
+          : " No commit declares AI assistance (no Co-authored-by trailer naming an AI tool, no AI agent account).";
+        tlNote.textContent = `${plural(got.commits, "commit")} on ${got.branch || "the default branch"}, ${span}.${ai} Click a month to analyse its last commit; click again to undo.`;
         draw(); describe();
       } catch (e) { if (mine === token) { loadedFor = null; tlNote.textContent = e.message; } }
     };

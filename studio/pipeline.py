@@ -28,6 +28,7 @@ import numpy as np
 
 from engine.analysis.git_forensics import analyze_git_history
 from engine.evaluation.cost import estimate_tokens
+from engine.history.ai_evidence import tools_in_commit
 from engine.intended import IntendedContext, build_intended_graph, compare_architectures
 from studio import api, compare, discover, engine_bridge, findings, measure, resolve, source
 from studio.languages import BY_ID
@@ -201,28 +202,36 @@ def history_mirror(url):
     return target
 
 
-def timeline(url, max_tags=40, marked_tags=1000):
-    """Commits per month on the default branch, with the newest commit of each month, plus the newest tags.
-    Months carry the names of up to `marked_tags` tags; the list of tags holds the newest `max_tags`."""
+def timeline(url):
+    """Commits per month on the default branch with the newest commit of each month, and per month the commits
+    that declare AI assistance (a Co-authored-by trailer naming an AI tool or an AI agent account, as in
+    `engine.history.ai_evidence`). The AI count covers every commit of the month, merged branches included."""
     owner, name, _ = parse_link(url)
     root = history_mirror(url)
     months = {}
     rows = try_git(root, "log", "--first-parent", "--format=%H%x09%cs%x09%s", "HEAD").splitlines()
     for row in rows:  # newest first: the first commit seen in a month is its last one
         sha, day, subject = (row.split("\t", 2) + ["", ""])[:3]
-        month = months.setdefault(day[:7], {"month": day[:7], "commits": 0, "sha": sha, "date": day, "subject": subject[:120], "tags": []})
+        month = months.setdefault(day[:7], {"month": day[:7], "commits": 0, "sha": sha, "date": day, "subject": subject[:120], "ai": 0, "aiTools": []})
         month["commits"] += 1
-    tags = []
-    for row in try_git(root, "for-each-ref", "--sort=-creatordate", f"--count={marked_tags}",
-                       "--format=%(refname:short)%09%(objectname)%09%(*objectname)%09%(creatordate:short)", "refs/tags").splitlines():
-        tag, obj, peeled, day = (row.split("\t") + ["", "", ""])[:4]
-        if len(tags) < max_tags:
-            tags.append({"name": tag, "sha": peeled or obj, "date": day})
-        if day[:7] in months:
-            months[day[:7]]["tags"].append(tag)
+    first_ai = None
+    log = try_git(root, "log", "--no-merges", "--format=%x1e%H%x1f%cs%x1f%an <%ae>%x1f%B", "HEAD")
+    for record in log.split("\x1e"):  # newest first, so the last AI commit seen is the earliest one
+        parts = record.strip("\n").split("\x1f", 3)
+        if len(parts) < 4:
+            continue
+        sha, day, author, body = parts
+        tools = tools_in_commit(author, body)
+        if not tools or day[:7] not in months:
+            continue
+        month = months[day[:7]]
+        month["ai"] += 1
+        month["aiTools"] = sorted(set(month["aiTools"]) | tools)
+        first_ai = {"sha": sha, "date": day, "tools": sorted(tools), "subject": body.split("\n", 1)[0][:120]}
     head = rows[0].split("\t", 2) if rows else ["", "", ""]
     return {"repo": f"{owner}/{name}", "branch": try_git(root, "symbolic-ref", "--short", "HEAD") or None, "commits": len(rows),
-            "head": {"sha": head[0], "date": head[1] if len(head) > 1 else ""}, "months": [months[k] for k in sorted(months)], "tags": tags}
+            "head": {"sha": head[0], "date": head[1] if len(head) > 1 else ""}, "months": [months[k] for k in sorted(months)],
+            "aiCommits": sum(m["ai"] for m in months.values()), "firstAi": first_ai}
 
 
 def resolve_ref(url, ref):

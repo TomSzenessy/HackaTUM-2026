@@ -85,8 +85,10 @@ The same analysis without the page:
 Below the link field, **Version** picks which commit is analysed; choosing nothing analyses the newest
 commit of the default branch. Two ways, both always on screen, and choosing one clears the other:
 
-- **Pick a month** on the timeline (commits per month on the default branch; a dot marks months with
-  tags). A click analyses the last commit of that month, a second click undoes it.
+- **Pick a month** on the timeline (commits per month on the default branch). A purple dot marks months
+  with commits that declare AI assistance (a `Co-authored-by:` trailer naming an AI tool, or an AI agent
+  account, the same rule as the History tab); the line below names the first one. A click analyses the
+  last commit of that month, a second click undoes it.
 - **Type a commit, tag or branch**, such as `3f2c1ab`, `v8.5.0` or `main`. Pasting a link like
   `https://github.com/owner/name/tree/v8.5.0`, `.../commit/<sha>` or `.../releases/tag/<tag>` fills it in.
 
