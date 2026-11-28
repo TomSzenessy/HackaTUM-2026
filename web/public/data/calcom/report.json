@@ -13,12 +13,12 @@
   "total_modules": 118,
   "current_commit_sha": "ae027bb",
   "current_date": "2026-11-28",
-  "baseline_commit_sha": "",
-  "baseline_date": "",
-  "determinism_hash": "sha256:a32c3998e87abe14",
+  "baseline_commit_sha": "a2cf9ef",
+  "baseline_date": "2025-03-01",
+  "determinism_hash": "sha256:828d46d174218464",
   "llm_cost_eur": 0.0,
   "llm_tokens_used": 0,
-  "pipeline_runtime_sec": 33.9,
+  "pipeline_runtime_sec": 89.3,
   "import_resolution": {
    "typescript": 92
   },
@@ -34,7 +34,7 @@
   "modularity_score": 88.6,
   "evolutionary_stability": 95.6,
   "deltas": {
-   "overall_score": 0.0,
+   "overall_score": -0.2,
    "coupling_score": 0.0,
    "cohesion_score": 0.0,
    "modularity_score": 0.0,
@@ -10525,17 +10525,17 @@
   {
    "rank": 2,
    "id": "hotspot-405eea20",
-   "title": "High-reach complexity hotspot: zod-utils.ts",
+   "title": "Complexity hotspot: zod-utils.ts (CC 28, changed 7x)",
    "category": "hotspot",
    "severity": "high",
-   "impact_score": 69,
+   "impact_score": 72,
    "deterministic_facts": [
-    "packages/prisma/zod-utils.ts has 980 LOC, 10 methods, and LCOM = 0.00.",
-    "Fan-In = 150 dependents, Fan-Out = 2 imports.",
-    "Git churn = 7 commits (132 lines modified)."
+    "packages/prisma/zod-utils.ts: total cyclomatic complexity 28 across 9 methods; most complex: isPasswordValid() CC 17 (lines 46-65), denullish() CC 3 (lines 557-560), emailSchemaRefinement() CC 2 (lines 832-836).",
+    "Changed in 7 of the analysed commits (132 lines); Fan-In = 150 dependents, Fan-Out = 2.",
+    "980 LOC, LCOM = 0.00."
    ],
-   "diagnosis": "zod-utils concentrates high complexity (LOC=980, LCOM=0.00) while acting as a high-reach dependency (Fan-In=150).",
-   "actionable_fix": "Split zod-utils along cohesive field/method clusters into smaller single-responsibility services.",
+   "diagnosis": "zod-utils combines high branching complexity (CC 28, worst method CC 17) with frequent change (7 commits) and wide use (Fan-In 150): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of isPasswordValid() into small, separately tested strategies or helpers, and add tests before the next change.",
    "affected_node_ids": [
     "packages/prisma/zod-utils.ts",
     "web:packages/prisma"
@@ -10544,54 +10544,32 @@
    "evidence_refs": [
     {
      "file_path": "packages/prisma/zod-utils.ts",
-     "start_line": 1,
-     "end_line": 40,
-     "annotation": "LOC=980, LCOM=0.00, Fan-In=150"
+     "start_line": 46,
+     "end_line": 65,
+     "annotation": "cyclomatic complexity 17"
+    },
+    {
+     "file_path": "packages/prisma/zod-utils.ts",
+     "start_line": 557,
+     "end_line": 560,
+     "annotation": "cyclomatic complexity 3"
     }
    ]
   },
   {
    "rank": 3,
-   "id": "hotspot-cc0a2815",
-   "title": "High-reach complexity hotspot: BookingRepository.ts",
-   "category": "hotspot",
-   "severity": "high",
-   "impact_score": 67,
-   "deterministic_facts": [
-    "packages/features/bookings/repositories/BookingRepository.ts has 2061 LOC, 55 methods, and LCOM = 0.51.",
-    "Fan-In = 43 dependents, Fan-Out = 6 imports.",
-    "Git churn = 20 commits (901 lines modified)."
-   ],
-   "diagnosis": "BookingRepository concentrates high complexity (LOC=2061, LCOM=0.51) while acting as a high-reach dependency (Fan-In=43).",
-   "actionable_fix": "Split BookingRepository along cohesive field/method clusters into smaller single-responsibility services.",
-   "affected_node_ids": [
-    "packages/features/bookings/repositories/BookingRepository.ts",
-    "web:packages/features"
-   ],
-   "affected_edge_ids": [],
-   "evidence_refs": [
-    {
-     "file_path": "packages/features/bookings/repositories/BookingRepository.ts",
-     "start_line": 340,
-     "end_line": 380,
-     "annotation": "LOC=2061, LCOM=0.51, Fan-In=43"
-    }
-   ]
-  },
-  {
-   "rank": 4,
    "id": "hotspot-1cb2f4e7",
-   "title": "High-reach complexity hotspot: UserRepository.ts",
+   "title": "Complexity hotspot: UserRepository.ts (CC 115, changed 15x)",
    "category": "hotspot",
    "severity": "high",
-   "impact_score": 66,
+   "impact_score": 70,
    "deterministic_facts": [
-    "packages/features/users/repositories/UserRepository.ts has 1549 LOC, 64 methods, and LCOM = 0.25.",
-    "Fan-In = 58 dependents, Fan-Out = 11 imports.",
-    "Git churn = 15 commits (724 lines modified)."
+    "packages/features/users/repositories/UserRepository.ts: total cyclomatic complexity 115 across 59 methods; most complex: listUsers() CC 10 (lines 1590-1664), findByIdsWithPagination() CC 9 (lines 430-487), enrichUsersWithTheirProfiles() CC 6 (lines 701-758).",
+    "Changed in 15 of the analysed commits (724 lines); Fan-In = 58 dependents, Fan-Out = 11.",
+    "1549 LOC, LCOM = 0.25."
    ],
-   "diagnosis": "UserRepository concentrates high complexity (LOC=1549, LCOM=0.25) while acting as a high-reach dependency (Fan-In=58).",
-   "actionable_fix": "Split UserRepository along cohesive field/method clusters into smaller single-responsibility services.",
+   "diagnosis": "UserRepository combines high branching complexity (CC 115, worst method CC 10) with frequent change (15 commits) and wide use (Fan-In 58): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of listUsers() into small, separately tested strategies or helpers, and add tests before the next change.",
    "affected_node_ids": [
     "packages/features/users/repositories/UserRepository.ts",
     "web:packages/features"
@@ -10600,9 +10578,49 @@
    "evidence_refs": [
     {
      "file_path": "packages/features/users/repositories/UserRepository.ts",
-     "start_line": 124,
-     "end_line": 164,
-     "annotation": "LOC=1549, LCOM=0.25, Fan-In=58"
+     "start_line": 1590,
+     "end_line": 1664,
+     "annotation": "cyclomatic complexity 10"
+    },
+    {
+     "file_path": "packages/features/users/repositories/UserRepository.ts",
+     "start_line": 430,
+     "end_line": 487,
+     "annotation": "cyclomatic complexity 9"
+    }
+   ]
+  },
+  {
+   "rank": 4,
+   "id": "hotspot-cc0a2815",
+   "title": "Complexity hotspot: BookingRepository.ts (CC 93, changed 20x)",
+   "category": "hotspot",
+   "severity": "high",
+   "impact_score": 69,
+   "deterministic_facts": [
+    "packages/features/bookings/repositories/BookingRepository.ts: total cyclomatic complexity 93 across 54 methods; most complex: buildWhereClauseForActiveBookings() CC 10 (lines 111-165), createBookingForManagedEventReassignment() CC 7 (lines 1915-2003), updateBookingStatus() CC 6 (lines 1849-1877).",
+    "Changed in 20 of the analysed commits (901 lines); Fan-In = 43 dependents, Fan-Out = 6.",
+    "2061 LOC, LCOM = 0.51."
+   ],
+   "diagnosis": "BookingRepository combines high branching complexity (CC 93, worst method CC 10) with frequent change (20 commits) and wide use (Fan-In 43): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of buildWhereClauseForActiveBookings() into small, separately tested strategies or helpers, and add tests before the next change.",
+   "affected_node_ids": [
+    "packages/features/bookings/repositories/BookingRepository.ts",
+    "web:packages/features"
+   ],
+   "affected_edge_ids": [],
+   "evidence_refs": [
+    {
+     "file_path": "packages/features/bookings/repositories/BookingRepository.ts",
+     "start_line": 111,
+     "end_line": 165,
+     "annotation": "cyclomatic complexity 10"
+    },
+    {
+     "file_path": "packages/features/bookings/repositories/BookingRepository.ts",
+     "start_line": 1915,
+     "end_line": 2003,
+     "annotation": "cyclomatic complexity 7"
     }
    ]
   },
@@ -10832,14 +10850,1969 @@
   }
  ],
  "snapshot_diff": {
-  "classification": "mixed",
-  "summary": "No baseline snapshot was analysed for this run.",
-  "verdict_headline": "No baseline yet.",
-  "verdict_note": "Run the engine with --baseline-date 2025-03-01 to compare against the pre-AI snapshot.",
+  "classification": "ai_induced_decay",
+  "summary": "Between Baseline (2025-03-01) and HEAD, analyzed LOC changed by +24,022 (-0.2 overall health). Detected +2 new / -1 resolved module cycles and +0 new / -0 resolved boundary violations.",
+  "verdict_headline": "AI-induced decay.",
+  "verdict_note": "1012 of 4295 commits since 2025-03-01 (23.6%) declare AI assistance in git (Devin 965, Claude 55, CodeRabbit 26, Cursor 3); AI-assisted commits average 1017.4 changed lines vs 385.2. 2 new and 1 resolved cycle groups, 0 new and 0 resolved boundary violations, health -0.2, churn +5.2%.",
   "new_cycles": [],
   "resolved_cycles": [],
-  "emerging_hotspots": [],
+  "emerging_hotspots": [
+   {
+    "file_path": "embed.ts",
+    "module": "",
+    "hotspot_score": 64,
+    "churn_growth": "LOC 918 → 1507",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "get.handler.ts",
+    "module": "",
+    "hotspot_score": 86,
+    "churn_growth": "LOC 569 → 1061",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "CrmService.ts",
+    "module": "",
+    "hotspot_score": 38,
+    "churn_growth": "LOC 1240 → 1714",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "features.repository.ts",
+    "module": "",
+    "hotspot_score": 99,
+    "churn_growth": "LOC 76 → 436",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "packages/features/bookings/repositories/BookingRepository.ts",
+    "module": "packages/features",
+    "hotspot_score": 58,
+    "churn_growth": "21/36 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Claude, CodeRabbit, Devin since 2025-03-01."
+   },
+   {
+    "file_path": "packages/features/users/repositories/UserRepository.ts",
+    "module": "packages/features",
+    "hotspot_score": 41,
+    "churn_growth": "12/29 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Claude, Devin since 2025-03-01."
+   },
+   {
+    "file_path": "packages/prisma/zod-utils.ts",
+    "module": "packages/prisma",
+    "hotspot_score": 25,
+    "churn_growth": "12/48 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Claude, CodeRabbit, Devin since 2025-03-01."
+   },
+   {
+    "file_path": "packages/app-store/_utils/payments/handlePaymentSuccess.ts",
+    "module": "packages/app-store",
+    "hotspot_score": 67,
+    "churn_growth": "10/15 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Devin since 2025-03-01."
+   },
+   {
+    "file_path": "packages/features/CalendarEventBuilder.ts",
+    "module": "packages/features",
+    "hotspot_score": 43,
+    "churn_growth": "10/23 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Claude, Devin since 2025-03-01."
+   },
+   {
+    "file_path": "packages/features/profile/repositories/ProfileRepository.ts",
+    "module": "packages/features",
+    "hotspot_score": 50,
+    "churn_growth": "7/14 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Claude, Devin since 2025-03-01."
+   }
+  ],
   "new_layer_violations": [],
-  "healthy_refactors": []
+  "healthy_refactors": [
+   {
+    "module": "_router.tsx",
+    "loc_delta": "LOC 471 → 62",
+    "coupling_delta": "-86.8%",
+    "note": "File trimmed via modular extraction."
+   }
+  ],
+  "ai_assistance": {
+   "since": "2025-03-01",
+   "commits_total": 4295,
+   "ai_commits": 1012,
+   "ai_share_pct": 23.6,
+   "tools": {
+    "Devin": 965,
+    "Claude": 55,
+    "CodeRabbit": 26,
+    "Cursor": 3,
+    "Copilot": 1
+   },
+   "monthly": [
+    {
+     "month": "2025-03",
+     "commits": 382,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-04",
+     "commits": 285,
+     "ai_commits": 20
+    },
+    {
+     "month": "2025-05",
+     "commits": 283,
+     "ai_commits": 33
+    },
+    {
+     "month": "2025-06",
+     "commits": 206,
+     "ai_commits": 15
+    },
+    {
+     "month": "2025-07",
+     "commits": 292,
+     "ai_commits": 70
+    },
+    {
+     "month": "2025-08",
+     "commits": 289,
+     "ai_commits": 59
+    },
+    {
+     "month": "2025-09",
+     "commits": 373,
+     "ai_commits": 70
+    },
+    {
+     "month": "2025-10",
+     "commits": 274,
+     "ai_commits": 68
+    },
+    {
+     "month": "2025-11",
+     "commits": 248,
+     "ai_commits": 47
+    },
+    {
+     "month": "2025-12",
+     "commits": 493,
+     "ai_commits": 120
+    },
+    {
+     "month": "2026-01",
+     "commits": 618,
+     "ai_commits": 293
+    },
+    {
+     "month": "2026-02",
+     "commits": 306,
+     "ai_commits": 156
+    },
+    {
+     "month": "2026-03",
+     "commits": 90,
+     "ai_commits": 47
+    },
+    {
+     "month": "2026-04",
+     "commits": 69,
+     "ai_commits": 8
+    },
+    {
+     "month": "2026-05",
+     "commits": 8,
+     "ai_commits": 0
+    },
+    {
+     "month": "2026-06",
+     "commits": 29,
+     "ai_commits": 4
+    },
+    {
+     "month": "2026-07",
+     "commits": 12,
+     "ai_commits": 0
+    },
+    {
+     "month": "2026-08",
+     "commits": 6,
+     "ai_commits": 1
+    },
+    {
+     "month": "2026-09",
+     "commits": 14,
+     "ai_commits": 0
+    },
+    {
+     "month": "2026-10",
+     "commits": 9,
+     "ai_commits": 1
+    },
+    {
+     "month": "2026-11",
+     "commits": 9,
+     "ai_commits": 0
+    }
+   ],
+   "avg_lines_ai": 1017.4,
+   "avg_lines_other": 385.2,
+   "files": [
+    {
+     "file": "packages/trpc/server/routers/viewer/slots/util.ts",
+     "ai_commits": 37,
+     "commits": 79,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/service/RegularBookingService.ts",
+     "ai_commits": 24,
+     "commits": 51,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleCancelBooking.ts",
+     "ai_commits": 22,
+     "commits": 58,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/(use-page-wrapper)/settings/(settings-layout)/SettingsLayoutAppDirClient.tsx",
+     "ai_commits": 21,
+     "commits": 59,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/repositories/BookingRepository.ts",
+     "ai_commits": 21,
+     "commits": 36,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleConfirmation.ts",
+     "ai_commits": 17,
+     "commits": 26,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/views/bookings-single-view.tsx",
+     "ai_commits": 15,
+     "commits": 61,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/signup-view.tsx",
+     "ai_commits": 15,
+     "commits": 36,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/libraries/index.ts",
+     "ai_commits": 15,
+     "commits": 56,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/confirm.handler.ts",
+     "ai_commits": 15,
+     "commits": 42,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/BookingDetailsSheet.tsx",
+     "ai_commits": 14,
+     "commits": 24,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/flags/config.ts",
+     "ai_commits": 14,
+     "commits": 27,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/lib/constants.ts",
+     "ai_commits": 14,
+     "commits": 45,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/atoms/booker/BookerPlatformWrapper.tsx",
+     "ai_commits": 14,
+     "commits": 45,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/views/bookings-view.tsx",
+     "ai_commits": 13,
+     "commits": 22,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/googlecalendar/lib/CalendarService.ts",
+     "ai_commits": 13,
+     "commits": 33,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/eventtypes/lib/getPublicEvent.ts",
+     "ai_commits": 13,
+     "commits": 33,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/eventtypes/repositories/eventTypeRepository.ts",
+     "ai_commits": 13,
+     "commits": 27,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/handleMarkNoShow.ts",
+     "ai_commits": 13,
+     "commits": 19,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/(use-page-wrapper)/(main-nav)/bookings/[status]/page.tsx",
+     "ai_commits": 12,
+     "commits": 17,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/booking/BookingListItem.tsx",
+     "ai_commits": 12,
+     "commits": 47,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/booking/actions/BookingActionsDropdown.tsx",
+     "ai_commits": 12,
+     "commits": 19,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/components/tabs/advanced/EventAdvancedTab.tsx",
+     "ai_commits": 12,
+     "commits": 16,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/views/event-types-listing-view.tsx",
+     "ai_commits": 12,
+     "commits": 40,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/salesforce/lib/CrmService.ts",
+     "ai_commits": 12,
+     "commits": 35,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/eventtypes/lib/types.ts",
+     "ai_commits": 12,
+     "commits": 42,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/users/repositories/UserRepository.ts",
+     "ai_commits": 12,
+     "commits": 29,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/prisma/zod-utils.ts",
+     "ai_commits": 12,
+     "commits": 48,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/eventTypes/heavy/update.handler.ts",
+     "ai_commits": 12,
+     "commits": 23,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/embed/components/Embed.tsx",
+     "ai_commits": 11,
+     "commits": 15,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/auth/lib/next-auth-options.ts",
+     "ai_commits": 11,
+     "commits": 43,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/flags/features.repository.ts",
+     "ai_commits": 11,
+     "commits": 21,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/libraries/bookings.ts",
+     "ai_commits": 11,
+     "commits": 19,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/_router.tsx",
+     "ai_commits": 11,
+     "commits": 16,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/addGuests.handler.ts",
+     "ai_commits": 11,
+     "commits": 25,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/BookingListContainer.tsx",
+     "ai_commits": 10,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/views/bookings-single-view.getServerSideProps.tsx",
+     "ai_commits": 10,
+     "commits": 23,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/_utils/payments/handlePaymentSuccess.ts",
+     "ai_commits": 10,
+     "commits": 15,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/CalendarEventBuilder.ts",
+     "ai_commits": 10,
+     "commits": 23,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/eventtypes/lib/defaultEvents.ts",
+     "ai_commits": 10,
+     "commits": 12,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/libraries/repositories.ts",
+     "ai_commits": 10,
+     "commits": 19,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/get.handler.ts",
+     "ai_commits": 10,
+     "commits": 41,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/me/updateProfile.handler.ts",
+     "ai_commits": 10,
+     "commits": 23,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/api/v2/src/lib/modules/available-slots.module.ts",
+     "ai_commits": 9,
+     "commits": 14,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/video/[uid]/getServerSideProps.ts",
+     "ai_commits": 9,
+     "commits": 23,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/components/tabs/setup/EventSetupTab.tsx",
+     "ai_commits": 9,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/settings/my-account/general-view.tsx",
+     "ai_commits": 9,
+     "commits": 25,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/users/components/UserTable/UserListTable.tsx",
+     "ai_commits": 9,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/office365calendar/lib/CalendarService.ts",
+     "ai_commits": 9,
+     "commits": 21,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/embeds/embed-core/src/embed.ts",
+     "ai_commits": 9,
+     "commits": 20,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/service/BookingAuditViewerService.ts",
+     "ai_commits": 9,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleNewBooking/getEventTypesFromDB.ts",
+     "ai_commits": 9,
+     "commits": 28,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/onBookingEvents/BookingEventHandlerService.ts",
+     "ai_commits": 9,
+     "commits": 13,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/credentials/handleDeleteCredential.ts",
+     "ai_commits": 9,
+     "commits": 24,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/feature-opt-in/services/FeatureOptInService.ts",
+     "ai_commits": 9,
+     "commits": 10,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/tasker/tasker.ts",
+     "ai_commits": 9,
+     "commits": 18,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/atoms/availability/AvailabilitySettings.tsx",
+     "ai_commits": 9,
+     "commits": 31,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/atoms/event-types/hooks/useEventTypeForm.ts",
+     "ai_commits": 9,
+     "commits": 35,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/editLocation.handler.ts",
+     "ai_commits": 9,
+     "commits": 24,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/bookings/requestReschedule.handler.ts",
+     "ai_commits": 9,
+     "commits": 34,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/eventTypes/util.ts",
+     "ai_commits": 9,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/api/v2/src/lib/services/available-slots.service.ts",
+     "ai_commits": 8,
+     "commits": 13,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/app-providers-app-dir.tsx",
+     "ai_commits": 8,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/Booker.tsx",
+     "ai_commits": 8,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/settings/outOfOffice/OutOfOfficeEntriesList.tsx",
+     "ai_commits": 8,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Cursor",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/shell/Kbar.tsx",
+     "ai_commits": 8,
+     "commits": 8,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/shell/Shell.tsx",
+     "ai_commits": 8,
+     "commits": 16,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/_utils/getCalendar.ts",
+     "ai_commits": 8,
+     "commits": 14,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/service/BookingAuditTaskerProducerService.ts",
+     "ai_commits": 8,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleBookingRequested.ts",
+     "ai_commits": 8,
+     "commits": 10,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleSeats/handleSeats.ts",
+     "ai_commits": 8,
+     "commits": 13,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/payment/handleNoShowFee.ts",
+     "ai_commits": 8,
+     "commits": 12,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/calendar-subscription/lib/CalendarSubscriptionService.ts",
+     "ai_commits": 8,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/calendars/lib/CalendarManager.ts",
+     "ai_commits": 8,
+     "commits": 18,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/di/tokens.ts",
+     "ai_commits": 8,
+     "commits": 20,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/lib/server/getServerErrorFromUnknown.ts",
+     "ai_commits": 8,
+     "commits": 16,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/_router.tsx",
+     "ai_commits": 8,
+     "commits": 25,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/api/v2/src/modules/slots/slots-2024-04-15/controllers/slots.controller.e2e-spec.ts",
+     "ai_commits": 7,
+     "commits": 13,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/api/verify-booking-token/route.ts",
+     "ai_commits": 7,
+     "commits": 14,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/apps/installation/[[...step]]/getServerSideProps.ts",
+     "ai_commits": 7,
+     "commits": 18,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/pages/auth/verify-email.ts",
+     "ai_commits": 7,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/BookerWebWrapper.tsx",
+     "ai_commits": 7,
+     "commits": 9,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/components/tabs/advanced/FormBuilder.tsx",
+     "ai_commits": 7,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Cursor",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/settings/my-account/profile-view.tsx",
+     "ai_commits": 7,
+     "commits": 24,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/server/lib/[user]/[type]/getServerSideProps.ts",
+     "ai_commits": 7,
+     "commits": 22,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store-cli/src/build.ts",
+     "ai_commits": 7,
+     "commits": 14,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/CreatedAuditActionService.ts",
+     "ai_commits": 7,
+     "commits": 8,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/ReassignmentAuditActionService.ts",
+     "ai_commits": 7,
+     "commits": 8,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/RescheduledAuditActionService.ts",
+     "ai_commits": 7,
+     "commits": 7,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/service/BookingAuditProducerService.interface.ts",
+     "ai_commits": 7,
+     "commits": 9,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/di/RegularBookingService.module.ts",
+     "ai_commits": 7,
+     "commits": 12,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/EventManager.ts",
+     "ai_commits": 7,
+     "commits": 19,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/getLuckyUser.ts",
+     "ai_commits": 7,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/data-table/lib/types.ts",
+     "ai_commits": 7,
+     "commits": 15,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/profile/repositories/ProfileRepository.ts",
+     "ai_commits": 7,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/atoms/calendar-view/EventTypeCalendarViewComponent.tsx",
+     "ai_commits": 7,
+     "commits": 10,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/me/get.handler.ts",
+     "ai_commits": 7,
+     "commits": 11,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "scripts/seed.ts",
+     "ai_commits": 7,
+     "commits": 12,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/(use-page-wrapper)/(main-nav)/availability/page.tsx",
+     "ai_commits": 6,
+     "commits": 13,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/(use-page-wrapper)/payment/[uid]/PaymentPage.tsx",
+     "ai_commits": 6,
+     "commits": 8,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/api/link/route.ts",
+     "ai_commits": 6,
+     "commits": 12,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/providers.tsx",
+     "ai_commits": 6,
+     "commits": 13,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/apps/AppPage.tsx",
+     "ai_commits": 6,
+     "commits": 21,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/apps/CalendarListContainer.tsx",
+     "ai_commits": 6,
+     "commits": 15,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/booking/CancelBooking.tsx",
+     "ai_commits": 6,
+     "commits": 16,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/app-providers.tsx",
+     "ai_commits": 6,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/booking.ts",
+     "ai_commits": 6,
+     "commits": 11,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/d/[link]/[slug]/getServerSideProps.tsx",
+     "ai_commits": 6,
+     "commits": 16,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/lib/signup/getServerSideProps.tsx",
+     "ai_commits": 6,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/auth/login-view.tsx",
+     "ai_commits": 6,
+     "commits": 15,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/availability/availability-view.tsx",
+     "ai_commits": 6,
+     "commits": 21,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/booking-audit/components/BookingHistory.tsx",
+     "ai_commits": 6,
+     "commits": 7,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/BookEventForm/BookEventForm.tsx",
+     "ai_commits": 6,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/BookingCalendarView.tsx",
+     "ai_commits": 6,
+     "commits": 7,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/LargeCalendar.tsx",
+     "ai_commits": 6,
+     "commits": 8,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/components/tabs/availability/EventAvailabilityTab.tsx",
+     "ai_commits": 6,
+     "commits": 7,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/feature-flags/hooks/useFlags.ts",
+     "ai_commits": 6,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/shell/user-dropdown/UserDropdown.tsx",
+     "ai_commits": 6,
+     "commits": 9,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/webhooks/components/WebhookForm.tsx",
+     "ai_commits": 6,
+     "commits": 9,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/next.config.ts",
+     "ai_commits": 6,
+     "commits": 10,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/pages/api/book/event.ts",
+     "ai_commits": 6,
+     "commits": 15,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/delegationCredential.ts",
+     "ai_commits": 6,
+     "commits": 11,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/IAuditActionService.ts",
+     "ai_commits": 6,
+     "commits": 8,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/service/BookingAuditActionServiceRegistry.ts",
+     "ai_commits": 6,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/Booker/store.ts",
+     "ai_commits": 6,
+     "commits": 13,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleSeats/reschedule/attendee/attendeeRescheduleSeatedBooking.ts",
+     "ai_commits": 6,
+     "commits": 9,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/payment/getBooking.ts",
+     "ai_commits": 6,
+     "commits": 11,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/calendar-subscription/lib/cache/CalendarCacheWrapper.ts",
+     "ai_commits": 6,
+     "commits": 8,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/calendars/weeklyview/types/state.ts",
+     "ai_commits": 6,
+     "commits": 10,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/membership/repositories/MembershipRepository.ts",
+     "ai_commits": 6,
+     "commits": 13,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/oauth/services/OAuthService.ts",
+     "ai_commits": 6,
+     "commits": 7,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/tasker/tasks/index.ts",
+     "ai_commits": 6,
+     "commits": 13,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/users/lib/getRoutedUsers.ts",
+     "ai_commits": 6,
+     "commits": 7,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/lib/CalendarService.ts",
+     "ai_commits": 6,
+     "commits": 13,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/lib/errorCodes.ts",
+     "ai_commits": 6,
+     "commits": 11,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/atoms/booker/types.ts",
+     "ai_commits": 6,
+     "commits": 21,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/atoms/event-types/hooks/useTabsNavigations.tsx",
+     "ai_commits": 6,
+     "commits": 10,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/atoms/hooks/bookings/useHandleBookEvent.ts",
+     "ai_commits": 6,
+     "commits": 14,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/platform/libraries/slots.ts",
+     "ai_commits": 6,
+     "commits": 14,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/prisma/selects/booking.ts",
+     "ai_commits": 6,
+     "commits": 11,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/testing/src/lib/bookingScenario/bookingScenario.ts",
+     "ai_commits": 6,
+     "commits": 8,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/testing/src/setupVitest.ts",
+     "ai_commits": 6,
+     "commits": 6,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/loggedInViewer/teamsAndUserProfilesQuery.handler.ts",
+     "ai_commits": 6,
+     "commits": 11,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/eventTypes/heavy/duplicate.handler.ts",
+     "ai_commits": 6,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/eventTypes/types.ts",
+     "ai_commits": 6,
+     "commits": 17,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/trpc/server/routers/viewer/payments/chargeCard.handler.ts",
+     "ai_commits": 6,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/(use-page-wrapper)/event-types/[type]/page.tsx",
+     "ai_commits": 5,
+     "commits": 9,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/(use-page-wrapper)/settings/(admin-layout)/admin/users/[id]/edit/page.tsx",
+     "ai_commits": 5,
+     "commits": 10,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/api/auth/signup/handlers/calcomSignupHandler.ts",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/api/availability/calendar/route.ts",
+     "ai_commits": 5,
+     "commits": 15,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/api/cron/selected-calendars/route.ts",
+     "ai_commits": 5,
+     "commits": 13,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/layout.tsx",
+     "ai_commits": 5,
+     "commits": 22,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/app/notFoundClient.tsx",
+     "ai_commits": 5,
+     "commits": 9,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/PageWrapper.tsx",
+     "ai_commits": 5,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/apps/btcpayserver/BtcpayPaymentComponent.tsx",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/apps/paypal/Setup.tsx",
+     "ai_commits": 5,
+     "commits": 8,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/components/dialog/WrongAssignmentDialog.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/DatePicker.tsx",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/EventMeta.tsx",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/bookings/components/event-meta/Details.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/data-table/components/DataTable.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/data-table/components/filters/BaseSelectFilterOptions.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/data-table/components/filters/DateRangeFilter.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/components/EventTypeLayout.tsx",
+     "ai_commits": 5,
+     "commits": 7,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/components/tabs/advanced/DisableReschedulingController.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/event-types/components/tabs/apps/EventAppsTab.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/getting-started/[[...step]]/onboarding-view.tsx",
+     "ai_commits": 5,
+     "commits": 18,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/settings/outOfOffice/CreateOrEditOutOfOfficeModal.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/shell/SideBar.tsx",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/shell/navigation/Navigation.tsx",
+     "ai_commits": 5,
+     "commits": 8,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/shell/navigation/NavigationItem.tsx",
+     "ai_commits": 5,
+     "commits": 7,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/test-setup.ts",
+     "ai_commits": 5,
+     "commits": 13,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/troubleshooter/components/LargeCalendar.tsx",
+     "ai_commits": 5,
+     "commits": 8,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/users/components/UserTable/EditSheet/EditUserForm.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/users/components/UserTable/PlatformManagedUsersTable.tsx",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/users/views/users-public-view.tsx",
+     "ai_commits": 5,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/webhooks/components/WebhookListItem.tsx",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/webhooks/views/webhook-edit-view.tsx",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/modules/webhooks/views/webhook-new-view.tsx",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "apps/web/pages/api/book/recurring-event.ts",
+     "ai_commits": 5,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/hubspot/lib/CrmService.ts",
+     "ai_commits": 5,
+     "commits": 16,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/app-store/stripepayment/lib/PaymentService.ts",
+     "ai_commits": 5,
+     "commits": 14,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/emails/billing-email-service.ts",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/embeds/embed-core/src/embed-iframe.ts",
+     "ai_commits": 5,
+     "commits": 17,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/AcceptedAuditActionService.ts",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/AttendeeAddedAuditActionService.ts",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/AttendeeRemovedAuditActionService.ts",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/CancelledAuditActionService.ts",
+     "ai_commits": 5,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/actions/RejectedAuditActionService.ts",
+     "ai_commits": 5,
+     "commits": 5,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/booking-audit/lib/service/BookingAuditTaskConsumer.ts",
+     "ai_commits": 5,
+     "commits": 7,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/di/tokens.ts",
+     "ai_commits": 5,
+     "commits": 8,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/BookingEmailSmsHandler.ts",
+     "ai_commits": 5,
+     "commits": 9,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/getAllCredentialsForUsersOnEvent/getAllCredentials.ts",
+     "ai_commits": 5,
+     "commits": 13,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/getBookingToDelete.ts",
+     "ai_commits": 5,
+     "commits": 12,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleNewBooking/createBooking.ts",
+     "ai_commits": 5,
+     "commits": 12,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handlePayment.ts",
+     "ai_commits": 5,
+     "commits": 8,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/lib/handleSeats/create/createNewSeat.ts",
+     "ai_commits": 5,
+     "commits": 11,
+     "tools": [
+      "Claude",
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/bookings/types.ts",
+     "ai_commits": 5,
+     "commits": 15,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/busyTimes/services/getBusyTimes.ts",
+     "ai_commits": 5,
+     "commits": 7,
+     "tools": [
+      "Devin"
+     ]
+    },
+    {
+     "file": "packages/features/calendar-subscription/lib/sync/CalendarSyncService.ts",
+     "ai_commits": 5,
+     "commits": 7,
+     "tools": [
+      "CodeRabbit",
+      "Devin"
+     ]
+    }
+   ]
+  }
  }
 }

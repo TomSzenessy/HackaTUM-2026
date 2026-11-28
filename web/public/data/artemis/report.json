@@ -14,12 +14,12 @@
   "total_modules": 82,
   "current_commit_sha": "d8fc451",
   "current_date": "2026-11-28",
-  "baseline_commit_sha": "",
-  "baseline_date": "",
-  "determinism_hash": "sha256:5d96f832bed54fca",
+  "baseline_commit_sha": "93eba08",
+  "baseline_date": "2025-03-01",
+  "determinism_hash": "sha256:abc7ccb8687d2b4e",
   "llm_cost_eur": 0.0,
   "llm_tokens_used": 0,
-  "pipeline_runtime_sec": 79.1,
+  "pipeline_runtime_sec": 239.4,
   "import_resolution": {
    "java": 98,
    "typescript": 86
@@ -36,7 +36,7 @@
   "modularity_score": 63.7,
   "evolutionary_stability": 87.6,
   "deltas": {
-   "overall_score": 0.0,
+   "overall_score": 4.2,
    "coupling_score": 0.0,
    "cohesion_score": 0.0,
    "modularity_score": 0.0,
@@ -13613,17 +13613,17 @@
   {
    "rank": 3,
    "id": "hotspot-69907268",
-   "title": "High-reach complexity hotspot: UserRepository.java",
+   "title": "Complexity hotspot: UserRepository.java (CC 104, changed 23x)",
    "category": "hotspot",
    "severity": "high",
-   "impact_score": 75,
+   "impact_score": 79,
    "deterministic_facts": [
-    "src/main/java/de/tum/cit/aet/artemis/account/repository/UserRepository.java has 1725 LOC, 146 methods, and LCOM = 0.00.",
-    "Fan-In = 284 dependents, Fan-Out = 20 imports.",
-    "Git churn = 23 commits (726 lines modified)."
+    "src/main/java/de/tum/cit/aet/artemis/account/repository/UserRepository.java: total cyclomatic complexity 104 across 85 methods; most complex: getAllManagedUsers() CC 3 (lines 1216-1251), searchAllWithCourseRolesByLoginOrNameInConversation() CC 2 (lines 437-445), searchAllWithCourseRolesByLoginOrNameInConversation() CC 2 (lines 492-501).",
+    "Changed in 23 of the analysed commits (726 lines); Fan-In = 284 dependents, Fan-Out = 20.",
+    "1725 LOC, LCOM = 0.00."
    ],
-   "diagnosis": "UserRepository concentrates high complexity (LOC=1725, LCOM=0.00) while acting as a high-reach dependency (Fan-In=284).",
-   "actionable_fix": "Split UserRepository along cohesive field/method clusters into smaller single-responsibility services.",
+   "diagnosis": "UserRepository combines high branching complexity (CC 104, worst method CC 3) with frequent change (23 commits) and wide use (Fan-In 284): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of getAllManagedUsers() into small, separately tested strategies or helpers, and add tests before the next change.",
    "affected_node_ids": [
     "src/main/java/de/tum/cit/aet/artemis/account/repository/UserRepository.java",
     "java:account"
@@ -13632,14 +13632,88 @@
    "evidence_refs": [
     {
      "file_path": "src/main/java/de/tum/cit/aet/artemis/account/repository/UserRepository.java",
-     "start_line": 73,
-     "end_line": 113,
-     "annotation": "LOC=1725, LCOM=0.00, Fan-In=284"
+     "start_line": 1216,
+     "end_line": 1251,
+     "annotation": "cyclomatic complexity 3"
+    },
+    {
+     "file_path": "src/main/java/de/tum/cit/aet/artemis/account/repository/UserRepository.java",
+     "start_line": 437,
+     "end_line": 445,
+     "annotation": "cyclomatic complexity 2"
     }
    ]
   },
   {
    "rank": 4,
+   "id": "hotspot-58457aed",
+   "title": "Low-cohesion complexity hotspot: alert.service.ts (CC 80, changed 8x)",
+   "category": "hotspot",
+   "severity": "high",
+   "impact_score": 78,
+   "deterministic_facts": [
+    "src/main/webapp/app/foundation/service/alert.service.ts: total cyclomatic complexity 80 across 10 methods; most complex: constructor() CC 33 (lines 76-182), addAlert() CC 22 (lines 239-324), showsHttpErrorAlert() CC 15 (lines 188-223).",
+    "Changed in 8 of the analysed commits (160 lines); Fan-In = 303 dependents, Fan-Out = 6.",
+    "332 LOC, LCOM = 0.98."
+   ],
+   "diagnosis": "AlertService combines high branching complexity (CC 80, worst method CC 33) with frequent change (8 commits) and wide use (Fan-In 303): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of constructor() into small, separately tested strategies or helpers, and add tests before the next change.",
+   "affected_node_ids": [
+    "src/main/webapp/app/foundation/service/alert.service.ts",
+    "web:foundation"
+   ],
+   "affected_edge_ids": [],
+   "evidence_refs": [
+    {
+     "file_path": "src/main/webapp/app/foundation/service/alert.service.ts",
+     "start_line": 76,
+     "end_line": 182,
+     "annotation": "cyclomatic complexity 33"
+    },
+    {
+     "file_path": "src/main/webapp/app/foundation/service/alert.service.ts",
+     "start_line": 239,
+     "end_line": 324,
+     "annotation": "cyclomatic complexity 22"
+    }
+   ]
+  },
+  {
+   "rank": 5,
+   "id": "hotspot-59ac3390",
+   "title": "Low-cohesion complexity hotspot: account.service.ts (CC 65, changed 11x)",
+   "category": "hotspot",
+   "severity": "high",
+   "impact_score": 74,
+   "deterministic_facts": [
+    "src/main/webapp/app/core/auth/account.service.ts: total cyclomatic complexity 65 across 30 methods; most complex: identity() CC 6 (lines 171-207), handleSideEffectsWhenUserLogsInOrOut() CC 4 (lines 93-109), hasAnyAuthorityDirect() CC 4 (lines 159-169).",
+    "Changed in 11 of the analysed commits (234 lines); Fan-In = 161 dependents, Fan-Out = 14.",
+    "447 LOC, LCOM = 0.97."
+   ],
+   "diagnosis": "AccountService combines high branching complexity (CC 65, worst method CC 6) with frequent change (11 commits) and wide use (Fan-In 161): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of identity() into small, separately tested strategies or helpers, and add tests before the next change.",
+   "affected_node_ids": [
+    "src/main/webapp/app/core/auth/account.service.ts",
+    "web:core"
+   ],
+   "affected_edge_ids": [],
+   "evidence_refs": [
+    {
+     "file_path": "src/main/webapp/app/core/auth/account.service.ts",
+     "start_line": 171,
+     "end_line": 207,
+     "annotation": "cyclomatic complexity 6"
+    },
+    {
+     "file_path": "src/main/webapp/app/core/auth/account.service.ts",
+     "start_line": 93,
+     "end_line": 109,
+     "annotation": "cyclomatic complexity 4"
+    }
+   ]
+  },
+  {
+   "rank": 6,
    "id": "cycle-file-3",
    "title": "Intra-module file cycle: CourseNotificationSettingPreset.java <-> CourseNotificationType.java <-> AddedToChannelNotification.java",
    "category": "cycle",
@@ -13873,35 +13947,7 @@
    ]
   },
   {
-   "rank": 5,
-   "id": "hotspot-58457aed",
-   "title": "Low-cohesion god-file hotspot: alert.service.ts",
-   "category": "hotspot",
-   "severity": "high",
-   "impact_score": 72,
-   "deterministic_facts": [
-    "src/main/webapp/app/foundation/service/alert.service.ts has 332 LOC, 12 methods, and LCOM = 0.98.",
-    "Fan-In = 303 dependents, Fan-Out = 6 imports.",
-    "Git churn = 8 commits (160 lines modified)."
-   ],
-   "diagnosis": "AlertService concentrates high complexity (LOC=332, LCOM=0.98) while acting as a high-reach dependency (Fan-In=303).",
-   "actionable_fix": "Split AlertService along cohesive field/method clusters into smaller single-responsibility services.",
-   "affected_node_ids": [
-    "src/main/webapp/app/foundation/service/alert.service.ts",
-    "web:foundation"
-   ],
-   "affected_edge_ids": [],
-   "evidence_refs": [
-    {
-     "file_path": "src/main/webapp/app/foundation/service/alert.service.ts",
-     "start_line": 62,
-     "end_line": 102,
-     "annotation": "LOC=332, LCOM=0.98, Fan-In=303"
-    }
-   ]
-  },
-  {
-   "rank": 6,
+   "rank": 7,
    "id": "divergent-69907268",
    "title": "Divergent change (10 unrelated commit clusters): UserRepository.java",
    "category": "divergent_change",
@@ -13929,7 +13975,7 @@
    ]
   },
   {
-   "rank": 7,
+   "rank": 8,
    "id": "violation-62",
    "title": "Layering violation: ProgrammingExercise.java -> LocalVCRepositoryUri.java",
    "category": "layer_violation",
@@ -13962,7 +14008,7 @@
    ]
   },
   {
-   "rank": 8,
+   "rank": 9,
    "id": "violation-61",
    "title": "Layering violation: ProgrammingExercise.java -> ExerciseDateService.java",
    "category": "layer_violation",
@@ -13991,34 +14037,6 @@
      "start_line": 53,
      "end_line": 53,
      "annotation": "no-domain-to-service: Domain model must not depend on service layer."
-    }
-   ]
-  },
-  {
-   "rank": 9,
-   "id": "hotspot-59ac3390",
-   "title": "Low-cohesion god-file hotspot: account.service.ts",
-   "category": "hotspot",
-   "severity": "high",
-   "impact_score": 71,
-   "deterministic_facts": [
-    "src/main/webapp/app/core/auth/account.service.ts has 447 LOC, 46 methods, and LCOM = 0.97.",
-    "Fan-In = 161 dependents, Fan-Out = 14 imports.",
-    "Git churn = 11 commits (234 lines modified)."
-   ],
-   "diagnosis": "AccountService concentrates high complexity (LOC=447, LCOM=0.97) while acting as a high-reach dependency (Fan-In=161).",
-   "actionable_fix": "Split AccountService along cohesive field/method clusters into smaller single-responsibility services.",
-   "affected_node_ids": [
-    "src/main/webapp/app/core/auth/account.service.ts",
-    "web:core"
-   ],
-   "affected_edge_ids": [],
-   "evidence_refs": [
-    {
-     "file_path": "src/main/webapp/app/core/auth/account.service.ts",
-     "start_line": 62,
-     "end_line": 102,
-     "annotation": "LOC=447, LCOM=0.97, Fan-In=161"
     }
    ]
   },
@@ -14055,14 +14073,1837 @@
   }
  ],
  "snapshot_diff": {
-  "classification": "mixed",
-  "summary": "No baseline snapshot was analysed for this run.",
-  "verdict_headline": "No baseline yet.",
-  "verdict_note": "Run the engine with --baseline-date 2025-03-01 to compare against the pre-AI snapshot.",
+  "classification": "healthy_evolution",
+  "summary": "Between Baseline (2025-03-01) and HEAD, analyzed LOC changed by +395,552 (+4.2 overall health). Detected +2 new / -2 resolved module cycles and +57 new / -18 resolved boundary violations.",
+  "verdict_headline": "Healthy evolution.",
+  "verdict_note": "97 of 3202 commits since 2025-03-01 (3%) declare AI assistance in git (Claude 85, Copilot 7, CodeRabbit 4, Jules 2); AI-assisted commits average 3016 changed lines vs 1038.5. 2 new and 2 resolved cycle groups, 57 new and 18 resolved boundary violations, health +4.2, churn -8.5%.",
   "new_cycles": [],
   "resolved_cycles": [],
-  "emerging_hotspots": [],
+  "emerging_hotspots": [
+   {
+    "file_path": "QuizExerciseService.java",
+    "module": "",
+    "hotspot_score": 99,
+    "churn_growth": "LOC 425 → 1386",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "StudentParticipationRepository.java",
+    "module": "",
+    "hotspot_score": 73,
+    "churn_growth": "LOC 1300 → 2251",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "SharedQueueProcessingService.java",
+    "module": "",
+    "hotspot_score": 99,
+    "churn_growth": "LOC 510 → 1358",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "src/main/webapp/app/admin/admin.routes.ts",
+    "module": "admin",
+    "hotspot_score": 20,
+    "churn_growth": "2/10 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Claude since 2025-03-01."
+   },
+   {
+    "file_path": "src/main/webapp/app/core/auth/account.service.ts",
+    "module": "core",
+    "hotspot_score": 5,
+    "churn_growth": "2/37 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Claude, CodeRabbit since 2025-03-01."
+   }
+  ],
   "new_layer_violations": [],
-  "healthy_refactors": []
+  "healthy_refactors": [
+   {
+    "module": "ProgrammingExerciseService.java",
+    "loc_delta": "LOC 954 → 266",
+    "coupling_delta": "-72.1%",
+    "note": "File trimmed via modular extraction."
+   },
+   {
+    "module": "FileService.java",
+    "loc_delta": "LOC 936 → 261",
+    "coupling_delta": "-72.1%",
+    "note": "File trimmed via modular extraction."
+   }
+  ],
+  "ai_assistance": {
+   "since": "2025-03-01",
+   "commits_total": 3202,
+   "ai_commits": 97,
+   "ai_share_pct": 3.0,
+   "tools": {
+    "Claude": 85,
+    "Copilot": 7,
+    "CodeRabbit": 4,
+    "Jules": 2,
+    "Cursor": 1
+   },
+   "monthly": [
+    {
+     "month": "2025-03",
+     "commits": 114,
+     "ai_commits": 1
+    },
+    {
+     "month": "2025-04",
+     "commits": 137,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-05",
+     "commits": 162,
+     "ai_commits": 2
+    },
+    {
+     "month": "2025-06",
+     "commits": 98,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-07",
+     "commits": 133,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-08",
+     "commits": 70,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-09",
+     "commits": 93,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-10",
+     "commits": 95,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-11",
+     "commits": 126,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-12",
+     "commits": 129,
+     "ai_commits": 0
+    },
+    {
+     "month": "2026-01",
+     "commits": 134,
+     "ai_commits": 0
+    },
+    {
+     "month": "2026-02",
+     "commits": 106,
+     "ai_commits": 4
+    },
+    {
+     "month": "2026-03",
+     "commits": 117,
+     "ai_commits": 4
+    },
+    {
+     "month": "2026-04",
+     "commits": 117,
+     "ai_commits": 7
+    },
+    {
+     "month": "2026-05",
+     "commits": 126,
+     "ai_commits": 2
+    },
+    {
+     "month": "2026-06",
+     "commits": 150,
+     "ai_commits": 15
+    },
+    {
+     "month": "2026-07",
+     "commits": 205,
+     "ai_commits": 24
+    },
+    {
+     "month": "2026-08",
+     "commits": 195,
+     "ai_commits": 5
+    },
+    {
+     "month": "2026-09",
+     "commits": 320,
+     "ai_commits": 10
+    },
+    {
+     "month": "2026-10",
+     "commits": 306,
+     "ai_commits": 11
+    },
+    {
+     "month": "2026-11",
+     "commits": 269,
+     "ai_commits": 12
+    }
+   ],
+   "avg_lines_ai": 3016.0,
+   "avg_lines_other": 1038.5,
+   "files": [
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/config/Constants.java",
+     "ai_commits": 10,
+     "commits": 92,
+     "tools": [
+      "Claude",
+      "Cursor",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/config/ArtemisConfigHelper.java",
+     "ai_commits": 6,
+     "commits": 28,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/pyris/PyrisConnectorService.java",
+     "ai_commits": 5,
+     "commits": 37,
+     "tools": [
+      "Claude",
+      "Copilot",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/admin/features/admin-feature-toggle.component.ts",
+     "ai_commits": 5,
+     "commits": 26,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationOrchestrationService.java",
+     "ai_commits": 4,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/pyris/PyrisPipelineService.java",
+     "ai_commits": 4,
+     "commits": 39,
+     "tools": [
+      "Claude",
+      "Copilot",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/course/manage/exercises/exercise-row/exercise-actions.component.ts",
+     "ai_commits": 4,
+     "commits": 12,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exam/manage/exams/update/exam-update.component.ts",
+     "ai_commits": 4,
+     "commits": 37,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exercise/exam-exercise-row-buttons/exam-exercise-row-buttons.component.ts",
+     "ai_commits": 4,
+     "commits": 24,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/lecture/overview/course-lectures/details/course-lecture-details.component.ts",
+     "ai_commits": 4,
+     "commits": 40,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/aiworker/config/AiWorkerEnabled.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/service/feature/Feature.java",
+     "ai_commits": 3,
+     "commits": 21,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/service/feature/FeatureToggleService.java",
+     "ai_commits": 3,
+     "commits": 30,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/exam/repository/ExamRepository.java",
+     "ai_commits": 3,
+     "commits": 42,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationJobService.java",
+     "ai_commits": 3,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationTaskService.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/persistence/GenerationPersistenceService.java",
+     "ai_commits": 3,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/worker/GenerationSeedService.java",
+     "ai_commits": 3,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/agent/AgentSystemPrompt.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/agent/AgentToolDescriptions.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/SpecFidelityCritic.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/GenerationAttemptLoop.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/GenerationOrchestrator.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/JavaGradleGenerationAdapterService.java",
+     "ai_commits": 3,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/RepairPromptComposer.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/AresConventions.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/DifferentialVerifier.java",
+     "ai_commits": 3,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/ExerciseIntegrityGate.java",
+     "ai_commits": 3,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/JavaSourceInspector.java",
+     "ai_commits": 3,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/workspace/GenerationWorkspace.java",
+     "ai_commits": 3,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/workspace/SandboxBuildCommands.java",
+     "ai_commits": 3,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/web/HyperionWebsocketTopics.java",
+     "ai_commits": 3,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/pyris/dto/search/PyrisLectureSearchRequestDTO.java",
+     "ai_commits": 3,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/session/AbstractIrisChatSessionService.java",
+     "ai_commits": 3,
+     "commits": 26,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/session/IrisChatSessionService.java",
+     "ai_commits": 3,
+     "commits": 17,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/web/IrisGlobalSearchResource.java",
+     "ai_commits": 3,
+     "commits": 15,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/web/IrisMessageResource.java",
+     "ai_commits": 3,
+     "commits": 23,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingExerciseRepository.java",
+     "ai_commits": 3,
+     "commits": 55,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/tutorialgroup/web/TutorialGroupFreePeriodResource.java",
+     "ai_commits": 3,
+     "commits": 11,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/admin/admin-container/admin-container.component.ts",
+     "ai_commits": 3,
+     "commits": 11,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/admin/admin-sidebar/admin-sidebar.component.ts",
+     "ai_commits": 3,
+     "commits": 18,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/app.constants.ts",
+     "ai_commits": 3,
+     "commits": 35,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/core/navbar/global-search/components/modal/global-search-modal.component.ts",
+     "ai_commits": 3,
+     "commits": 27,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/core/navbar/global-search/components/views/navigation-view/global-search-navigation-view.component.ts",
+     "ai_commits": 3,
+     "commits": 24,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/course/overview/exercise-details/exercise-split-panel/exercise-split-panel.component.ts",
+     "ai_commits": 3,
+     "commits": 21,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/editor/markdown-editor/monaco/markdown-editor-monaco.component.ts",
+     "ai_commits": 3,
+     "commits": 23,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exercise/exercise-action-bar/exercise-action-bar.component.ts",
+     "ai_commits": 3,
+     "commits": 8,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exercise/exercise-headers/exercise-headers-information/result-history-dropdown/result-history-dropdown.component.ts",
+     "ai_commits": 3,
+     "commits": 18,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exercise/result/result.component.ts",
+     "ai_commits": 3,
+     "commits": 26,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exercise/result/result.utils.ts",
+     "ai_commits": 3,
+     "commits": 18,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/foundation/feature-toggle/feature-toggle.service.ts",
+     "ai_commits": 3,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/foundation/util/markdown.conversion.util.ts",
+     "ai_commits": 3,
+     "commits": 10,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/iris/overview/base-chatbot/iris-base-chatbot.component.ts",
+     "ai_commits": 3,
+     "commits": 65,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/iris/overview/services/iris-chat.service.ts",
+     "ai_commits": 3,
+     "commits": 53,
+     "tools": [
+      "Claude",
+      "Copilot",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/lecture/overview/course-lectures/attachment-video-unit/attachment-video-unit.component.ts",
+     "ai_commits": 3,
+     "commits": 30,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/lecture/shared/pdf-viewer/pdf-viewer.component.ts",
+     "ai_commits": 3,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "CodeRabbit",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/lecture/shared/youtube-player/youtube-player.component.ts",
+     "ai_commits": 3,
+     "commits": 16,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/modeling/manage/assess/modeling-assessment.component.ts",
+     "ai_commits": 3,
+     "commits": 23,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/modeling/manage/example-modeling/example-modeling-submission.component.ts",
+     "ai_commits": 3,
+     "commits": 25,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/modeling/overview/modeling-submission/modeling-submission.component.ts",
+     "ai_commits": 3,
+     "commits": 37,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/programming/manage/code-editor/instructor-and-editor-container/code-editor-instructor-and-editor-container.component.ts",
+     "ai_commits": 3,
+     "commits": 41,
+     "tools": [
+      "Claude",
+      "CodeRabbit"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/programming/manage/detail/programming-exercise-detail.component.ts",
+     "ai_commits": 3,
+     "commits": 50,
+     "tools": [
+      "Claude",
+      "Cursor",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/programming/manage/update/update-components/problem/programming-exercise-problem.component.ts",
+     "ai_commits": 3,
+     "commits": 21,
+     "tools": [
+      "Claude",
+      "CodeRabbit"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/quiz/manage/update/quiz-exercise-update.component.ts",
+     "ai_commits": 3,
+     "commits": 49,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/tutorialgroup/manage/tutorial-groups-management/tutorial-groups-management.component.ts",
+     "ai_commits": 3,
+     "commits": 17,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "vitest.config.ts",
+     "ai_commits": 3,
+     "commits": 75,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "documentation/sidebar-admin.ts",
+     "ai_commits": 2,
+     "commits": 31,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "documentation/sidebar-developer.ts",
+     "ai_commits": 2,
+     "commits": 32,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "documentation/sidebar-instructors.ts",
+     "ai_commits": 2,
+     "commits": 26,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/aiworker/api/AiWorkerApi.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/aiworker/service/WorkerRegistryService.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/aiworker/service/WorkerSupervisorService.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/aiworker/service/messaging/WorkerTransport.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/config/DatabaseConfiguration.java",
+     "ai_commits": 2,
+     "commits": 9,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/config/HazelcastConfiguration.java",
+     "ai_commits": 2,
+     "commits": 16,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/config/LlmOnlyExporterConfig.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/config/SpringAIAutoConfigurationFilter.java",
+     "ai_commits": 2,
+     "commits": 6,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/core/service/featureusage/UserFeature.java",
+     "ai_commits": 2,
+     "commits": 7,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/exam/api/ExamRepositoryApi.java",
+     "ai_commits": 2,
+     "commits": 10,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/exam/web/ExamResource.java",
+     "ai_commits": 2,
+     "commits": 50,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/exercise/service/ExerciseVariantGroupService.java",
+     "ai_commits": 2,
+     "commits": 9,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/exercise/service/ExerciseVersionService.java",
+     "ai_commits": 2,
+     "commits": 23,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/exercise/service/ParticipationService.java",
+     "ai_commits": 2,
+     "commits": 49,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/fileupload/web/FileUploadExerciseResource.java",
+     "ai_commits": 2,
+     "commits": 39,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/config/HyperionAgentProperties.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/config/HyperionGenerationCapacityHealthIndicator.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/config/HyperionGenerationTimeouts.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/dto/ExerciseGenerationEventDTO.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/dto/ExerciseGenerationInputDTO.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/dto/ExerciseGenerationJobStartDTO.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/dto/ExerciseGenerationStatusDTO.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/ExerciseBrief.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/GenerationAssignment.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/GenerationParameters.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/GradingContext.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/SpecFidelityReport.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/VerificationResult.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/WorkerMessageCodec.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/protocol/WorkspaceSnapshot.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/runtime/agent/AgentLoopRunner.java",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/runtime/agent/ProviderUsageTransport.java",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/runtime/verification/JUnitReportParser.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/HyperionExerciseMetadataParser.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/codegeneration/HyperionCodeGenerationExecutionService.java",
+     "ai_commits": 2,
+     "commits": 18,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationJobReplayStore.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationOutcome.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationRecoverySlots.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationStartedEvent.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/GenerationTokenUsageService.java",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/HyperionEffortProfileService.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/HyperionGenerationBudgetService.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/orchestration/RetainedArtifacts.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/persistence/ExerciseGenerationRevertService.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/persistence/GenerationGrading.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/persistence/GenerationReviewService.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/profile/GenerationRequestService.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/exercisegeneration/profile/LanguageGenerationProfile.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/GenerationEngine.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/GenerationInput.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/agent/FileChangeEmittingAgentTools.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/agent/SandboxAgentTools.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/agent/SandboxPathPolicy.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/ContractWitness.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/ContractWitnessAuthor.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/CriticVerdictParser.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/ReferenceWitnessCritic.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/SemanticMutant.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/SemanticMutantAuthor.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/critic/SpecificationReviewCritic.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/GenerationOutcome.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/GenerationReviewSupport.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/RepairRoundScheduler.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/SemanticRepairBatch.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/SpecificationReviewPrompts.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/StagedGenerationRunner.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/StatementHandoffProjection.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/orchestration/TerminationReason.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/AgentVerifyReport.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/ApprovedSpecRegistry.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/ApprovedStructuralContract.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/AresSecurityPolicy.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/ContractWitnessOutcome.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/ContractWitnessProbe.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/ProblemStatementBindingChecker.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/ProvenanceSeparatedBuilds.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/SemanticMutantExecution.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/SemanticMutantOutcome.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/StageCheckResult.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/StageChecks.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/service/worker/toolchain/javagradle/verification/StructuralOracleSeeder.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/web/HyperionExerciseGenerationResource.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/web/HyperionProblemStatementResource.java",
+     "ai_commits": 2,
+     "commits": 11,
+     "tools": [
+      "Claude",
+      "CodeRabbit"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/web/admin/AdminHyperionGenerationMonitoringResource.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/hyperion/web/admin/AdminHyperionGenerationResource.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/api/IrisLectureSearchApi.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/api/IrisSettingsApi.java",
+     "ai_commits": 2,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/dto/IrisMessageRequestDTO.java",
+     "ai_commits": 2,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/IrisSessionService.java",
+     "ai_commits": 2,
+     "commits": 21,
+     "tools": [
+      "Copilot",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/pyris/PyrisStatusUpdateService.java",
+     "ai_commits": 2,
+     "commits": 26,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/pyris/dto/search/PyrisGlobalSearchAnswerRequestDTO.java",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/pyris/dto/search/PyrisLectureSearchResultDTO.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/iris/service/session/IrisChatPipelineExecutionService.java",
+     "ai_commits": 2,
+     "commits": 12,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/lecture/api/LectureRepositoryApi.java",
+     "ai_commits": 2,
+     "commits": 10,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/lecture/api/LectureUnitRepositoryApi.java",
+     "ai_commits": 2,
+     "commits": 12,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/lecture/repository/LectureRepository.java",
+     "ai_commits": 2,
+     "commits": 27,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/lecture/repository/LectureUnitRepository.java",
+     "ai_commits": 2,
+     "commits": 12,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/modeling/web/ModelingExerciseResource.java",
+     "ai_commits": 2,
+     "commits": 40,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/programming/repository/ProgrammingSubmissionRepository.java",
+     "ai_commits": 2,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "Cursor"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/programming/service/ProgrammingExerciseImportService.java",
+     "ai_commits": 2,
+     "commits": 27,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/text/web/TextExerciseCreationUpdateResource.java",
+     "ai_commits": 2,
+     "commits": 25,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/java/de/tum/cit/aet/artemis/tutorialgroup/web/TutorialGroupResource.java",
+     "ai_commits": 2,
+     "commits": 26,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/admin/admin.routes.ts",
+     "ai_commits": 2,
+     "commits": 10,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/admin/health/health.model.ts",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/assessment/shared/entities/feedback.model.ts",
+     "ai_commits": 2,
+     "commits": 15,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/core/auth/account.service.ts",
+     "ai_commits": 2,
+     "commits": 37,
+     "tools": [
+      "Claude",
+      "CodeRabbit"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/core/navbar/global-search/models/lecture-search-result.model.ts",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/core/navbar/global-search/services/iris-search-answer.service.ts",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/core/navbar/global-search/services/lecture-search.service.ts",
+     "ai_commits": 2,
+     "commits": 7,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/core/navbar/navbar.component.ts",
+     "ai_commits": 2,
+     "commits": 60,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/course/manage/course-management-container/course-management-container.component.ts",
+     "ai_commits": 2,
+     "commits": 32,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/course/manage/course-scores/course-scores.component.ts",
+     "ai_commits": 2,
+     "commits": 14,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/course/overview/exercise-details/course-exercise-details.component.ts",
+     "ai_commits": 2,
+     "commits": 36,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/course/overview/setup-passkey-modal/setup-passkey-modal.component.ts",
+     "ai_commits": 2,
+     "commits": 11,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/editor/monaco-editor/model/actions/text-editor-action.model.ts",
+     "ai_commits": 2,
+     "commits": 7,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/editor/monaco-editor/monaco-editor.component.ts",
+     "ai_commits": 2,
+     "commits": 15,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exam/manage/exam-management.route.ts",
+     "ai_commits": 2,
+     "commits": 23,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exam/manage/exam-scores/exam-scores.component.ts",
+     "ai_commits": 2,
+     "commits": 27,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exam/manage/exercise-groups/exercise-table/exam-exercise-table.component.ts",
+     "ai_commits": 2,
+     "commits": 6,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exam/overview/exam-participation/exam-participation.component.ts",
+     "ai_commits": 2,
+     "commits": 43,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exercise/exercise-action-bar/exercise-action-bar.model.ts",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/exercise/result/result.service.ts",
+     "ai_commits": 2,
+     "commits": 19,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/fileupload/manage/update/file-upload-exercise-update.component.ts",
+     "ai_commits": 2,
+     "commits": 29,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/foundation/constants/input.constants.ts",
+     "ai_commits": 2,
+     "commits": 11,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/iris/manage/settings/iris-settings-update/iris-settings-update.component.ts",
+     "ai_commits": 2,
+     "commits": 23,
+     "tools": [
+      "Claude",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/iris/manage/settings/shared/iris-enabled/iris-enabled.component.ts",
+     "ai_commits": 2,
+     "commits": 14,
+     "tools": [
+      "Claude",
+      "Jules"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/iris/overview/course-chatbot/course-chatbot.component.ts",
+     "ai_commits": 2,
+     "commits": 10,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/iris/overview/lecture-chatbot/lecture-chatbot.component.ts",
+     "ai_commits": 2,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/iris/shared/entities/iris-message-request-dto.model.ts",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/lecture/manage/lecture-units/services/lecture-unit.service.ts",
+     "ai_commits": 2,
+     "commits": 14,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "src/main/webapp/app/lecture/shared/video-player/video-player.component.ts",
+     "ai_commits": 2,
+     "commits": 16,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    }
+   ]
+  }
  }
 }

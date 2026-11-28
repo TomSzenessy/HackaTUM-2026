@@ -11,9 +11,9 @@
   ],
   "snapshot_label": "d8fc",
   "overall_score": 66.7,
-  "delta": 0.0,
-  "classification": "mixed",
-  "classification_label": "Mixed signals"
+  "delta": 4.2,
+  "classification": "healthy_evolution",
+  "classification_label": "Healthy evolution"
  },
  {
   "slug": "calcom",
@@ -26,9 +26,9 @@
   ],
   "snapshot_label": "ae02",
   "overall_score": 86.8,
-  "delta": 0.0,
-  "classification": "mixed",
-  "classification_label": "Mixed signals"
+  "delta": -0.2,
+  "classification": "ai_induced_decay",
+  "classification_label": "AI-induced decay"
  },
  {
   "slug": "keycloak",
@@ -42,8 +42,8 @@
   ],
   "snapshot_label": "94ec",
   "overall_score": 85.3,
-  "delta": 0.0,
-  "classification": "mixed",
-  "classification_label": "Mixed signals"
+  "delta": 0.5,
+  "classification": "healthy_evolution",
+  "classification_label": "Healthy evolution"
  }
 ]

@@ -14,12 +14,12 @@
   "total_modules": 87,
   "current_commit_sha": "94ec569",
   "current_date": "2026-11-28",
-  "baseline_commit_sha": "",
-  "baseline_date": "",
-  "determinism_hash": "sha256:2eed673ef2ec9020",
+  "baseline_commit_sha": "cc4a413",
+  "baseline_date": "2025-03-01",
+  "determinism_hash": "sha256:abaeccbd7e6cdb3e",
   "llm_cost_eur": 0.0,
   "llm_tokens_used": 0,
-  "pipeline_runtime_sec": 86.7,
+  "pipeline_runtime_sec": 112.8,
   "import_resolution": {
    "java": 99,
    "typescript": 74
@@ -36,7 +36,7 @@
   "modularity_score": 97.7,
   "evolutionary_stability": 99.2,
   "deltas": {
-   "overall_score": 0.0,
+   "overall_score": 0.5,
    "coupling_score": 0.0,
    "cohesion_score": 0.0,
    "modularity_score": 0.0,
@@ -16112,6 +16112,40 @@
   },
   {
    "rank": 4,
+   "id": "hotspot-225f465c",
+   "title": "Low-cohesion complexity hotspot: Profile.java (CC 52, changed 14x)",
+   "category": "hotspot",
+   "severity": "high",
+   "impact_score": 83,
+   "deterministic_facts": [
+    "common/src/main/java/org/keycloak/common/Profile.java: total cyclomatic complexity 52 across 12 methods; most complex: configure() CC 22 (lines 380-447), verifyConfig() CC 6 (lines 600-611), Feature() CC 5 (lines 244-261).",
+    "Changed in 14 of the analysed commits (42 lines); Fan-In = 252 dependents, Fan-Out = 3.",
+    "505 LOC, LCOM = 0.79."
+   ],
+   "diagnosis": "Profile combines high branching complexity (CC 52, worst method CC 22) with frequent change (14 commits) and wide use (Fan-In 252): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of configure() into small, separately tested strategies or helpers, and add tests before the next change.",
+   "affected_node_ids": [
+    "common/src/main/java/org/keycloak/common/Profile.java",
+    "java:common"
+   ],
+   "affected_edge_ids": [],
+   "evidence_refs": [
+    {
+     "file_path": "common/src/main/java/org/keycloak/common/Profile.java",
+     "start_line": 380,
+     "end_line": 447,
+     "annotation": "cyclomatic complexity 22"
+    },
+    {
+     "file_path": "common/src/main/java/org/keycloak/common/Profile.java",
+     "start_line": 600,
+     "end_line": 611,
+     "annotation": "cyclomatic complexity 6"
+    }
+   ]
+  },
+  {
+   "rank": 5,
    "id": "violation-117",
    "title": "Layering violation: KeycloakSession.java -> ClientPolicyManager.java",
    "category": "layer_violation",
@@ -16142,58 +16176,36 @@
    ]
   },
   {
-   "rank": 5,
-   "id": "hotspot-225f465c",
-   "title": "Low-cohesion god-file hotspot: Profile.java",
-   "category": "hotspot",
-   "severity": "high",
-   "impact_score": 80,
-   "deterministic_facts": [
-    "common/src/main/java/org/keycloak/common/Profile.java has 505 LOC, 47 methods, and LCOM = 0.79.",
-    "Fan-In = 252 dependents, Fan-Out = 3 imports.",
-    "Git churn = 14 commits (42 lines modified)."
-   ],
-   "diagnosis": "Profile concentrates high complexity (LOC=505, LCOM=0.79) while acting as a high-reach dependency (Fan-In=252).",
-   "actionable_fix": "Split Profile along cohesive field/method clusters into smaller single-responsibility services.",
-   "affected_node_ids": [
-    "common/src/main/java/org/keycloak/common/Profile.java",
-    "java:common"
-   ],
-   "affected_edge_ids": [],
-   "evidence_refs": [
-    {
-     "file_path": "common/src/main/java/org/keycloak/common/Profile.java",
-     "start_line": 47,
-     "end_line": 87,
-     "annotation": "LOC=505, LCOM=0.79, Fan-In=252"
-    }
-   ]
-  },
-  {
    "rank": 6,
-   "id": "hotspot-2311e27c",
-   "title": "High-reach complexity hotspot: KeycloakSession.java",
+   "id": "hotspot-47065ebb",
+   "title": "Complexity hotspot: KeycloakModelUtils.java (CC 229, changed 7x)",
    "category": "hotspot",
    "severity": "high",
    "impact_score": 77,
    "deterministic_facts": [
-    "server-spi/src/main/java/org/keycloak/models/KeycloakSession.java has 234 LOC, 40 methods, and LCOM = 0.00.",
-    "Fan-In = 1703 dependents, Fan-Out = 23 imports.",
-    "Git churn = 2 commits (21 lines modified)."
+    "server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java: total cyclomatic complexity 229 across 64 methods; most complex: cloneContextToSession() CC 19 (lines 451-502), isFlowUsed() CC 16 (lines 1258-1281), getGroupModel() CC 8 (lines 849-886).",
+    "Changed in 7 of the analysed commits (78 lines); Fan-In = 207 dependents, Fan-Out = 51.",
+    "1310 LOC, LCOM = 0.00."
    ],
-   "diagnosis": "KeycloakSession concentrates high complexity (LOC=234, LCOM=0.00) while acting as a high-reach dependency (Fan-In=1703).",
-   "actionable_fix": "Split KeycloakSession along cohesive field/method clusters into smaller single-responsibility services.",
+   "diagnosis": "KeycloakModelUtils combines high branching complexity (CC 229, worst method CC 19) with frequent change (7 commits) and wide use (Fan-In 207): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of cloneContextToSession() into small, separately tested strategies or helpers, and add tests before the next change.",
    "affected_node_ids": [
-    "server-spi/src/main/java/org/keycloak/models/KeycloakSession.java",
-    "java:server-spi"
+    "server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java",
+    "java:server-spi-private"
    ],
    "affected_edge_ids": [],
    "evidence_refs": [
     {
-     "file_path": "server-spi/src/main/java/org/keycloak/models/KeycloakSession.java",
-     "start_line": 38,
-     "end_line": 78,
-     "annotation": "LOC=234, LCOM=0.00, Fan-In=1703"
+     "file_path": "server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java",
+     "start_line": 451,
+     "end_line": 502,
+     "annotation": "cyclomatic complexity 19"
+    },
+    {
+     "file_path": "server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java",
+     "start_line": 1258,
+     "end_line": 1281,
+     "annotation": "cyclomatic complexity 16"
     }
    ]
   },
@@ -16257,29 +16269,35 @@
   },
   {
    "rank": 9,
-   "id": "hotspot-47065ebb",
-   "title": "High-reach complexity hotspot: KeycloakModelUtils.java",
+   "id": "hotspot-e247a0ad",
+   "title": "Low-cohesion complexity hotspot: OIDCLoginProtocol.java (CC 78, changed 6x)",
    "category": "hotspot",
    "severity": "high",
-   "impact_score": 72,
+   "impact_score": 74,
    "deterministic_facts": [
-    "server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java has 1310 LOC, 96 methods, and LCOM = 0.00.",
-    "Fan-In = 207 dependents, Fan-Out = 51 imports.",
-    "Git churn = 7 commits (78 lines modified)."
+    "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocol.java: total cyclomatic complexity 78 across 23 methods; most complex: authenticated() CC 22 (lines 228-367), translateError() CC 10 (lines 484-505), buildErrorRedirectUri() CC 5 (lines 423-446).",
+    "Changed in 6 of the analysed commits (48 lines); Fan-In = 126 dependents, Fan-Out = 53.",
+    "528 LOC, LCOM = 0.89."
    ],
-   "diagnosis": "KeycloakModelUtils concentrates high complexity (LOC=1310, LCOM=0.00) while acting as a high-reach dependency (Fan-In=207).",
-   "actionable_fix": "Split KeycloakModelUtils along cohesive field/method clusters into smaller single-responsibility services.",
+   "diagnosis": "OIDCLoginProtocol combines high branching complexity (CC 78, worst method CC 22) with frequent change (6 commits) and wide use (Fan-In 126): every edit is risky and ripples.",
+   "actionable_fix": "Extract the branches of authenticated() into small, separately tested strategies or helpers, and add tests before the next change.",
    "affected_node_ids": [
-    "server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java",
-    "java:server-spi-private"
+    "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocol.java",
+    "java:services"
    ],
    "affected_edge_ids": [],
    "evidence_refs": [
     {
-     "file_path": "server-spi-private/src/main/java/org/keycloak/models/utils/KeycloakModelUtils.java",
-     "start_line": 112,
-     "end_line": 152,
-     "annotation": "LOC=1310, LCOM=0.00, Fan-In=207"
+     "file_path": "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocol.java",
+     "start_line": 228,
+     "end_line": 367,
+     "annotation": "cyclomatic complexity 22"
+    },
+    {
+     "file_path": "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocol.java",
+     "start_line": 484,
+     "end_line": 505,
+     "annotation": "cyclomatic complexity 10"
     }
    ]
   },
@@ -16313,14 +16331,1820 @@
   }
  ],
  "snapshot_diff": {
-  "classification": "mixed",
-  "summary": "No baseline snapshot was analysed for this run.",
-  "verdict_headline": "No baseline yet.",
-  "verdict_note": "Run the engine with --baseline-date 2025-03-01 to compare against the pre-AI snapshot.",
+  "classification": "healthy_evolution",
+  "summary": "Between Baseline (2025-03-01) and HEAD, analyzed LOC changed by +145,518 (+0.5 overall health). Detected +0 new / -1 resolved module cycles and +70 new / -3 resolved boundary violations.",
+  "verdict_headline": "Healthy evolution.",
+  "verdict_note": "185 of 5365 commits since 2025-03-01 (3.4%) declare AI assistance in git (Copilot 162, Claude 22, Cursor 3); AI-assisted commits average 190 changed lines vs 266.5. 0 new and 1 resolved cycle groups, 70 new and 3 resolved boundary violations, health +0.5, churn -11.6%.",
   "new_cycles": [],
   "resolved_cycles": [],
-  "emerging_hotspots": [],
+  "emerging_hotspots": [
+   {
+    "file_path": "OID4VCIssuerEndpoint.java",
+    "module": "",
+    "hotspot_score": 99,
+    "churn_growth": "LOC 554 → 1800",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "ScopeForm.tsx",
+    "module": "",
+    "hotspot_score": 99,
+    "churn_growth": "LOC 198 → 951",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "DatabasePropertyMappers.java",
+    "module": "",
+    "hotspot_score": 99,
+    "churn_growth": "LOC 114 → 710",
+    "note": "File expanded rapidly without decomposition."
+   },
+   {
+    "file_path": "common/src/main/java/org/keycloak/common/Profile.java",
+    "module": "common",
+    "hotspot_score": 5,
+    "churn_growth": "5/91 commits AI-assisted",
+    "note": "Ranked finding in a file changed with Copilot since 2025-03-01."
+   }
+  ],
   "new_layer_violations": [],
-  "healthy_refactors": []
+  "healthy_refactors": [
+   {
+    "module": "CachedRealm.java",
+    "loc_delta": "LCOM 1 → 0",
+    "coupling_delta": "-100.0%",
+    "note": "Cohesion improved after refactoring."
+   },
+   {
+    "module": "TestingResourceProvider.java",
+    "loc_delta": "LOC 1017 → 410",
+    "coupling_delta": "-59.7%",
+    "note": "File trimmed via modular extraction."
+   }
+  ],
+  "ai_assistance": {
+   "since": "2025-03-01",
+   "commits_total": 5365,
+   "ai_commits": 185,
+   "ai_share_pct": 3.4,
+   "tools": {
+    "Copilot": 162,
+    "Claude": 22,
+    "Cursor": 3
+   },
+   "monthly": [
+    {
+     "month": "2023-11",
+     "commits": 1,
+     "ai_commits": 0
+    },
+    {
+     "month": "2023-12",
+     "commits": 1,
+     "ai_commits": 0
+    },
+    {
+     "month": "2024-03",
+     "commits": 1,
+     "ai_commits": 0
+    },
+    {
+     "month": "2024-11",
+     "commits": 1,
+     "ai_commits": 0
+    },
+    {
+     "month": "2024-12",
+     "commits": 1,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-01",
+     "commits": 2,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-02",
+     "commits": 13,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-03",
+     "commits": 286,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-04",
+     "commits": 240,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-05",
+     "commits": 203,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-06",
+     "commits": 243,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-07",
+     "commits": 205,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-08",
+     "commits": 207,
+     "ai_commits": 1
+    },
+    {
+     "month": "2025-09",
+     "commits": 302,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-10",
+     "commits": 212,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-11",
+     "commits": 194,
+     "ai_commits": 0
+    },
+    {
+     "month": "2025-12",
+     "commits": 145,
+     "ai_commits": 0
+    },
+    {
+     "month": "2026-01",
+     "commits": 232,
+     "ai_commits": 0
+    },
+    {
+     "month": "2026-02",
+     "commits": 254,
+     "ai_commits": 3
+    },
+    {
+     "month": "2026-03",
+     "commits": 324,
+     "ai_commits": 5
+    },
+    {
+     "month": "2026-04",
+     "commits": 285,
+     "ai_commits": 1
+    },
+    {
+     "month": "2026-05",
+     "commits": 240,
+     "ai_commits": 2
+    },
+    {
+     "month": "2026-06",
+     "commits": 327,
+     "ai_commits": 21
+    },
+    {
+     "month": "2026-07",
+     "commits": 225,
+     "ai_commits": 21
+    },
+    {
+     "month": "2026-08",
+     "commits": 318,
+     "ai_commits": 17
+    },
+    {
+     "month": "2026-09",
+     "commits": 400,
+     "ai_commits": 30
+    },
+    {
+     "month": "2026-10",
+     "commits": 295,
+     "ai_commits": 39
+    },
+    {
+     "month": "2026-11",
+     "commits": 208,
+     "ai_commits": 45
+    }
+   ],
+   "avg_lines_ai": 190.0,
+   "avg_lines_other": 266.5,
+   "files": [
+    {
+     "file": "common/src/main/java/org/keycloak/common/Profile.java",
+     "ai_commits": 5,
+     "commits": 91,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oid4vc/issuance/OID4VCIssuerEndpoint.java",
+     "ai_commits": 4,
+     "commits": 97,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/loginfailures/jpa/JpaUserLoginFailureProvider.java",
+     "ai_commits": 3,
+     "commits": 9,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakDeploymentDependentResource.java",
+     "ai_commits": 3,
+     "commits": 35,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/api/src/main/java/org/keycloak/admin/api/ListOptions.java",
+     "ai_commits": 3,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi/src/main/java/org/keycloak/models/SubjectCredentialManager.java",
+     "ai_commits": 3,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oid4vc/OID4VCLoginProtocolFactory.java",
+     "ai_commits": 3,
+     "commits": 27,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/OIDCLoginProtocolFactory.java",
+     "ai_commits": 3,
+     "commits": 19,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/playwright.config.ts",
+     "ai_commits": 2,
+     "commits": 13,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/realm-settings/GeneralTab.tsx",
+     "ai_commits": 2,
+     "commits": 9,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/libs/ui-shared/src/controls/table/KeycloakDataTable.tsx",
+     "ai_commits": 2,
+     "commits": 13,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/marshalling/KeycloakModelSchema.java",
+     "ai_commits": 2,
+     "commits": 13,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/SubjectCredentialManagerCacheAdapter.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProvider.java",
+     "ai_commits": 2,
+     "commits": 11,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanSingleUseObjectProviderFactory.java",
+     "ai_commits": 2,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanUserSessionProviderFactory.java",
+     "ai_commits": 2,
+     "commits": 21,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/changes/JpaChangesPerformer.java",
+     "ai_commits": 2,
+     "commits": 10,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/remote/RemoteInfinispanAuthenticationSessionProvider.java",
+     "ai_commits": 2,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/spi/infinispan/impl/embedded/JGroupsConfigurator.java",
+     "ai_commits": 2,
+     "commits": 25,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/ClientAdapter.java",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/JpaRealmProvider.java",
+     "ai_commits": 2,
+     "commits": 29,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/JpaUserProvider.java",
+     "ai_commits": 2,
+     "commits": 35,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/session/JpaUserSessionPersisterProvider.java",
+     "ai_commits": 2,
+     "commits": 22,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/session/PersistentUserSessionEntity.java",
+     "ai_commits": 2,
+     "commits": 14,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/storage/jpa/JpaUserFederatedStorageProvider.java",
+     "ai_commits": 2,
+     "commits": 9,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage/src/main/java/org/keycloak/credential/UserCredentialManager.java",
+     "ai_commits": 2,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage/src/main/java/org/keycloak/storage/federated/UserFederatedUserCredentialStore.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakServiceDependentResource.java",
+     "ai_commits": 2,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/deployment/src/main/java/org/keycloak/quarkus/deployment/KeycloakProcessor.java",
+     "ai_commits": 2,
+     "commits": 52,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/KeycloakRecorder.java",
+     "ai_commits": 2,
+     "commits": 19,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/cli/Picocli.java",
+     "ai_commits": 2,
+     "commits": 41,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/PropertyMapper.java",
+     "ai_commits": 2,
+     "commits": 31,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/logging/KeycloakLogFilter.java",
+     "ai_commits": 2,
+     "commits": 10,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/services/metrics/events/MicrometerUserEventMetricsEventListenerProvider.java",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/services/metrics/events/MicrometerUserEventMetricsEventListenerProviderFactory.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/storage/database/jpa/DatabaseIndexChecker.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/storage/database/jpa/QuarkusJpaConnectionProviderFactory.java",
+     "ai_commits": 2,
+     "commits": 19,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/api/src/main/java/org/keycloak/admin/api/client/ClientsApi.java",
+     "ai_commits": 2,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/api/src/main/java/org/keycloak/representations/admin/v2/BaseClientRepresentation.java",
+     "ai_commits": 2,
+     "commits": 18,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/admin/internal/openapi/OASModelFilter.java",
+     "ai_commits": 2,
+     "commits": 9,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/rest/admin/api/client/DefaultClientsApi.java",
+     "ai_commits": 2,
+     "commits": 13,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi/src/main/java/org/keycloak/credential/UserCredentialStore.java",
+     "ai_commits": 2,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi/src/main/java/org/keycloak/http/HttpResponse.java",
+     "ai_commits": 2,
+     "commits": 2,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/broker/oidc/AbstractOAuth2IdentityProvider.java",
+     "ai_commits": 2,
+     "commits": 32,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/broker/saml/SAMLEndpoint.java",
+     "ai_commits": 2,
+     "commits": 22,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/credential/OTPCredentialProvider.java",
+     "ai_commits": 2,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/credential/PasswordCredentialProvider.java",
+     "ai_commits": 2,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/encoding/GzipResourceEncodingProvider.java",
+     "ai_commits": 2,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oid4vc/model/CredentialScopeRepresentation.java",
+     "ai_commits": 2,
+     "commits": 9,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/TokenManager.java",
+     "ai_commits": 2,
+     "commits": 67,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/protocol/oidc/scope/DelegationScopeType.java",
+     "ai_commits": 2,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "services/src/main/java/org/keycloak/truststore/TruststoreBuilder.java",
+     "ai_commits": 2,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "test-framework/builders/src/main/java/org/keycloak/testframework/realm/RealmBuilder.java",
+     "ai_commits": 2,
+     "commits": 18,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "authz/policy/common/src/main/java/org/keycloak/authorization/policy/provider/time/TimePolicyProvider.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "common/src/main/java/org/keycloak/common/crypto/CryptoProvider.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "common/src/main/java/org/keycloak/common/util/KeystoreUtil.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "core/src/main/java/org/keycloak/OID4VCConstants.java",
+     "ai_commits": 1,
+     "commits": 12,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "core/src/main/java/org/keycloak/sdjwt/SdJwt.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "crypto/default/src/main/java/org/keycloak/crypto/hash/Argon2PasswordHashProvider.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "federation/kerberos/src/main/java/org/keycloak/federation/kerberos/impl/SPNEGOAuthenticator.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "integration/admin-client/src/main/java/org/keycloak/admin/client/ClientBuilderWrapper.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "integration/admin-client/src/main/java/org/keycloak/admin/client/JacksonProvider.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "integration/admin-client/src/main/java/org/keycloak/admin/client/spi/ResteasyClientClassicProvider.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "integration/admin-client/src/main/java/org/keycloak/admin/client/spi/StreamMessageBodyReader.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/account-ui/playwright.config.ts",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/App.tsx",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/admin-client.tsx",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/client-scopes/details/ScopeForm.tsx",
+     "ai_commits": 1,
+     "commits": 29,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/authorization/AuthorizationEvaluateResourcePolicies.tsx",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/authorization/ScopeDetails.tsx",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/ssf/SsfTab.tsx",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/ssf/tabs/CreateStreamForm.tsx",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/ssf/tabs/EmitEventsTab.tsx",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/ssf/tabs/EventSearchTab.tsx",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/ssf/tabs/StreamTab.tsx",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/ssf/tabs/SubjectsTab.tsx",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/clients/ssf/utils.ts",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/components/users/UserSelect.tsx",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/help-urls.ts",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/identity-providers/add/AdvancedSettings.tsx",
+     "ai_commits": 1,
+     "commits": 11,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/identity-providers/add/IdpDomainsTab.tsx",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/identity-providers/add/IdpOrganizationsTab.tsx",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/index.ts",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/organizations/DomainsTab.tsx",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/organizations/OrganizationModal.tsx",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/permissions-configuration/permission-evaluation/PermissionsEvaluationTab.tsx",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/permissions-configuration/resource-types/OrganizationSelect.tsx",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/permissions-configuration/resource-types/ResourceType.tsx",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/realm-settings/TokensTab.tsx",
+     "ai_commits": 1,
+     "commits": 13,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/realm-settings/ssf/SsfTransmitterDisableConfirmDialog.tsx",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/user/EditUser.tsx",
+     "ai_commits": 1,
+     "commits": 12,
+     "tools": [
+      "Cursor"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/user/Organizations.tsx",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/user/UserCredentials.tsx",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/user/UserForm.tsx",
+     "ai_commits": 1,
+     "commits": 9,
+     "tools": [
+      "Cursor"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/user/form-state.ts",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Cursor"
+     ]
+    },
+    {
+     "file": "js/apps/admin-ui/src/utils/useSortedResourceTypes.ts",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/libs/keycloak-admin-client/src/client.ts",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/libs/keycloak-admin-client/src/defs/ssfRepresentation.ts",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/libs/keycloak-admin-client/src/index.ts",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "js/libs/ui-shared/src/main.ts",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Cursor"
+     ]
+    },
+    {
+     "file": "js/libs/ui-shared/src/user-profile/SelectComponent.tsx",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Cursor"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/ClockSkewTimestampSample.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/DatabaseAwareClusterProvider.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/InfinispanClusterProvider.java",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/WrapperClusterEvent.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanClusterProvider.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/cluster/infinispan/remote/RemoteInfinispanNotificationManager.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/connections/infinispan/NodeInfo.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/crl/infinispan/InfinispanCacheCrlProviderFactory.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/crl/infinispan/InfinispanCrlStorageProviderFactory.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/jgroups/certificates/CertificateReloadManager.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/jgroups/protocol/KEYCLOAK_JDBC_PING2.java",
+     "ai_commits": 1,
+     "commits": 13,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/keys/infinispan/InfinispanCachePublicKeyProviderFactory.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/keys/infinispan/InfinispanPublicKeyStorageProviderFactory.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/marshalling/Marshalling.java",
+     "ai_commits": 1,
+     "commits": 10,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/CacheManager.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/ClientAdapter.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/RealmCacheSession.java",
+     "ai_commits": 1,
+     "commits": 15,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/UserAdapter.java",
+     "ai_commits": 1,
+     "commits": 14,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/UserCacheSession.java",
+     "ai_commits": 1,
+     "commits": 28,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedClient.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedCompositeRoles.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedRealm.java",
+     "ai_commits": 1,
+     "commits": 10,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/entities/CachedRole.java",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/cache/infinispan/stream/HasRolePredicate.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/InfinispanAuthenticationSessionProviderFactory.java",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/UserSessionAdapter.java",
+     "ai_commits": 1,
+     "commits": 10,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/infinispan/src/main/java/org/keycloak/models/sessions/infinispan/events/SessionClusterEvent.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/authentication/jpa/AuthenticateSessionAdapter.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/authentication/jpa/AuthenticationSessionExpirationAction.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/authentication/jpa/JpaAuthenticationSessionProvider.java",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/authentication/jpa/RootAuthenticationSessionAdapter.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/authentication/jpa/RootAuthenticationSessionEntity.java",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/connections/jpa/AsyncCommitIntegrator.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/connections/jpa/AsynchronousCommitAllowed.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/connections/jpa/MSSQLAsyncCommitIntegrator.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/connections/jpa/OracleAsyncCommitIntegrator.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/connections/jpa/PostgreSQLAsyncCommitIntegrator.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/expiration/jpa/ExpirationAction.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/expiration/jpa/impl/RealmAwareExpirationTask.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/loginfailures/jpa/LoginFailureExpirationAction.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/ClientScopeAdapter.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/JpaUserCredentialStore.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/RealmAdapter.java",
+     "ai_commits": 1,
+     "commits": 16,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/entities/ClientEntity.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/entities/RoleEntity.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/session/ImmutablePersistentUserSessionEntity.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/session/JpaRevokedTokensPersisterProvider.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/models/jpa/session/UserSessionExpirationLogic.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/jpa/src/main/java/org/keycloak/storage/jpa/entity/FederatedUserVerifiableCredentialEntity.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage-private/src/main/java/org/keycloak/models/session/PersistentAuthenticatedClientSessionAdapter.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage-private/src/main/java/org/keycloak/models/session/PersistentUserSessionAdapter.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage-private/src/main/java/org/keycloak/models/session/PersistentUserSessionModel.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage-private/src/main/java/org/keycloak/models/session/UserSessionPersisterProvider.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage-private/src/main/java/org/keycloak/storage/RoleStorageManager.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage-private/src/main/java/org/keycloak/storage/UserStorageManager.java",
+     "ai_commits": 1,
+     "commits": 30,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage/src/main/java/org/keycloak/storage/federated/UserFederatedStorageProvider.java",
+     "ai_commits": 1,
+     "commits": 2,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "model/storage/src/main/java/org/keycloak/storage/federated/UserVerifiableCredentialFederatedStorage.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakAdminSecretDependentResource.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakClientBaseController.java",
+     "ai_commits": 1,
+     "commits": 12,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakDiscoveryServiceDependentResource.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakIngressDependentResource.java",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakNetworkPolicyDependentResource.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakRealmImportJobDependentResource.java",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakRealmImportSecretDependentResource.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakServiceMonitorDependentResource.java",
+     "ai_commits": 1,
+     "commits": 11,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakSharedCsvMetadata.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/controllers/KeycloakUpdateJobDependentResource.java",
+     "ai_commits": 1,
+     "commits": 14,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "operator/src/main/java/org/keycloak/operator/update/impl/BaseUpdateLogic.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/config-api/src/main/java/org/keycloak/config/LoggingOptions.java",
+     "ai_commits": 1,
+     "commits": 10,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/config-api/src/main/java/org/keycloak/config/TruststoreOptions.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/cli/command/AbstractAutoBuildCommand.java",
+     "ai_commits": 1,
+     "commits": 9,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/cli/command/Build.java",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/Configuration.java",
+     "ai_commits": 1,
+     "commits": 15,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/LoggingPropertyMappers.java",
+     "ai_commits": 1,
+     "commits": 16,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "quarkus/runtime/src/main/java/org/keycloak/quarkus/runtime/configuration/mappers/TruststorePropertyMappers.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/api/src/main/java/org/keycloak/representations/admin/v2/validation/ServerManagedFieldUnmodified.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/admin/internal/openapi/ValidationAnnotationScanner.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/representations/admin/v2/validators/ClientPersistedFieldResolver.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/representations/admin/v2/validators/PersistedFieldResolver.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/representations/admin/v2/validators/PersistedFieldResolvers.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/representations/admin/v2/validators/ServerManagedFieldUnmodifiedValidator.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/representations/admin/v2/validators/ServerManagedFieldValidation.java",
+     "ai_commits": 1,
+     "commits": 1,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "rest/admin-v2/services/src/main/java/org/keycloak/services/client/scim/ClientResourceTypeProvider.java",
+     "ai_commits": 1,
+     "commits": 7,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "saml-core/src/main/java/org/keycloak/saml/validators/ConditionsValidator.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "scim/core/src/main/java/org/keycloak/scim/protocol/request/PatchRequest.java",
+     "ai_commits": 1,
+     "commits": 4,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "scim/core/src/main/java/org/keycloak/scim/resource/schema/AbstractModelSchema.java",
+     "ai_commits": 1,
+     "commits": 16,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "scim/core/src/main/java/org/keycloak/scim/resource/schema/ModelSchema.java",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "scim/core/src/main/java/org/keycloak/scim/resource/schema/attribute/AttributeMapper.java",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "scim/core/src/main/java/org/keycloak/scim/resource/schema/path/Path.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "scim/core/src/main/java/org/keycloak/scim/resource/spi/AbstractScimResourceTypeProvider.java",
+     "ai_commits": 1,
+     "commits": 18,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "scim/model/src/main/java/org/keycloak/scim/model/group/GroupCoreModelSchema.java",
+     "ai_commits": 1,
+     "commits": 20,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "scim/model/src/main/java/org/keycloak/scim/model/user/UserCoreModelSchema.java",
+     "ai_commits": 1,
+     "commits": 20,
+     "tools": [
+      "Claude"
+     ]
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/authorization/policy/evaluation/DefaultPolicyEvaluator.java",
+     "ai_commits": 1,
+     "commits": 8,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/broker/provider/UserAuthenticationIdentityProvider.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/broker/provider/util/SimpleHttp.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/cluster/ClusterProvider.java",
+     "ai_commits": 1,
+     "commits": 3,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/events/Errors.java",
+     "ai_commits": 1,
+     "commits": 6,
+     "tools": [
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/http/simple/SimpleHttpResponse.java",
+     "ai_commits": 1,
+     "commits": 5,
+     "tools": [
+      "Claude",
+      "Copilot"
+     ]
+    },
+    {
+     "file": "server-spi-private/src/main/java/org/keycloak/models/Constants.java",
+     "ai_commits": 1,
+     "commits": 24,
+     "tools": [
+      "Copilot"
+     ]
+    }
+   ]
+  }
  }
 }
