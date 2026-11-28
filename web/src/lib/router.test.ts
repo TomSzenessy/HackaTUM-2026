@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parseRoute, routeToHash } from './router'
+import { parseRoute, routeToHash, sameAtlasLevel } from './router'
 
 describe('router', () => {
   it('defaults to the first repo atlas', () => {
@@ -59,5 +59,39 @@ describe('router', () => {
     expect(parseRoute('#/artemis/atlas/a%?evidence=bad')).toEqual({
       repo: 'artemis', name: 'atlas', moduleId: 'a%',
     })
+  })
+
+  it('round-trips the Layers parameters and ignores invalid ones', () => {
+    const route = {
+      repo: 'artemis', name: 'atlas', layout: 'layers', group: 'zone', findingsOnly: true,
+      domain: 'programming', links: true, cols: ['frontend', 'repository'],
+    } as const
+    const hash = routeToHash(route)
+    expect(hash).toBe('#/artemis/atlas?layout=layers&group=zone&findings=1&domain=programming&links=1&cols=frontend%2Crepository')
+    expect(parseRoute(hash)).toEqual(route)
+    expect(parseRoute('#/artemis/atlas?layout=bogus&group=nope&findings=0&links=1&cols=x')).toEqual({ repo: 'artemis', name: 'atlas' })
+  })
+
+  it('keeps links only together with a domain and defaults to no layout', () => {
+    expect(parseRoute('#/artemis/atlas?links=1')).toEqual({ repo: 'artemis', name: 'atlas' })
+    expect(parseRoute('#/artemis/atlas?layout=graph&zones=service')).toEqual({ repo: 'artemis', name: 'atlas', layout: 'graph', zones: ['service'] })
+    expect(routeToHash({ repo: 'artemis', name: 'atlas', links: true })).toBe('#/artemis/atlas')
+  })
+
+  it('carries the Evolution comparison commit and rejects anything that is not a sha', () => {
+    expect(parseRoute('#/calcom/evolution?base=AB12cd34')).toEqual({ repo: 'calcom', name: 'evolution', base: 'ab12cd34' })
+    expect(routeToHash({ repo: 'calcom', name: 'evolution', base: 'ab12cd34' })).toBe('#/calcom/evolution?base=ab12cd34')
+    expect(routeToHash({ repo: 'calcom', name: 'evolution' })).toBe('#/calcom/evolution')
+    expect(parseRoute('#/calcom/evolution?base=main;rm')).toEqual({ repo: 'calcom', name: 'evolution' })
+  })
+
+  it('keeps the scroll position only when a Layers control changes', () => {
+    const base = { repo: 'artemis', name: 'atlas' } as const
+    expect(sameAtlasLevel(base, { ...base, domain: 'core' })).toBe(true)
+    expect(sameAtlasLevel(base, { ...base, group: 'zone', findingsOnly: true })).toBe(true)
+    expect(sameAtlasLevel(base, { ...base, moduleId: 'java:core' })).toBe(false)
+    expect(sameAtlasLevel(base, { ...base, layout: 'graph' })).toBe(false)
+    expect(sameAtlasLevel(base, { repo: 'calcom', name: 'atlas' })).toBe(false)
+    expect(sameAtlasLevel(base, { repo: 'artemis', name: 'findings' })).toBe(false)
   })
 })

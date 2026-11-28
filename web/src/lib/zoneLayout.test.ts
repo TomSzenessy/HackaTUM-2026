@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphModule } from '../types'
 import { buildZones } from './atlas'
-import { layoutZones } from './zoneLayout'
+import { layoutZones, zoneHeadHeight } from './zoneLayout'
 
 const mod = (id: string, layer: GraphModule['layer']): GraphModule => ({
   id, name: id, full_name: id, layer, loc: 100, file_count: 1, fan_in: 0, fan_out: 0,
@@ -46,5 +46,18 @@ describe('layoutZones', () => {
   it('is deterministic', () => {
     const a = layoutZones(zones, ['frontend'], [], 1160)
     expect(layoutZones(zones, ['frontend'], [], 1160)).toEqual(a)
+  })
+
+  it('makes the zone header as tall as its summary text needs, so modules never start under it', () => {
+    expect(zoneHeadHeight('1 module', 220)).toBeLessThan(zoneHeadHeight('4 modules · 142k LOC · 3 findings', 190))
+    const frames = (width: number) => layoutZones(zones, ['repository'], [], width).zones.find((z) => z.layer === 'repository')!
+    for (const width of [1160, 700]) {
+      const frame = frames(width)
+      const head = zoneHeadHeight('4 modules · 400 LOC · 99 findings', frame.width)
+      expect(Math.min(...frame.modules.map((m) => m.y)) - frame.y).toBeGreaterThanOrEqual(head)
+    }
+    // A custom summary shrinks the header.
+    const short = layoutZones(zones, ['repository'], [], 1160, () => 'x').zones.find((z) => z.layer === 'repository')!
+    expect(short.height).toBeLessThanOrEqual(frames(1160).height)
   })
 })

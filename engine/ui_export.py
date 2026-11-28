@@ -30,7 +30,7 @@ from pydantic import BaseModel, Field
 from engine.filters import SourceFile, discover_source_files
 from engine.http_links import HTTP_SOURCE_DIRS, detect_http_links
 from engine.http_links import ui_edges as http_ui_edges
-from engine.models import ArchitectureReport, CodeSnippets, FileInspection, FileSymbol
+from engine.models import ArchitectureReport, CodeSnippets, FileInspection, FileSymbol, SnapshotDiff
 from engine.parser import parse_source_file
 from engine.zones import file_zone, module_zones, ui_layer
 
@@ -150,6 +150,49 @@ def _headline(overall: float, cycles: int, top_title: str | None) -> tuple[str, 
     if top_title:
         lede += f" Start with: {top_title}."
     return head, emphasis, lede
+
+
+def ui_snapshot_diff(d: SnapshotDiff | None) -> tuple[dict[str, Any], str, str, str, float]:
+    """Project the native snapshot diff into the web `SnapshotDiff` shape.
+
+    Returns (diff, classification, baseline_sha7, baseline_date, health_delta); shared by the static
+    bundle and the live compare (`engine.serve`).
+    """
+    if d is not None:
+        classification = _CLASSIFICATION.get(d.classification, "mixed")
+        diff = {
+            "classification": classification,
+            "summary": d.summary,
+            "verdict_headline": _CLASSIFICATION_LABEL[classification] + ".",
+            "verdict_note": (
+                f"{d.new_cycles} new and {d.resolved_cycles} resolved cycle groups, "
+                f"{d.new_violations} new and {d.resolved_violations} resolved boundary violations, "
+                f"health {d.health_delta:+.1f}, churn {d.churn_delta_pct:+.1f}%."
+            ),
+            "new_cycles": [], "resolved_cycles": [],
+            "emerging_hotspots": [
+                {"file_path": s.target, "module": "", "hotspot_score": min(99, round(abs(s.delta_pct))),
+                 "churn_growth": f"{s.metric} {s.before:g} → {s.after:g}", "note": s.interpretation}
+                for s in d.hotspot_shifts if s.after > s.before
+            ],
+            "new_layer_violations": [],
+            "healthy_refactors": [
+                {"module": s.target, "loc_delta": f"{s.metric} {s.before:g} → {s.after:g}",
+                 "coupling_delta": f"{s.delta_pct:+.1f}%", "note": s.interpretation}
+                for s in d.hotspot_shifts if s.after <= s.before
+            ],
+        }
+        found = re.search(r"\d{4}-\d{2}-\d{2}", d.baseline_label)
+        return diff, classification, d.baseline_sha[:7], (found.group(0) if found else ""), d.health_delta
+    diff = {
+        "classification": "mixed",
+        "summary": "No baseline snapshot was analysed for this run.",
+        "verdict_headline": "No baseline yet.",
+        "verdict_note": "Run the engine with --baseline-date 2025-03-01 to compare against the pre-AI snapshot.",
+        "new_cycles": [], "resolved_cycles": [], "emerging_hotspots": [],
+        "new_layer_violations": [], "healthy_refactors": [],
+    }
+    return diff, "mixed", "", "", 0.0
 
 
 def _apply_ai_evidence(diff: dict[str, Any], report: ArchitectureReport, module_of_file: dict[str, str]) -> None:
@@ -422,45 +465,7 @@ def build_ui_bundle(
         http_stats = links.stats()
 
     # --- snapshot diff ---
-    d = report.snapshot_diff
-    if d is not None:
-        classification = _CLASSIFICATION.get(d.classification, "mixed")
-        diff = {
-            "classification": classification,
-            "summary": d.summary,
-            "verdict_headline": _CLASSIFICATION_LABEL[classification] + ".",
-            "verdict_note": (
-                f"{d.new_cycles} new and {d.resolved_cycles} resolved cycle groups, "
-                f"{d.new_violations} new and {d.resolved_violations} resolved boundary violations, "
-                f"health {d.health_delta:+.1f}, churn {d.churn_delta_pct:+.1f}%."
-            ),
-            "new_cycles": [], "resolved_cycles": [],
-            "emerging_hotspots": [
-                {"file_path": s.target, "module": "", "hotspot_score": min(99, round(abs(s.delta_pct))),
-                 "churn_growth": f"{s.metric} {s.before:g} → {s.after:g}", "note": s.interpretation}
-                for s in d.hotspot_shifts if s.after > s.before
-            ],
-            "new_layer_violations": [],
-            "healthy_refactors": [
-                {"module": s.target, "loc_delta": f"{s.metric} {s.before:g} → {s.after:g}",
-                 "coupling_delta": f"{s.delta_pct:+.1f}%", "note": s.interpretation}
-                for s in d.hotspot_shifts if s.after <= s.before
-            ],
-        }
-        found = re.search(r"\d{4}-\d{2}-\d{2}", d.baseline_label)
-        baseline_sha, baseline_label = d.baseline_sha[:7], (found.group(0) if found else "")
-        health_delta = d.health_delta
-    else:
-        classification = "mixed"
-        diff = {
-            "classification": "mixed",
-            "summary": "No baseline snapshot was analysed for this run.",
-            "verdict_headline": "No baseline yet.",
-            "verdict_note": "Run the engine with --baseline-date 2025-03-01 to compare against the pre-AI snapshot.",
-            "new_cycles": [], "resolved_cycles": [], "emerging_hotspots": [],
-            "new_layer_violations": [], "healthy_refactors": [],
-        }
-        baseline_sha, baseline_label, health_delta = "", "", 0.0
+    diff, classification, baseline_sha, baseline_label, health_delta = ui_snapshot_diff(report.snapshot_diff)
 
     _apply_ai_evidence(diff, report, module_of_file)
 

@@ -6,14 +6,8 @@ import {
   LayersIcon,
   SparkIcon,
 } from '../components/Icons'
-import { CategoryTag, RankingRule, SeverityMark } from '../components/Primitives'
-import {
-  categoryShort,
-  cn,
-  formatDate,
-  pluralize,
-  severityLabels,
-} from '../lib/format'
+import { SeverityMark } from '../components/Primitives'
+import { categoryShort, cn, formatDate } from '../lib/format'
 
 interface FindingsPageProps {
   bundle: RepoBundle
@@ -32,10 +26,6 @@ const categoryGlyphs = {
 export function FindingsPage({ bundle, navigate }: FindingsPageProps) {
   const { report, summary } = bundle
   const { findings, meta } = report
-  const severityCounts = findings.reduce<Record<string, number>>((counts, finding) => {
-    counts[finding.severity] = (counts[finding.severity] ?? 0) + 1
-    return counts
-  }, {})
 
   return (
     <main className="page findings-page">
@@ -48,43 +38,9 @@ export function FindingsPage({ bundle, navigate }: FindingsPageProps) {
             {formatDate(meta.current_date)}
           </span>
         </div>
-        <div className="index-head__main">
-          <div className="index-head__copy">
-            <h1>
-              What deserves <em>attention.</em>
-            </h1>
-            <p>
-              Ten investigations, ranked deterministically. Every architectural claim
-              resolves to a module, an edge, and an exact line of source.
-            </p>
-          </div>
-          <div className="index-head__aside">
-            <div className="index-head__count">
-              <span>{String(findings.length).padStart(2, '0')}</span>
-              <span className="eyebrow">Open findings</span>
-            </div>
-            <div className="severity-strip" aria-label="Findings ordered by rank and severity">
-              {findings.map((finding) => (
-                <span
-                  key={finding.id}
-                  className={cn('severity-strip__cell', `is-${finding.severity}`)}
-                  title={`${String(finding.rank).padStart(2, '0')} · ${severityLabels[finding.severity]}`}
-                />
-              ))}
-            </div>
-            <div className="severity-distribution" aria-label="Finding severity distribution">
-              {(['critical', 'high', 'medium'] as const).map((severity) => (
-                <div className="severity-distribution__row" key={severity}>
-                  <SeverityMark severity={severity} />
-                  <span className="severity-distribution__count">
-                    {String(severityCounts[severity] ?? 0).padStart(2, '0')}
-                  </span>
-                </div>
-              ))}
-            </div>
-            <RankingRule />
-          </div>
-        </div>
+        <h1>
+          What deserves <em>attention.</em>
+        </h1>
       </header>
 
       <section className="docket" aria-label="Findings ranked by priority">
@@ -125,17 +81,8 @@ export function FindingsPage({ bundle, navigate }: FindingsPageProps) {
                         <Glyph size={13} />
                         {categoryShort[finding.category]}
                       </span>
-                      <span className="docket-row__sep">/</span>
-                      <span>{pluralize(finding.affected_node_ids.length, 'node')} traced</span>
-                      <span className="docket-row__sep">/</span>
-                      <span>{severityLabels[finding.severity]}</span>
                     </span>
                     <span className="docket-row__title">{finding.title}</span>
-                    <span className="docket-row__fact">
-                      {finding.deterministic_facts[0]}
-                      <span className="docket-row__sep">·</span>
-                      {finding.deterministic_facts[1]}
-                    </span>
                   </span>
 
                   <span className="docket-row__impact">

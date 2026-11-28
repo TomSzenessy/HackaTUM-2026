@@ -9,6 +9,7 @@ import '@fontsource/geist-mono/latin-400.css'
 import '@fontsource/geist-mono/latin-500.css'
 import './styles.css'
 import './atlas.css'
+import './evolution.css'
 import App from './App'
 
 createRoot(document.getElementById('root')!).render(

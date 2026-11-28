@@ -126,6 +126,35 @@ export function edgeLabel(edge: Pick<FlowEdge, 'tone' | 'weight'>): string {
   return `${n} ${edge.weight === 1 ? 'import' : 'imports'}`
 }
 
+// ---- label placement -----------------------------------------------------------------
+
+export interface LabelBox { id: string; x: number; y: number; w: number; h: number }
+
+/** Width of an edge label in px, from its text (mono 11 px plus padding). */
+export const labelWidth = (text: string) => text.length * 6.4 + 14
+
+/**
+ * Moves labels down until none overlaps another (centre coordinates). Labels are placed in
+ * reading order, so the result is deterministic and a label never jumps over a neighbour.
+ */
+export function spreadLabels(labels: LabelBox[], gap = 3): Map<string, { x: number; y: number }> {
+  const placed: LabelBox[] = []
+  const result = new Map<string, { x: number; y: number }>()
+  const sorted = [...labels].sort((a, b) => a.y - b.y || a.x - b.x || a.id.localeCompare(b.id))
+  for (const label of sorted) {
+    let y = label.y
+    for (let guard = 0; guard < 40; guard += 1) {
+      const hit = placed.find((other) =>
+        Math.abs(label.x - other.x) < (label.w + other.w) / 2 && Math.abs(y - other.y) < (label.h + other.h) / 2 + gap)
+      if (!hit) break
+      y = hit.y + (hit.h + label.h) / 2 + gap
+    }
+    placed.push({ ...label, y })
+    result.set(label.id, { x: label.x, y })
+  }
+  return result
+}
+
 // ---- geometry ------------------------------------------------------------------------
 
 export interface EdgeBox {

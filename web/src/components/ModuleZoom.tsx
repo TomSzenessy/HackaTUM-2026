@@ -9,7 +9,9 @@ import { EdgeLayer, type DrawnEdge } from './EdgeLayer'
 
 /** More clusters than this: show cluster nodes first, files only after zooming into one. */
 export const CLUSTER_NODE_LIMIT = 8
-const STUB_LIMIT = 8
+const SUMMARY_SHOWN = 3
+/** Files from this score on carry the hotspot tag. */
+const HOTSPOT_TAG = 70
 const FRAME_HEAD = 34
 const FRAME_PAD = 10
 const MORE_ID = '__more'
@@ -23,6 +25,8 @@ interface ModuleZoomProps {
   selectedFileId?: string | null
   focusNodeIds?: string[]
   focusEdgeIds?: string[]
+  /** Findings per file id, for the badge on file nodes. */
+  fileFindings?: Map<string, number>
   onSelectFile: (fileId: string) => void
   onOpenCluster: (clusterId: string) => void
   onOpenModule: (moduleId: string) => void
@@ -47,7 +51,7 @@ function fileSize(file: GraphFile, maxLoc: number, zoom = 1) {
  * cluster frames, sized by LOC, with import arrows and the module's outside links as stubs.
  */
 export function ModuleZoom({
-  module, modules, files, edges, clusterId, selectedFileId, focusNodeIds, focusEdgeIds,
+  module, modules, files, edges, clusterId, selectedFileId, focusNodeIds, focusEdgeIds, fileFindings,
   onSelectFile, onOpenCluster, onOpenModule,
 }: ModuleZoomProps) {
   const [canvasRef, size] = useElementSize<HTMLDivElement>()
@@ -85,7 +89,7 @@ export function ModuleZoom({
       const flows = aggregateEdges(importEdges, (id) => (visibleIds.has(id) ? id : null))
       const layout = layeredLayout(nodes, flows.map((f) => ({ source: f.source, target: f.target, weight: f.weight })), { flow, nodeGap: 16, rankGap: 60, padding: pad, maxCross: crossLimit })
       const boxes: EdgeBox[] = layout.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, rank: n.rank }))
-      return { kind: 'files' as const, boxes, flows, width: layout.width, height: layout.height, frames: [] as FrameBox[] }
+      return { kind: 'files' as const, boxes, routeBoxes: boxes, clusterFlows: [] as FlowEdge[], fileFlows: flows, width: layout.width, height: layout.height, frames: [] as FrameBox[] }
     }
 
     if (mode === 'clusters') {
@@ -93,7 +97,7 @@ export function ModuleZoom({
       const flows = aggregateEdges(importEdges, (id) => clusterOfFile.get(id) ?? null)
       const layout = layeredLayout(nodes, flows.map((f) => ({ source: f.source, target: f.target, weight: f.weight })), { flow, nodeGap: 18, rankGap: 64, padding: pad, maxCross: crossLimit })
       const boxes: EdgeBox[] = layout.nodes.map((n) => ({ id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, rank: n.rank }))
-      return { kind: 'clusters' as const, boxes, flows, width: layout.width, height: layout.height, frames: [] as FrameBox[] }
+      return { kind: 'clusters' as const, boxes, routeBoxes: boxes, clusterFlows: flows, fileFlows: [] as FlowEdge[], width: layout.width, height: layout.height, frames: [] as FrameBox[] }
     }
 
     // Frames: every cluster is a titled frame holding its files; frames are laid out layered.
@@ -123,24 +127,39 @@ export function ModuleZoom({
         boxes.push({ id: item.id, x: at.x + FRAME_PAD + item.x, y: at.y + FRAME_HEAD + item.y, width: item.width, height: item.height, rank: at.rank })
       }
     }
-    const flows = aggregateEdges(importEdges, (id) => (fileIds.has(id) ? id : null))
-    return { kind: 'frames' as const, boxes, flows, width: layout.width, height: layout.height, frames }
+    // One arrow per pair of clusters (the frames are boxes too); file arrows only for the active file.
+    const routeBoxes = [
+      ...boxes,
+      ...frames.filter((frame) => !frame.more).map((frame) => ({ id: frame.id, x: frame.x, y: frame.y, width: frame.width, height: frame.height, rank: frame.rank })),
+    ]
+    const fileFlows = aggregateEdges(importEdges, (id) => (fileIds.has(id) ? id : null))
+    return { kind: 'frames' as const, boxes, routeBoxes, clusterFlows, fileFlows, width: layout.width, height: layout.height, frames }
   }, [width, flow, mode, cluster, moduleFiles, clusters, clusterOfFile, fileIds, edges, maxLoc, missing])
 
+  const activeId = hoveredNode ?? selectedFileId ?? null
+
+  // One arrow per pair of clusters; arrows between files only for the hovered, focused or
+  // selected file (and the arrows a finding is about).
   const drawn = useMemo<DrawnEdge[]>(() => {
     if (!scene) return []
-    const geometry = new Map(routeEdges(scene.boxes, scene.flows.map((f) => ({ id: f.id, source: f.source, target: f.target })), { flow }).map((g) => [g.id, g]))
-    return scene.flows.flatMap((f) => (geometry.has(f.id) ? [{ flow: f, geometry: geometry.get(f.id)! }] : []))
-  }, [scene, flow])
+    const visible = [
+      ...scene.clusterFlows,
+      ...scene.fileFlows.filter((f) => f.source === activeId || f.target === activeId || f.members.some((id) => focusEdges.has(id))),
+    ]
+    const geometry = new Map(routeEdges(scene.routeBoxes, visible.map((f) => ({ id: f.id, source: f.source, target: f.target })), { flow }).map((g) => [g.id, g]))
+    return visible.flatMap((f) => (geometry.has(f.id) ? [{ flow: f, geometry: geometry.get(f.id)! }] : []))
+  }, [scene, flow, activeId, focusEdges])
 
-  const flagged = useMemo(() => new Set(drawn.flatMap(({ flow: f }) => (f.tone === 'cycle' || f.tone === 'layer' ? [f.source, f.target] : []))), [drawn])
   const boxById = useMemo(() => new Map((scene?.boxes ?? []).map((box) => [box.id, box])), [scene])
   const fileById = useMemo(() => new Map(moduleFiles.map((file) => [file.id, file])), [moduleFiles])
   const scale = scene && width ? Math.min(1, width / scene.width) : 1
 
   // Outside links as stubs: other modules (module-level edges) and, inside a cluster, sibling clusters.
   const stubs = useMemo(() => {
-    const names = new Map(modules.map((m) => [m.id, m.name]))
+    const nameCount = new Map<string, number>()
+    for (const m of modules) nameCount.set(m.name, (nameCount.get(m.name) ?? 0) + 1)
+    // A name that exists in several zones is shown with its id (web:programming, java:programming).
+    const names = new Map(modules.map((m) => [m.id, (nameCount.get(m.name) ?? 0) > 1 ? m.id : m.name]))
     const incoming = new Map<string, Stub>()
     const outgoing = new Map<string, Stub>()
     const add = (map: Map<string, Stub>, neighbor: string, http: boolean, weight: number, stub: Stub['target'], label: string) => {
@@ -172,38 +191,12 @@ export function ModuleZoom({
     return { incoming: rank(incoming), outgoing: rank(outgoing) }
   }, [edges, modules, module.id, cluster, clusters, clusterOfFile, fileIds])
 
-  const activeId = hoveredNode ?? selectedFileId ?? null
   const info = layerLabels[module.layer]
   const open = (stub: Stub) => {
     if (!stub.target) return
     if (stub.target.kind === 'module') onOpenModule(stub.target.id)
     else onOpenCluster(stub.target.id)
   }
-
-  const renderStubs = (list: Stub[], direction: 'in' | 'out') => (
-    <div className={cn('mz__stubs', `mz__stubs--${direction}`)} aria-label={direction === 'in' ? 'Used by' : 'Depends on'}>
-      <span className="mz__stubs-title">{direction === 'in' ? 'Used by' : 'Depends on'}</span>
-      {list.length === 0 && <span className="mz__stub-empty">nothing outside</span>}
-      {list.slice(0, STUB_LIMIT).map((stub) => (
-        <button
-          type="button"
-          key={stub.key}
-          className={cn('edge-stub', stub.http && 'is-http')}
-          data-direction={direction}
-          data-nav
-          data-stub={stub.target?.id}
-          title={`${stub.label}: ${stub.count} ${stub.http ? 'HTTP calls' : 'imports'}`}
-          aria-label={`${direction === 'in' ? 'Used by' : 'Depends on'} ${stub.label}: ${stub.count} ${stub.http ? 'HTTP calls' : 'imports'}. Zoom to ${stub.label}.`}
-          onClick={() => open(stub)}
-        >
-          <span className="edge-stub__glyph" aria-hidden="true" />
-          <span className="edge-stub__label">{stub.label}</span>
-          <span className="edge-stub__count">{stub.http ? 'HTTP ' : ''}{compactNumber(stub.count)}</span>
-        </button>
-      ))}
-      {list.length > STUB_LIMIT && <span className="mz__stub-empty">+{list.length - STUB_LIMIT} more</span>}
-    </div>
-  )
 
   const levelTitle = cluster ? `${cluster.label}` : module.name
 
@@ -217,11 +210,16 @@ export function ModuleZoom({
           {cluster ? `${cluster.files.length} files` : mode === 'clusters' ? `${clusters.length} clusters` : `${moduleFiles.length} of ${formatNumber(module.file_count)} files shown`}
           <span aria-hidden="true"> · </span>{formatNumber(module.loc)} LOC
           <span aria-hidden="true"> · </span>health {module.health_score}
+          {mode !== 'clusters' && <><span aria-hidden="true"> · </span>hover a file to see its links</>}
         </span>
       </header>
 
+      <div className="mz__links" aria-label="Links of this module">
+        <LinkLine label="Called by" list={stubs.incoming} onOpen={open} />
+        <LinkLine label="Calls" list={stubs.outgoing} onOpen={open} />
+      </div>
+
       <div className="mz__body">
-        {renderStubs(stubs.incoming, 'in')}
         <div className="mz__canvas" ref={canvasRef} style={{ height: scene ? scene.height * scale : 320 }}>
           {scene && (
             <div className="mz__inner" style={{ width: scene.width, height: scene.height, transform: scale < 1 ? `scale(${scale})` : undefined }}
@@ -303,13 +301,13 @@ export function ModuleZoom({
                 const connected = activeId != null && activeId !== file.id &&
                   drawn.some(({ flow: f }) => (f.source === activeId && f.target === file.id) || (f.target === activeId && f.source === file.id))
                 const dimmed = activeId != null && activeId !== file.id && !connected && !focusNodes.has(file.id)
-                const hot = file.hotspot_score >= 60
-                const severe = file.hotspot_score >= 75
+                const hot = file.hotspot_score >= HOTSPOT_TAG
+                const findingCount = fileFindings?.get(file.id) ?? 0
                 return (
                   <button
                     type="button"
                     key={file.id}
-                    className={cn('file-node', selected && 'is-selected', dimmed && 'is-dimmed', focusNodes.has(file.id) && 'is-focused', severe && 'is-hot')}
+                    className={cn('file-node', selected && 'is-selected', dimmed && 'is-dimmed', focusNodes.has(file.id) && 'is-focused', hot && 'is-hot')}
                     data-layer={module.layer}
                     data-file-id={file.id}
                     data-cluster-id={clusterOfFile.get(file.id)}
@@ -323,14 +321,13 @@ export function ModuleZoom({
                     onFocus={() => setHoveredNode(file.id)}
                     onBlur={() => setHoveredNode(null)}
                     onClick={() => onSelectFile(file.id)}
-                    aria-label={`${basename(file.path)}: ${formatNumber(file.loc)} lines, hotspot ${file.hotspot_score}${flagged.has(file.id) ? ', in a cycle or layer break' : ''}. Zoom into this file.`}
+                    aria-label={`${basename(file.path)}: ${formatNumber(file.loc)} lines, hotspot ${file.hotspot_score}${findingCount ? `, ${findingCount} ${findingCount === 1 ? 'finding' : 'findings'}` : ''}. Zoom into this file.`}
                   >
                     <span className="file-node__name">{basename(file.path)}</span>
                     <span className="file-node__meta">
-                      <span className={cn('health-dot', healthTone(100 - file.hotspot_score))} />
                       {compactNumber(file.loc)} LOC
-                      {hot && <span className={cn('file-node__hot', severe && 'is-severe')} title={`Hotspot score ${file.hotspot_score}`}>H{file.hotspot_score}</span>}
-                      {flagged.has(file.id) && <span className="file-node__flag" title="In a dependency cycle or layer break">⚠</span>}
+                      {hot && <span className="file-node__hot" title={`Hotspot score ${file.hotspot_score}`}>H{file.hotspot_score}</span>}
+                      {findingCount > 0 && <span className="file-node__flag" title={`${findingCount} ${findingCount === 1 ? 'finding' : 'findings'}`}><span aria-hidden="true">⚠</span> {findingCount}</span>}
                     </span>
                   </button>
                 )
@@ -339,7 +336,6 @@ export function ModuleZoom({
           )}
           {!moduleFiles.length && <p className="mz__empty">No files are included for this module in the bundle.</p>}
         </div>
-        {renderStubs(stubs.outgoing, 'out')}
       </div>
     </div>
   )
@@ -356,4 +352,41 @@ interface FrameBox {
   width: number
   height: number
   rank: number
+}
+
+/** "Called by: web:programming (214 HTTP) · course (51) · +3": the top three zoom to the neighbour. */
+function LinkLine({ label, list, onOpen }: { label: string; list: Stub[]; onOpen: (stub: Stub) => void }) {
+  const [all, setAll] = useState(false)
+  const shown = all ? list : list.slice(0, SUMMARY_SHOWN)
+  const rest = list.length - SUMMARY_SHOWN
+  return (
+    <p className="mz-line">
+      <span className="mz-line__label">{label}:</span>
+      {list.length === 0 && <span className="mz-line__none">nothing outside</span>}
+      {shown.map((stub, index) => (
+        <span key={stub.key} className="mz-line__item">
+          {index > 0 && <span className="mz-line__sep" aria-hidden="true"> · </span>}
+          <button
+            type="button"
+            className="mz-link"
+            data-nav
+            data-stub={stub.target?.id}
+            title={`${stub.label}: ${stub.count} ${stub.http ? 'HTTP calls' : 'imports'}`}
+            aria-label={`${label} ${stub.label}: ${stub.count} ${stub.http ? 'HTTP calls' : 'imports'}. Zoom to ${stub.label}.`}
+            onClick={() => onOpen(stub)}
+          >
+            {stub.label} <span className="mz-link__count">({compactNumber(stub.count)}{stub.http ? ' HTTP' : ''})</span>
+          </button>
+        </span>
+      ))}
+      {rest > 0 && (
+        <span className="mz-line__item">
+          <span className="mz-line__sep" aria-hidden="true"> · </span>
+          <button type="button" className="mz-more" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? 'fewer' : `+${rest}`}
+          </button>
+        </span>
+      )}
+    </p>
+  )
 }

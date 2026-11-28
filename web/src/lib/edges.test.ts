@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GraphEdge } from '../types'
 import type { Layer } from '../types'
-import { aggregateEdges, edgeLabel, edgeTone, routeEdges, zoneEndpoint, zoneMapEndpoint } from './edges'
+import { aggregateEdges, edgeLabel, edgeTone, labelWidth, routeEdges, spreadLabels, zoneEndpoint, zoneMapEndpoint } from './edges'
 
 function edge(source: string, target: string, over: Partial<GraphEdge> = {}): GraphEdge {
   return {
@@ -136,5 +136,27 @@ describe('routeEdges', () => {
     const out = routeEdges(stacked, [{ id: 'e', source: 'a', target: 'b' }, { id: 'x', source: 'a', target: 'zz' }], { flow: 'y' })
     expect(out).toHaveLength(1)
     expect(out[0].path.startsWith('M 90.0 60.0')).toBe(true)
+  })
+})
+
+describe('spreadLabels', () => {
+  const box = (id: string, x: number, y: number) => ({ id, x, y, w: labelWidth('HTTP · 12 calls'), h: 20 })
+
+  it('moves overlapping labels apart in reading order and leaves clear ones alone', () => {
+    const placed = spreadLabels([box('a', 100, 50), box('b', 110, 54), box('c', 400, 50)])
+    expect(placed.get('a')).toEqual({ x: 100, y: 50 })
+    expect(placed.get('c')).toEqual({ x: 400, y: 50 })
+    expect(placed.get('b')!.y).toBeGreaterThanOrEqual(50 + 20)
+  })
+
+  it('leaves no pair of labels overlapping, whatever their start', () => {
+    const labels = Array.from({ length: 8 }, (_, i) => box(`l${i}`, 100 + i * 5, 60))
+    const placed = [...spreadLabels(labels)].map(([id, p]) => ({ id, ...p, w: labels[0].w, h: 20 }))
+    for (let i = 0; i < placed.length; i += 1) {
+      for (let j = i + 1; j < placed.length; j += 1) {
+        const overlap = Math.abs(placed[i].x - placed[j].x) < labels[0].w && Math.abs(placed[i].y - placed[j].y) < 20
+        expect(overlap, `${placed[i].id}/${placed[j].id}`).toBe(false)
+      }
+    }
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Layer, Route, RouteName } from '../types'
 import { layerOrder } from './format'
 
@@ -45,6 +45,16 @@ export function parseRoute(hash = window.location.hash): Route {
     if (zones.length) route.zones = zones
     const cluster = params.get('cluster')
     if (cluster && route.moduleId) route.cluster = cluster
+    const layout = params.get('layout')
+    if (layout === 'layers' || layout === 'graph') route.layout = layout
+    const group = params.get('group')
+    if (group === 'domain' || group === 'zone') route.group = group
+    if (params.get('findings') === '1') route.findingsOnly = true
+    const domain = params.get('domain')
+    if (domain) route.domain = domain
+    if (domain && params.get('links') === '1') route.links = true
+    const cols = parseZones(params.get('cols'))
+    if (cols.length) route.cols = cols
     if (findingId && evidence && /^\d+$/.test(evidence) && Number.isSafeInteger(Number(evidence))) {
       route.evidenceIndex = Number(evidence)
     }
@@ -53,6 +63,11 @@ export function parseRoute(hash = window.location.hash): Route {
 
   if (section === 'files' && rest) {
     return { repo, name: 'files', fileId: decodeId(rest) }
+  }
+
+  if (section === 'evolution') {
+    const base = new URLSearchParams(query).get('base')
+    return base && /^[0-9a-f]{4,64}$/i.test(base) ? { repo, name: 'evolution', base: base.toLowerCase() } : { repo, name: 'evolution' }
   }
 
   // The Overview page is gone; old links and unknown sections land on the Atlas.
@@ -76,13 +91,29 @@ export function routeToHash(route: Route): string {
       params.set('zones', layerOrder.filter((layer) => route.zones?.includes(layer)).join(','))
     }
     if (route.cluster && route.moduleId) params.set('cluster', route.cluster)
+    if (route.layout) params.set('layout', route.layout)
+    if (route.group) params.set('group', route.group)
+    if (route.findingsOnly) params.set('findings', '1')
+    if (route.domain) params.set('domain', route.domain)
+    if (route.domain && route.links) params.set('links', '1')
+    if (route.cols?.length) {
+      params.set('cols', layerOrder.filter((layer) => route.cols?.includes(layer)).join(','))
+    }
     const modulePath = route.moduleId ? `/${encodeURIComponent(route.moduleId)}` : ''
     return `#/${route.repo}/atlas${modulePath}${params.size ? `?${params}` : ''}`
   }
   if (route.name === 'files' && route.fileId) {
     return `#/${route.repo}/files/${encodeURIComponent(route.fileId)}`
   }
+  if (route.name === 'evolution' && route.base) return `#/${route.repo}/evolution?base=${route.base}`
   return `#/${route.repo}/${route.name}`
+}
+
+/** Changing only a control of the Layers view (domain, group, columns, ...) keeps the scroll position. */
+export function sameAtlasLevel(a: Route, b: Route): boolean {
+  return a.name === 'atlas' && b.name === 'atlas' && a.repo === b.repo &&
+    a.moduleId === b.moduleId && a.fileId === b.fileId && a.cluster === b.cluster &&
+    a.symbolId === b.symbolId && a.findingId === b.findingId && a.layout === b.layout
 }
 
 export function useRoute(): {
@@ -90,11 +121,14 @@ export function useRoute(): {
   navigate: (next: Route, options?: { replace?: boolean }) => void
 } {
   const [route, setRoute] = useState<Route>(() => parseRoute())
+  const current = useRef(route)
+  current.current = route
 
   useEffect(() => {
     const onChange = () => {
-      setRoute(parseRoute())
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+      const next = parseRoute()
+      if (!sameAtlasLevel(current.current, next)) window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+      setRoute(next)
     }
     window.addEventListener('hashchange', onChange)
     return () => window.removeEventListener('hashchange', onChange)
@@ -115,7 +149,7 @@ export function useRoute(): {
     if (options?.replace) {
       window.history.replaceState(null, '', hash)
       setRoute(next)
-      window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
+      if (!sameAtlasLevel(current.current, next)) window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
     } else {
       window.location.hash = hash
     }

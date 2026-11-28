@@ -128,6 +128,50 @@ The probe runs the deterministic pipeline only (no LLM, no embeddings).
 | `search` | `--db PATH` (required), `--query TEXT` (required), `--entity-type {class,method,commit_cluster}` (default `class`), `--snapshot LABEL` (default `HEAD`), `--top-k N` (default `5`), `--backend` (default `local-st`), `--model NAME` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`) | Embeds the query and ranks stored vectors by DuckDB `list_cosine_similarity`. |
 | `test-live` | `--backend` (default `local-st`), `--model` (default `google/embeddinggemma-2`), `--url URL`, `--truncate-dim N` (default `256`), `--db PATH` (optional persistent database) | Strict live check (no silent fallback): embeds three sample texts, prints their cosine similarities, then runs the pipeline on a synthetic Java repository in a temporary directory and writes the vectors to DuckDB (`--db` keeps the database). |
 
+### `python -m engine.serve` (live compare for the Evolution page, #44; `engine/serve.py`)
+
+```bash
+.venv/bin/python -m engine.serve --repo artemis=/path/to/Artemis --repo calcom=... --repo keycloak=... [--port 8765] [--data web/public/data]
+```
+
+Standard library only (`http.server`). Binds `127.0.0.1` and refuses every other host. CORS allows only
+`http://localhost:*` and `http://127.0.0.1:*`; a request with another `Origin` or a non-local `Host` header gets `403`
+(no foreign page or rebinding name can start an analysis). The web dev server proxies `/api` here.
+
+| Endpoint | Answer |
+|---|---|
+| `GET /api/health` | `{"ok": true, "repos": [slug, ...]}` |
+| `GET /api/<slug>/commits` | `{"current": {sha, date, subject}, "commits": [{sha, date, subject, label}]}`. `current` is the bundle's `meta.current_commit_sha`; `commits` are the last first-parent commit of each of the 8 calendar quarters (UTC) before it (label `2026 Q3`) plus the bundle's baseline (label `baseline`), newest first. No author data. |
+| `POST /api/<slug>/compare` `{"base": "<40-hex sha>"}` | `202` `{job, status, stage, elapsed_sec}`; `status: "done"` with `result` at once when cached. Only a sha from that repo's commit list is accepted (`400` otherwise, and the string never reaches `git` unless it matched the list). The same comparison already in flight returns the same job. |
+| `GET /api/jobs/<id>` | `{job, status: queued\|running\|done\|error, stage, elapsed_sec, result?, error?}` |
+
+`result` = `{base: {sha, date, health_scores}, current: {sha, date, health_scores}, snapshot_diff, counts, current_check}`.
+`health_scores` carries the web `HealthScores` fields (`current` also the deltas against the base). `snapshot_diff` is the web
+`SnapshotDiff` shape, projected by `ui_export.ui_snapshot_diff` (the same function the static bundle uses; its cycle and
+violation lists stay empty, the exact numbers are in `counts`). `current_check` states whether the recomputed current health
+equals the bundle's `health_scores.overall_score`.
+
+Clones: each `--repo` is a checkout of the public upstream at the bundle's pinned SHA (URLs and SHAs in
+`THIRD_PARTY_NOTICES.md`). Blob-less partial clones keep the disk small; `compute_snapshot_diff` fetches the blobs of the
+compared commit on demand:
+
+```bash
+git clone --filter=blob:none --no-checkout https://github.com/ls1intum/Artemis.git clones/artemis
+git -C clones/artemis checkout --detach d8fc4519563de28366e80edd77d2020a2c7a5157
+```
+
+In a blob-less clone `git log --numstat` would fetch each blob lazily, one round trip per commit (about 10 minutes, and
+`git_forensics` times out at 300 s and silently zeroes churn), so the job first fetches the blobs of the last 2000 commits in one
+batched request (`prefetch_history_blobs`; a no-op in a full clone). Measured on the Artemis clone: first compare about 2 min
+(current analysed, then base), a further base about 40 s, a cached repeat instantly.
+
+`/commits` and `/compare` answer `409` when the clone's `HEAD` is not `meta.current_commit_sha`. The first compare per repo
+runs the deterministic pipeline (no LLM, no embeddings) on the clone to get the native report `compute_snapshot_diff` needs
+and caches it by sha under `.cache/checkgpt/native/<slug>/`; each result is cached under
+`.cache/checkgpt/compare/<slug>/<base-sha>.json` (both below `CHECKGPT_CACHE_DIR` when set; a cached result whose current sha
+no longer matches the bundle is ignored). A recomputed current health that differs from the bundle's makes the job fail
+(and is not cached) instead of comparing against a skewed baseline. One analysis runs at a time per clone; later jobs wait as `queued`.
+
 ## Module map
 
 | Module | Responsibility |
@@ -137,7 +181,7 @@ The probe runs the deterministic pipeline only (no LLM, no embeddings).
 | `validate_history.py` | Predictive validation (#9): runs the detector on a snapshot before `--before` (default 2025-03-01) and checks each ranked finding against HEAD (cut edges / import edges gone, file gone, or cyclomatic complexity down ≥ 20%), with the resolving commit (`git log -S` for imports, largest deletion for files); compares the top 10 with ranks 11–50 as a control. |
 | `rule_rediscovery.py` | Rule rediscovery (#11): infers each module's de facto public surface from where other modules' imports land (subpackages with ≥ 5% of incoming imports), compares it with declared module-API rules (agreement, share of imports inside the declared surface), and lists undeclared modules whose internals (service, repository, web, …) are imported from outside as candidate rules (`python -m engine.rule_rediscovery --repo <path>`). |
 | `stability.py` | Ranking-stability probe (#17): reruns the deterministic pipeline with several `--max-commits` values and reports the Jaccard similarity of the top-K finding sets (`python -m engine.stability --repo <path>`). |
-| `ui_export.py` | Projects a native report into the web bundle (`web/src/types.ts`): caps the module plate at 28 (folding the rest per layer), labels each kept module with its zone (`zones.py`), adds the `http_call` edges and `meta.http_links` of `http_links.py` when `--repo-root` is given, keeps key files per module plus every cited file, normalises impact and hotspot scores to 0–100, precomputes each shipped file's blast radius (transitive dependents and their modules) on the full file graph, exports DuckDB-backed `file_inspections` for shipped files (#32), and writes `repositories.json` (rows validated by `RepoManifestEntry`). |
+| `ui_export.py` | Projects a native report into the web bundle (`web/src/types.ts`; `ui_snapshot_diff` is the shared diff projection): caps the module plate at 28 (folding the rest per layer), labels each kept module with its zone (`zones.py`), adds the `http_call` edges and `meta.http_links` of `http_links.py` when `--repo-root` is given, keeps key files per module plus every cited file, normalises impact and hotspot scores to 0–100, precomputes each shipped file's blast radius (transitive dependents and their modules) on the full file graph, exports DuckDB-backed `file_inspections` for shipped files (#32), and writes `repositories.json` (rows validated by `RepoManifestEntry`). |
 | `zones.py` | Architecture zones (#41), the four areas of the Atlas, stored in the UI `layer` field: `frontend`=Frontend, `controller`=API, `service`=Business logic, `repository`=Data. Java files keep the engine layer mapping (`LAYER_MAP`). TypeScript, which `infer_layer` treats as client code wholesale, is classified from its path, first match wins: `webapp`/`frontend` segment → Frontend; `api`, `trpc`, `routers`, `controllers`, `routes`, `handlers` segment or `*.controller/router/handler.ts` → API; `prisma`, `db`, `database`, `repository`, `repositories`, `migrations` or `*.repository.ts` → Data; `.tsx` or a `components`, `pages`, `app`, `ui` segment → Frontend; `lib`, `services`, `server`, `domain`, `features` segment → Business logic; otherwise Frontend. A module's zone is the zone with the most non-blank lines over **all** its analysed files (not only the shipped ones). Folded "+N smaller" nodes keep the pre-zone layer (`ui_layer`: the module's dominant engine layer), so `other:<layer>` ids stay stable. |
 | `http_links.py` | Static HTTP call edges (#41); imports never connect a TS frontend to a Java, Nest or tRPC backend. Routes: Spring (`@RequestMapping` + `@Get/Post/…Mapping`), JAX-RS (`@Path` on classes and methods, composed through sub-resource locator methods up to depth 6; interfaces are client mirrors and skipped), NestJS (`@Controller` + `@Get/…`), Next.js (`app/api/**/route.ts` exports, `pages/api/**`, `[x]` → `*`, `[...x]` → `**`), tRPC (procedure paths composed from `router({…})` objects resolved through imports from the router nothing includes). Calls: literals and templates in `fetch`, `http`/`httpClient`/`axios` verbs (same-file `url`/`resourceUrl`-style constants and class fields resolve to the nearest earlier assignment; an unresolved base constant such as `SERVER_API_URL` is dropped, an unresolved `this.field` rejects the call; comments, external hosts and static assets are ignored), keycloak-admin-client `method`/`path` descriptors with the class base path, and `trpc.a.b.useQuery`/`utils.a.b.invalidate` chains. Paths are normalised to segments (`{id}`, `:id`, `${…}` → `*`; leading `api` and `vN` dropped). A call links only when exactly one route **file** is the best match; a call parameter standing in for a literal route segment, all-wildcard routes, a wrong verb and several equally good route files are all dropped, not guessed (a Next catch-all ranks below any specific route). `resources/` is re-admitted for detection (`HTTP_SOURCE_DIRS`) because the analysis skips it yet keycloak's REST resources and admin client live there. Output: file → file call counts, shaped by `ui_edges` into `graph.edges` entries `http:<src>-><dst>` with `edge_type: "http_call"` at module level (self edges dropped) and file level (both files shipped), plus `meta.http_links = {calls, matched, routes}`. Every http edge also carries `source_zone` (zone of the calling file) and `target_zone` (zone of the matched route **file**, so a Spring `*Resource.java` under `web/` is API even when its module is Business-logic dominated). A module pair whose calls reach several zone pairs is split into one edge per pair, id `http:<src>-><dst>@<srcZone>-><dstZone>`; a single pair keeps the plain id. HTTP edges are display-only: the analysis graph, cycles, layering, scoring and findings never see them. |
 | `bundle_enrich.py` | CLI and `enrich()` described above: applies zones and HTTP edges to a shipped bundle from its pinned source archive without a native run. |
@@ -156,7 +200,8 @@ The probe runs the deterministic pipeline only (no LLM, no embeddings).
 | `scoring.py` | Computes `Score = Severity × Reach × Churn`, 0–100 `HealthScores`, Top-K selection (`select_top_findings`: at most 3 findings per category, remaining slots by raw score, scores normalised to 0–100 as `100·ln(1+raw)/ln(1+max_raw)`) (#17), and reproducible SHA-256 `determinism_hash` (covering files, edges, findings, churn, co-change pairs, health scores and declared rules; a doubly-violating edge counts once in health) (#26). Hotspots are complexity × churn (#16): per-method McCabe cyclomatic complexity from the AST, gated at a method CC ≥ 10 or file CC ≥ 60, weighted by reach and churn, with the most complex methods as evidence; long-but-flat files are not hotspots. Module cycles are reported as a greedy weighted feedback-arc cut (the thinnest module edges whose removal makes the group acyclic, entry-point imports ignored) (#4); `apply_precision_gate` drops findings on file roles their category does not fit and accessor/constructor "misplaced methods" (#3). |
 | `judge.py` | OpenAI-compatible LLM Judge (`temperature=0`, `json_object`, bounded by `JUDGE_TIMEOUT_SECONDS` / `JUDGE_MAX_TOKENS`) receiving ONLY the Top 10 deterministic findings + exact `start_line–end_line` code slices; parses answers tolerantly (non-string or missing fields fall back per field), reports provider failures on stderr, caches answers by model + determinism hash + prompt under `.cache/checkgpt/judge` (or `CHECKGPT_CACHE_DIR`) so a rerun costs €0 and repeats the same text, tracks token € cost, and falls back deterministically when offline. |
 | `envfile.py` | Reads the gitignored `.env` as plain data for the judge (`OPENAI_API_KEY`, `OPENAI_BASE_URL`, `OPENAI_MODEL`; `--model` overrides the model); the process environment wins and `<...>` placeholders count as unset. |
-| `diff.py` | Runs the deterministic pipeline on a historical commit via a temporary detached `git worktree`, compares whole module SCCs (a reshuffled cycle counts as new and resolved), honours a baseline date with or without a time, ranks hotspot shifts by absolute line impact, and classifies drift into `Healthy Evolution`, `AI-Induced Decay`, or `Mixed`. |
+| `diff.py` | Runs the deterministic pipeline on a historical commit via a temporary detached `git worktree`, compares whole module SCCs (a reshuffled cycle counts as new and resolved), honours a baseline date with or without a time, ranks hotspot shifts by absolute line impact, classifies drift into `Healthy Evolution`, `AI-Induced Decay`, or `Mixed`, and keeps the baseline's five health scores (`baseline_health`). |
+| `serve.py` | Local live-compare server (above): commit whitelist, per-repo job queue, disk cache, loopback-only bind. |
 | `exporter.py` | Writes `report.json` and `code_snippets.json` (only files referenced in `findings[].evidence_refs`). |
 | `run.py` | Orchestrator and CLI entry point (`python -m engine.run`). |
 

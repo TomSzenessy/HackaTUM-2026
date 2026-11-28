@@ -1,6 +1,6 @@
-import { useId } from 'react'
+import { useId, useMemo } from 'react'
 import { cn } from '../lib/format'
-import { edgeLabel, edgeStrokeWidth, type EdgeGeometry, type FlowEdge } from '../lib/edges'
+import { edgeLabel, edgeStrokeWidth, labelWidth, spreadLabels, type EdgeGeometry, type FlowEdge } from '../lib/edges'
 
 export interface DrawnEdge {
   flow: FlowEdge
@@ -34,6 +34,14 @@ export function EdgeLayer({
   const markerId = useId()
   const hasFocus = edges.some(({ flow }) => flow.members.some((id) => focusIds?.has(id)))
   const hovered = edges.find(({ flow }) => flow.id === hoveredId)
+  const labelled = useMemo(
+    () => edges.filter(({ flow, geometry }) => (alwaysLabel?.(flow) ?? false) && !(hideSkipLabels && geometry.route === 'skip')),
+    [edges, alwaysLabel, hideSkipLabels],
+  )
+  // Resting labels never overlap each other; a hovered edge shows its label in place on top.
+  const labelAt = useMemo(() => spreadLabels(labelled.map(({ flow, geometry }) => ({
+    id: flow.id, x: geometry.midpoint.x, y: geometry.midpoint.y, w: labelWidth(edgeLabel(flow)), h: 20,
+  }))), [labelled])
 
   return (
     <svg
@@ -98,8 +106,8 @@ export function EdgeLayer({
         )
       })}
 
-      {edges.filter(({ flow, geometry }) => (alwaysLabel?.(flow) ?? false) && flow.id !== hoveredId && !(hideSkipLabels && geometry.route === 'skip')).map(({ flow, geometry }) => (
-        <EdgeLabel key={flow.id} flow={flow} at={geometry.midpoint} faded={Boolean(hoveredId)} />
+      {labelled.filter(({ flow }) => flow.id !== hoveredId).map(({ flow, geometry }) => (
+        <EdgeLabel key={flow.id} flow={flow} at={labelAt.get(flow.id) ?? geometry.midpoint} faded={Boolean(hoveredId)} />
       ))}
       {hovered && <EdgeLabel flow={hovered.flow} at={hovered.geometry.midpoint} strong />}
     </svg>
@@ -108,7 +116,7 @@ export function EdgeLayer({
 
 function EdgeLabel({ flow, at, strong, faded }: { flow: FlowEdge; at: { x: number; y: number }; strong?: boolean; faded?: boolean }) {
   const text = edgeLabel(flow)
-  const w = text.length * 6.4 + 14
+  const w = labelWidth(text)
   return (
     <g
       className={cn('flow-edge-label', `flow-edge-label--${flow.tone}`, strong && 'is-strong', faded && 'is-faded')}

@@ -85,7 +85,7 @@ export default function App() {
   }
 
   const atlasRoute = route.name === 'atlas' || route.name === 'files'
-  const pageKey = atlasRoute ? `${route.repo}/atlas` : routeToHash(route)
+  const pageKey = atlasRoute ? `${route.repo}/atlas` : route.name === 'evolution' ? `${route.repo}/evolution` : routeToHash(route)
   const currentRepository =
     repositories.find((repo) => repo.slug === bundle.summary.slug) ?? bundle.summary
   const findingCount = bundle.report.findings.length
@@ -122,7 +122,7 @@ export default function App() {
             />
           )}
           {route.name === 'evolution' && (
-            <EvolutionPage bundle={bundle} navigate={navigate} />
+            <EvolutionPage bundle={bundle} route={route} navigate={navigate} />
           )}
         </div>
       </div>

@@ -35,7 +35,7 @@ export const layerLabels: Record<Layer, { index: string; label: string }> = {
   frontend: { index: '01', label: 'Frontend' },
   controller: { index: '02', label: 'API' },
   service: { index: '03', label: 'Business logic' },
-  repository: { index: '04', label: 'Data' },
+  repository: { index: '04', label: 'Data & infra' },
 }
 
 export const layerOrder: Layer[] = ['frontend', 'controller', 'service', 'repository']

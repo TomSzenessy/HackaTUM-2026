@@ -161,6 +161,17 @@ export interface HealthyRefactor {
   note: string
 }
 
+/** Git-declared AI assistance since the baseline (commit trailers and bot authors). */
+export interface AiAssistance {
+  since: string
+  commits_total: number
+  ai_commits: number
+  ai_share_pct: number
+  tools: Record<string, number>
+  avg_lines_ai?: number
+  avg_lines_other?: number
+}
+
 export interface SnapshotDiff {
   classification: DiffClassification
   summary: string
@@ -171,6 +182,8 @@ export interface SnapshotDiff {
   emerging_hotspots: EmergingHotspot[]
   new_layer_violations: LayerViolationDiff[]
   healthy_refactors: HealthyRefactor[]
+  /** Absent in live comparisons and legacy bundles. */
+  ai_assistance?: AiAssistance
 }
 
 export interface FileDependencyRef {
@@ -261,6 +274,8 @@ export interface RepoBundle {
 }
 
 export type RouteName = 'atlas' | 'files' | 'findings' | 'finding' | 'evolution'
+export type AtlasLayout = 'layers' | 'graph'
+export type AtlasGroup = 'domain' | 'zone'
 
 export interface Route {
   repo: string
@@ -274,4 +289,18 @@ export interface Route {
   /** Cluster (sub-directory of the module) the Atlas is zoomed into. */
   cluster?: string
   evidenceIndex?: number
+  /** Start view: the layered overview (default) or the dependency graph of zones. */
+  layout?: AtlasLayout
+  /** Layers view: align same-named modules across zones (default) or list each zone alone. */
+  group?: AtlasGroup
+  /** Layers view: only modules with findings. */
+  findingsOnly?: boolean
+  /** Layers view: the selected domain (module name). */
+  domain?: string
+  /** Layers view: draw the selected domain's cross-domain links. */
+  links?: boolean
+  /** Layers view: columns that are expanded. Absent: every zone except Data & infra. */
+  cols?: Layer[]
+  /** Evolution: the commit (sha) the current snapshot is compared with. */
+  base?: string
 }

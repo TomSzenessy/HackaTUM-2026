@@ -1,0 +1,232 @@
+/* ============================================================
+   Evolution: current snapshot against a chosen commit
+   Headline numbers on top, details in collapsed sections.
+   ============================================================ */
+.evolution-page { display: grid; gap: 18px; align-content: start; }
+
+.evo2-head { display: grid; gap: 14px; }
+
+.evo2-title {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+}
+
+.evo2-cards {
+  display: grid;
+  grid-template-columns: minmax(200px, 250px) auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.evo2-card {
+  display: grid;
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--paper-raised);
+}
+
+.evo2-card__label {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.evo2-sha { font-family: var(--font-mono); font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.evo2-date { color: var(--muted); font-size: 13px; }
+.evo2-health { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.evo2-health strong { color: var(--ink); font-family: var(--font-mono); font-size: 18px; }
+.evo2-health[data-tone='risk'] strong { color: var(--danger); }
+.evo2-vs { align-self: center; color: var(--muted); font-size: 22px; }
+
+.evo2-commits {
+  display: grid;
+  gap: 4px;
+  max-height: 340px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+
+.evo2-commit {
+  display: grid;
+  grid-template-columns: 96px 64px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--paper-soft);
+  color: var(--ink);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.evo2-commit:hover { border-color: var(--line-strong); background: var(--paper-deep); }
+.evo2-commit.is-active { border-color: var(--accent-deep); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent-deep); }
+.evo2-commit:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: 2px; }
+.evo2-commit__date { color: var(--muted); }
+.evo2-commit__sha { font-family: var(--font-mono); font-size: 12px; }
+
+.evo2-commit__subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.evo2-commit__tag {
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.evo2-notice { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+
+.evo2-notice code {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--paper-deep);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.evo2-status,
+.evo2-error {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--paper-raised);
+  font-size: 14px;
+}
+
+.evo2-status strong { font-family: var(--font-mono); }
+.evo2-status__sub { margin-left: auto; color: var(--muted); font-size: 12.5px; }
+.evo2-error { border-color: var(--danger); color: var(--danger); }
+.evo2-error .text-action { margin-left: auto; }
+
+.evo2-spinner {
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--line-strong);
+  border-top-color: var(--accent-deep);
+  border-radius: 50%;
+  animation: evo2-spin 900ms linear infinite;
+}
+
+@keyframes evo2-spin { to { transform: rotate(360deg); } }
+
+.evo2-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin: 0;
+}
+
+.evo2-stat {
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+
+.evo2-stat dt { color: var(--muted); font-size: 12px; font-weight: 600; }
+.evo2-stat dd { margin: 0; font-family: var(--font-mono); font-size: 26px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.15; }
+.evo2-stat__to { color: var(--muted); font-weight: 400; }
+.evo2-stat__note { color: var(--muted); font-size: 12px; }
+.evo2-stat.is-bad dd { color: var(--danger); }
+.evo2-stat--delta dd { font-size: 20px; }
+.evo2-stat--verdict dd { font-family: var(--font-sans); font-size: 14px; }
+
+.evo2-sections { display: grid; gap: 8px; }
+
+.evo2-section {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper-raised);
+}
+
+.evo2-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 16px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.evo2-section > summary::-webkit-details-marker { display: none; }
+.evo2-section > summary:focus-visible { outline: 2px solid var(--accent-deep); outline-offset: -2px; border-radius: 10px; }
+.evo2-section > summary:hover { background: var(--paper-soft); border-radius: 10px; }
+.evo2-section__title { font-size: 15px; font-weight: 600; }
+.evo2-section__count { margin-left: auto; color: var(--muted); font-family: var(--font-mono); font-size: 12.5px; }
+.evo2-section__chevron { color: var(--muted); transition: transform 160ms; }
+.evo2-section[open] .evo2-section__chevron { transform: rotate(180deg); }
+.evo2-section[open] > summary { border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; }
+.evo2-section__body { display: grid; gap: 14px; padding: 14px 16px 16px; }
+.evo2-none { margin: 0; color: var(--muted); font-size: 13px; }
+.evo2-ai { display: grid; justify-items: start; gap: 8px; }
+.evo2-ai p { max-width: 70ch; margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+
+.evo2-foot {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+@media (max-width: 900px) {
+  .evo2-cards { grid-template-columns: minmax(0, 1fr); }
+  .evo2-vs { display: none; }
+}
+
+@media (max-width: 560px) {
+  .evo2-commit { grid-template-columns: 72px minmax(0, 1fr) auto; }
+  .evo2-commit__subject { grid-column: 1 / -1; grid-row: 2; }
+  .evo2-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .evo2-spinner { animation: none; }
+}
+
+.evo2-tools { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0; padding: 0; color: var(--muted); font-size: 13px; list-style: none; }
+.evo2-tools strong { color: var(--ink); font-family: var(--font-mono); }
+
+.evo2-stat dd { white-space: nowrap; }
+.evo2-stat:first-child dd { font-size: 22px; }
+.evo2-stat--delta .delta { font-size: 18px; }

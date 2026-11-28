@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { GraphEdge, Layer } from '../types'
 import type { Zone } from '../lib/atlas'
 import { aggregateEdges, routeEdges, zoneMapEndpoint, type FlowEdge } from '../lib/edges'
@@ -8,6 +8,8 @@ import { layoutZones } from '../lib/zoneLayout'
 import { EdgeLayer, type DrawnEdge } from './EdgeLayer'
 
 export interface ZoneFindingCount { total: number; critical: number }
+
+const isZoneNode = (id: string) => id.startsWith('zone:')
 
 interface ZoneMapProps {
   zones: Zone[]
@@ -22,7 +24,11 @@ interface ZoneMapProps {
   onSelectModule: (moduleId: string) => void
 }
 
-/** The Atlas start view: up to four zone cards with aggregated arrows; zones open in place. */
+/**
+ * The Atlas "Graph" tab: up to four zone cards with aggregated arrows; zones open in place.
+ * Collapsed, only the arrows between zones are drawn. Open, module arrows appear only for the
+ * hovered, focused or selected module, and cycle arrows only for the selected one.
+ */
 export function ZoneMap({
   zones, openZones, edges, zoneFindings, criticalByModule, selectedModuleId, focusNodeIds, focusEdgeIds,
   onToggleZone, onSelectModule,
@@ -48,17 +54,38 @@ export function ZoneMap({
     })
   }, [edges, openZones, zoneOfModule, zones])
 
+  const metaFor = (zone: Zone) => zoneMeta(zone, zoneFindings.get(zone.layer)?.total ?? 0)
   const layout = useMemo(() => {
-    const intra = flows.filter((flow) => !flow.source.startsWith('zone:') && !flow.target.startsWith('zone:'))
-    return layoutZones(zones, openZones, intra.map((f) => ({ source: f.source, target: f.target, weight: f.weight })), size.width)
-  }, [zones, openZones, flows, size.width])
-
-  const drawn = useMemo<DrawnEdge[]>(() => {
-    const geometry = new Map(routeEdges(layout.boxes, flows.map((f) => ({ id: f.id, source: f.source, target: f.target })), { flow: layout.flow }).map((g) => [g.id, g]))
-    return flows.flatMap((flow) => (geometry.has(flow.id) ? [{ flow, geometry: geometry.get(flow.id)! }] : []))
-  }, [layout, flows])
+    const intra = flows.filter((flow) => !isZoneNode(flow.source) && !isZoneNode(flow.target))
+    return layoutZones(zones, openZones, intra.map((f) => ({ source: f.source, target: f.target, weight: f.weight })), size.width, metaFor)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [zones, openZones, flows, size.width, zoneFindings])
 
   const active = hoveredNode ?? selectedModuleId ?? null
+
+  // Only what the user points at: arrows between zone cards always, module arrows for the
+  // active module, cycle arrows for the selected one, and the arrows a finding is about.
+  const shown = useMemo<DrawnEdge[]>(() => {
+    const visible = flows.filter((flow) => {
+      if (isZoneNode(flow.source) && isZoneNode(flow.target)) return true
+      if (flow.members.some((id) => focusEdges.has(id))) return true
+      const touches = (id: string | null | undefined) => id != null && (flow.source === id || flow.target === id)
+      return flow.tone === 'cycle' ? touches(selectedModuleId) : touches(active)
+    })
+    const geometry = new Map(routeEdges(layout.boxes, visible.map((f) => ({ id: f.id, source: f.source, target: f.target })), { flow: layout.flow }).map((g) => [g.id, g]))
+    return visible.flatMap((flow) => (geometry.has(flow.id) ? [{ flow, geometry: geometry.get(flow.id)! }] : []))
+  }, [layout, flows, focusEdges, selectedModuleId, active])
+
+  // Enter on a zone card replaces it by the frame (Escape does the reverse). The focused element
+  // is gone then, so focus follows into the element that took its place, inside the same zone.
+  const focusedZone = useRef<string | null>(null)
+  useLayoutEffect(() => {
+    const layer = focusedZone.current
+    const lost = !document.activeElement || document.activeElement === document.body
+    if (!layer || !lost) return
+    ref.current?.querySelector<HTMLElement>(`[data-zone="${layer}"][data-nav], [data-zone="${layer}"] [data-nav]`)?.focus({ preventScroll: true })
+  }, [openZones, ref])
+
   const label = (id: string) => {
     const layer = id.startsWith('zone:') ? id.slice(5) as Layer : zoneOfModule.get(id)
     const module = zones.flatMap((z) => z.modules).find((m) => m.id === id)
@@ -72,18 +99,23 @@ export function ZoneMap({
       style={{ height: layout.height }}
       data-flow={layout.flow}
       onPointerLeave={() => { setHoveredNode(null); setHoveredEdge(null) }}
+      onFocus={(event) => {
+        const zone = (event.target as HTMLElement).closest<HTMLElement>('[data-zone]')?.dataset.zone
+        const module = (event.target as HTMLElement).closest<HTMLElement>('[data-module-id]')?.dataset.moduleId
+        focusedZone.current = zone ?? (module ? zoneOfModule.get(module) ?? null : null)
+      }}
     >
       <div className="zone-map__grid" aria-hidden="true" />
       <EdgeLayer
         width={layout.width}
         height={layout.height}
-        edges={drawn}
+        edges={shown}
         hoveredId={hoveredEdge?.id}
         focusIds={focusEdges}
         onHover={setHoveredEdge}
         activeNodeId={active}
         hideSkipLabels={layout.flow === 'y'}
-        alwaysLabel={(flow) => flow.source.startsWith('zone:') && flow.target.startsWith('zone:')}
+        alwaysLabel={(flow) => isZoneNode(flow.source) && isZoneNode(flow.target)}
       />
 
       {layout.zones.map((zone) => {
@@ -91,7 +123,7 @@ export function ZoneMap({
         const counts = zoneFindings.get(zone.layer) ?? { total: 0, critical: 0 }
         const members = zones.find((z) => z.layer === zone.layer)!
         const style = { left: zone.x, top: zone.y, width: zone.width, height: zone.height }
-        const summary = `${members.modules.length} ${members.modules.length === 1 ? 'module' : 'modules'} · ${compactNumber(members.loc)} LOC`
+        const summary = zoneSummary(members)
         const findingText = counts.total ? `${counts.total} ${counts.total === 1 ? 'finding' : 'findings'}` : 'no findings'
         if (!zone.open) {
           const id = `zone:${zone.layer}`
@@ -139,8 +171,8 @@ export function ZoneMap({
             >
               <span className="zone-card__index">{info.index}</span>
               <span className="zone-frame__name">{info.label}</span>
-              <span className="zone-frame__meta">{summary}{counts.total ? ` · ${findingText}` : ''}</span>
               <span className="zone-card__hint" aria-hidden="true">Collapse ▴</span>
+              <span className="zone-frame__meta">{summary}{counts.total ? ` · ${findingText}` : ''}</span>
             </button>
           </div>
         )
@@ -151,7 +183,7 @@ export function ZoneMap({
         const tone = healthTone(module.health_score)
         const risk = criticalByModule.get(module.id) ?? 0
         const connected = active != null && active !== module.id &&
-          drawn.some(({ flow }) => (flow.source === active && flow.target === module.id) || (flow.target === active && flow.source === module.id))
+          shown.some(({ flow }) => (flow.source === active && flow.target === module.id) || (flow.target === active && flow.source === module.id))
         const dimmed = active != null && active !== module.id && !connected && !focusNodes.has(module.id)
         return (
           <button
@@ -185,10 +217,18 @@ export function ZoneMap({
       }))}
 
       <ul className="visually-hidden" aria-label="Data flow between zones and modules">
-        {drawn.map(({ flow }) => (
+        {shown.map(({ flow }) => (
           <li key={flow.id}>{label(flow.source)} to {label(flow.target)}: {flow.tone === 'http' ? `${flow.weight} HTTP calls` : `${flow.weight} imports`}</li>
         ))}
       </ul>
     </div>
   )
+}
+
+export function zoneSummary(zone: Zone): string {
+  return `${zone.modules.length} ${zone.modules.length === 1 ? 'module' : 'modules'} · ${compactNumber(zone.loc)} LOC`
+}
+
+function zoneMeta(zone: Zone, findings: number): string {
+  return `${zoneSummary(zone)}${findings ? ` · ${findings} ${findings === 1 ? 'finding' : 'findings'}` : ''}`
 }

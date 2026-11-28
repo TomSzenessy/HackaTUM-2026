@@ -89,6 +89,7 @@ def _analyze_snapshot_metrics(repo_path: Path, snapshot_ref: str, max_commits: i
         "sha": git_data.commit_sha,
         "loc": sum(pf.loc for pf in parsed),
         "health": health.overall,
+        "health_scores": health,
         "cycle_sigs": cycle_sigs,
         "violation_sigs": violation_sigs,
         "avg_churn": avg_churn,
@@ -299,4 +300,5 @@ def compute_snapshot_diff(
         classification=classification,
         summary=summary,
         hotspot_shifts=shifts,
+        baseline_health=base["health_scores"],
     )

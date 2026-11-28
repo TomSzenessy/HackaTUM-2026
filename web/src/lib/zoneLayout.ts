@@ -1,12 +1,16 @@
 import type { GraphModule, Layer } from '../types'
 import type { EdgeBox } from './edges'
 import type { Zone } from './atlas'
+import { compactNumber } from './format'
 import { layeredLayout, type LayoutEdge } from './layout'
 
 export const MODULE_W = 156
 export const MODULE_H = 60
 const MODULE_GAP = 10
-const HEAD = 46
+const HEAD_BASE = 44
+const HEAD_LINE = 16
+const META_CHAR = 6.6
+const HEAD_SIDE = 28
 const PAD = 12
 const CLOSED_X = { w: 188, h: 196 }
 const CLOSED_Y_H = 148
@@ -60,12 +64,26 @@ function colsFor(count: number, max: number, wide = false): number {
 
 const frameWidth = (cols: number, moduleWidth: number) =>
   cols * moduleWidth + (cols - 1) * MODULE_GAP + PAD * 2
-const frameHeight = (count: number, cols: number) =>
-  HEAD + PAD + Math.ceil(count / cols) * (MODULE_H + MODULE_GAP) - MODULE_GAP + PAD
+
+/**
+ * Height of an open zone's header: the title row plus the summary line, which wraps when the
+ * frame is narrower than the text. Estimated from the text width, so modules never start under it.
+ */
+export function zoneHeadHeight(meta: string, frameWidth: number): number {
+  const lines = Math.max(1, Math.ceil((meta.length * META_CHAR) / Math.max(60, frameWidth - HEAD_SIDE)))
+  return HEAD_BASE - HEAD_LINE + lines * HEAD_LINE
+}
+
+/** Longest summary a zone header can show (findings count included). */
+const worstMeta = (zone: Zone) => `${zone.modules.length} modules · ${compactNumber(zone.loc)} LOC · 99 findings`
+
+const frameHeight = (count: number, cols: number, head: number) =>
+  head + PAD + Math.ceil(count / cols) * (MODULE_H + MODULE_GAP) - MODULE_GAP + PAD
 
 function place(
   zones: Zone[], open: Set<Layer>, ordered: Map<Layer, GraphModule[]>,
   flow: 'x' | 'y', widths: number[], colsByZone: number[], gap: number, moduleWidth: number, rowWidth: number,
+  metaFor: (zone: Zone) => string,
 ): ZoneLayout {
   const boxes: EdgeBox[] = []
   const placed: ZoneBox[] = []
@@ -76,7 +94,8 @@ function place(
     const cols = colsByZone[rank]
     const modules = ordered.get(zone.layer) ?? zone.modules
     const width = flow === 'x' ? widths[rank] : rowWidth
-    const height = isOpen ? frameHeight(modules.length, cols) : flow === 'x' ? CLOSED_X.h : CLOSED_Y_H
+    const head = zoneHeadHeight(metaFor(zone), width)
+    const height = isOpen ? frameHeight(modules.length, cols, head) : flow === 'x' ? CLOSED_X.h : CLOSED_Y_H
     const x = flow === 'x' ? cursor : PAGE_PAD
     const y = flow === 'x' ? 64 : cursor
     const box: ZoneBox = { layer: zone.layer, rank, open: isOpen, x, y, width, height, modules: [] }
@@ -87,7 +106,7 @@ function place(
         box.modules.push({
           module,
           x: left + (index % cols) * (moduleWidth + MODULE_GAP),
-          y: y + HEAD + PAD + Math.floor(index / cols) * (MODULE_H + MODULE_GAP),
+          y: y + head + PAD + Math.floor(index / cols) * (MODULE_H + MODULE_GAP),
           width: moduleWidth,
           height: MODULE_H,
         })
@@ -112,6 +131,7 @@ function place(
  */
 export function layoutZones(
   zones: Zone[], openLayers: Layer[], edges: LayoutEdge[], width: number,
+  metaFor: (zone: Zone) => string = worstMeta,
 ): ZoneLayout {
   const open = new Set(openLayers)
   const ordered = new Map(zones.filter((z) => open.has(z.layer)).map((z) => [z.layer, orderedModules(z, edges)]))
@@ -123,13 +143,15 @@ export function layoutZones(
         const cols = zones.map((z) => (open.has(z.layer) ? colsFor(z.modules.length, maxCols) : 1))
         const widths = zones.map((z, i) => (open.has(z.layer) ? frameWidth(cols[i], moduleWidth) : CLOSED_X.w))
         const total = widths.reduce((s, w) => s + w, 0) + gap * Math.max(0, zones.length - 1)
-        const tallest = Math.max(...zones.map((z, i) => (open.has(z.layer) ? frameHeight(z.modules.length, cols[i]) : CLOSED_X.h)))
+        const tallest = Math.max(...zones.map((z, i) => (open.has(z.layer)
+          ? frameHeight(z.modules.length, cols[i], zoneHeadHeight(metaFor(z), widths[i]))
+          : CLOSED_X.h)))
         // Tall columns read worse than stacked bands, so only side by side while they stay short.
         if (total <= usable && tallest <= MAX_COLUMN_HEIGHT) {
           // Spread spare width over the gaps and open zones' frames.
           const spare = usable - total
           const extra = zones.length > 1 ? Math.min(spare / (zones.length - 1), 50) : 0
-          return place(zones, open, ordered, 'x', widths, cols, gap + extra, moduleWidth, 0)
+          return place(zones, open, ordered, 'x', widths, cols, gap + extra, moduleWidth, 0, metaFor)
         }
       }
     }
@@ -139,5 +161,5 @@ export function layoutZones(
   const maxCols = Math.max(1, Math.floor((rowWidth - PAGE_PAD * 2 + MODULE_GAP) / (moduleWidth + MODULE_GAP)))
   const cols = zones.map((z) => (open.has(z.layer) ? colsFor(z.modules.length, maxCols, true) : 1))
   const fitWidth = Math.min(220, Math.floor((rowWidth - PAGE_PAD * 2 - (maxCols - 1) * MODULE_GAP) / maxCols))
-  return place(zones, open, ordered, 'y', [], cols, 60, Math.max(112, fitWidth), rowWidth)
+  return place(zones, open, ordered, 'y', [], cols, 60, Math.max(112, fitWidth), rowWidth, metaFor)
 }

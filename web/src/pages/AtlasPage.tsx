@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { FileInspection, Finding, GraphEdge, Layer, RepoBundle, Route } from '../types'
+import type { AtlasLayout, FileInspection, Finding, GraphEdge, Layer, RepoBundle, Route } from '../types'
 import { CodeViewer } from '../components/CodeViewer'
 import { FileSymbolMap } from '../components/FileSymbolMap'
+import { Badge, LayeredOverview } from '../components/LayeredOverview'
 import { CLUSTER_NODE_LIMIT, ModuleZoom } from '../components/ModuleZoom'
 import { ZoneMap, type ZoneFindingCount } from '../components/ZoneMap'
 import { arrowNavigation, ZoomLayer } from '../components/ZoomLayer'
@@ -25,6 +26,7 @@ import {
   layerLabels,
   layerOrder,
 } from '../lib/format'
+import { defaultExpanded } from '../lib/domains'
 import { useKeydown } from '../lib/hooks'
 
 interface AtlasPageProps {
@@ -34,6 +36,8 @@ interface AtlasPageProps {
 }
 
 type AtlasTarget = Omit<Route, 'repo' | 'name'>
+
+const KEY_FILES = 5
 
 export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
   const { report, summary } = bundle
@@ -126,6 +130,21 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
     return { zoneFindings: perZone, criticalByModule: critical }
   }, [report.findings, fileById, moduleById])
 
+  // Findings per file, for the badge on file nodes.
+  const fileFindings = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const finding of report.findings) {
+      const hit = new Set<string>()
+      for (const id of finding.affected_node_ids) if (fileById.has(id)) hit.add(id)
+      for (const ref of finding.evidence_refs) {
+        const file = fileByPath.get(ref.file_path)
+        if (file) hit.add(file.id)
+      }
+      for (const id of hit) counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+    return counts
+  }, [report.findings, fileById, fileByPath])
+
   const findingModules = new Set(selectedFinding?.affected_node_ids.map((id) => fileById.get(id)?.module_id ?? id))
   if (selectedFinding && selectedModule) findingModules.add(selectedModule.id)
   const findingCrossesModules = findingModules.size > 1 ||
@@ -137,6 +156,13 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
     levelModule,
     zones,
   )
+  // Layers is the start view. A finding between modules and the blast radius are drawn on the
+  // zone graph, and links that open zones (`zones=`) predate the tabs and mean the graph.
+  const layout: AtlasLayout =
+    (selectedFinding && !showModule) || blastActive ? 'graph' : route.layout ?? (route.zones?.length ? 'graph' : 'layers')
+  const zoneKinds = new Set(graph.modules.map((module) => module.layer))
+  const columnDefault = defaultExpanded.filter((layer) => zoneKinds.has(layer))
+  const expandedColumns = (route.cols ?? (columnDefault.length ? columnDefault : layerOrder)).filter((layer) => zoneKinds.has(layer))
   const zoneFocusNodes = blastActive ? selectedFile?.blast_radius?.modules : affectedModules
   const zoneOfCrumb = showModule ? levelModule : undefined
   const showInspector = Boolean(selectedFinding || selectedFile || selectedModule)
@@ -145,14 +171,48 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
 
   function go(next: AtlasTarget = {}) {
     setBlastFileId(null)
-    navigate({ ...baseRoute, zones: openZones.length ? openZones : undefined, ...next })
+    navigate({
+      ...baseRoute,
+      layout: route.layout,
+      group: route.group,
+      findingsOnly: route.findingsOnly,
+      domain: route.domain,
+      links: route.links,
+      cols: route.cols,
+      zones: layout === 'graph' && openZones.length ? openZones : undefined,
+      ...next,
+    })
+  }
+
+  /** Controls of the Layers start view; they only exist while no level is zoomed. */
+  function layersNav(patch: AtlasTarget) {
+    navigate({
+      ...baseRoute,
+      group: route.group,
+      findingsOnly: route.findingsOnly,
+      domain: route.domain,
+      links: route.links,
+      cols: route.cols,
+      ...patch,
+    })
+  }
+
+  function toggleColumn(layer: Layer) {
+    const next = new Set(expandedColumns)
+    if (next.has(layer)) next.delete(layer)
+    else next.add(layer)
+    if (!next.size) return
+    const ordered = layerOrder.filter((candidate) => next.has(candidate))
+    const fallback = columnDefault.length ? columnDefault : layerOrder
+    const isDefault = ordered.length === fallback.length && fallback.every((layer) => next.has(layer))
+    layersNav({ cols: isDefault ? undefined : ordered })
   }
 
   const withZone = (layer: Layer) => (openZones.includes(layer) ? openZones : layerOrder.filter((l) => l === layer || openZones.includes(l)))
 
   function selectModule(moduleId: string) {
     const layer = moduleById.get(moduleId)?.layer
-    go({ moduleId, zones: layer ? withZone(layer) : openZones })
+    go({ moduleId, zones: layout === 'graph' ? (layer ? withZone(layer) : openZones) : undefined })
   }
 
   function openCluster(clusterId: string) {
@@ -187,6 +247,7 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
       go({
         findingId,
         evidenceIndex,
+        layout: 'graph',
         zones: layerOrder.filter((layer) => openZones.includes(layer) || layers.includes(layer)),
       })
       return
@@ -212,6 +273,13 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
     if (event.key !== 'Escape' || event.defaultPrevented) return
     const target = event.target as HTMLElement | null
     if (target?.closest('input, select, textarea') || document.body.classList.contains('palette-open')) return
+    if (level === 'zones' && !selectedFinding && layout === 'layers') {
+      if (route.domain) {
+        event.preventDefault()
+        layersNav({ domain: undefined, links: undefined })
+      }
+      return
+    }
     if (level === 'zones' && !selectedFinding) {
       // Collapse the zone that holds the focused card.
       const zone = target?.closest<HTMLElement>('[data-zone]')?.dataset.zone as Layer | undefined
@@ -267,7 +335,7 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
     <main className="page atlas-page atlas-workspace" data-level={level}>
       <header className="atlas-head">
         <div className="atlas-head__copy">
-          <h1>{summary.short_name} atlas</h1>
+          <h1><strong>{summary.short_name}</strong> <span>Architecture</span></h1>
           <p>
             {zones.length} {zones.length === 1 ? 'zone' : 'zones'} · {formatNumber(graph.modules.length)} modules · {formatNumber(importEdges.length)} dependencies
             {hasHttp && http ? ` · ${formatNumber(http.matched)} HTTP links` : ''} · {formatNumber(markedCount)} flagged
@@ -357,25 +425,77 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
         )}
       </div>
 
+
+      {level === 'zones' && (
+        <div className="atlas-tools">
+          <div className="seg" role="group" aria-label="Start view">
+            <button type="button" aria-pressed={layout === 'layers'} onClick={() => layersNav({})}>Layers</button>
+            <button type="button" aria-pressed={layout === 'graph'} onClick={() => navigate({ ...baseRoute, layout: 'graph' })}>Graph</button>
+          </div>
+          {layout === 'layers' && (
+            <>
+              <div className="seg" role="group" aria-label="Group by">
+                <span className="seg__label">Group by</span>
+                <button type="button" aria-pressed={(route.group ?? 'domain') === 'domain'} onClick={() => layersNav({ group: undefined, domain: route.domain })}>Domain</button>
+                <button type="button" aria-pressed={route.group === 'zone'} onClick={() => layersNav({ group: 'zone', domain: route.domain })}>Zone</button>
+              </div>
+              <button
+                type="button"
+                className="chip-toggle"
+                aria-pressed={Boolean(route.findingsOnly)}
+                onClick={() => layersNav({ findingsOnly: route.findingsOnly ? undefined : true, domain: route.domain })}
+              >
+                Findings only
+              </button>
+              <span className="atlas-legend" aria-label="Legend">
+                <span className="atlas-legend__item"><i className="lg-line" aria-hidden="true" /> Data flow</span>
+                <span className="atlas-legend__item"><i className="lg-line is-selected" aria-hidden="true" /> Selected</span>
+                <span className="atlas-legend__item"><Badge count={1} /> Findings</span>
+                <span className="atlas-legend__item"><Badge count={2} /> 2 or more</span>
+              </span>
+            </>
+          )}
+        </div>
+      )}
+
       {(route.moduleId && !moduleById.get(route.moduleId) || route.fileId && !levelFile || route.symbolId && !selectedSymbol || route.findingId && !selectedFinding) && (
         <p className="atlas-notice" role="status">Part of this selection is unavailable in the current snapshot.</p>
       )}
 
       <div className={cn('atlas-layout', !showInspector && 'is-solo')}>
         <section ref={graphRegion} tabIndex={-1} className="atlas-stage" aria-label="Architecture graph" data-level={level}>
-          <div className={cn('zoom-layer is-base', showModule && 'is-covered')} data-level="zones" inert={showModule} onKeyDown={arrowNavigation}>
-            <ZoneMap
-              zones={zones}
-              openZones={openZones}
-              edges={moduleEdges}
-              zoneFindings={zoneFindings}
-              criticalByModule={criticalByModule}
-              selectedModuleId={showModule ? undefined : selectedModule?.id}
-              focusNodeIds={blastActive || (findingCrossesModules && !showModule) ? zoneFocusNodes : undefined}
-              focusEdgeIds={selectedFinding?.affected_edge_ids}
-              onToggleZone={(layer) => navigate({ ...route, zones: toggleZone(openZones, layer) })}
-              onSelectModule={selectModule}
-            />
+          <div className={cn('zoom-layer is-base', showModule && 'is-covered')} data-level="zones" data-layout={layout} inert={showModule} onKeyDown={arrowNavigation}>
+            {layout === 'layers' ? (
+              <LayeredOverview
+                modules={graph.modules}
+                files={graph.files}
+                findings={report.findings}
+                edges={graph.edges}
+                expanded={expandedColumns}
+                group={route.group ?? 'domain'}
+                findingsOnly={Boolean(route.findingsOnly)}
+                domain={route.domain && graph.modules.some((module) => module.name === route.domain) ? route.domain : undefined}
+                links={Boolean(route.links)}
+                onToggleColumn={toggleColumn}
+                onSelectDomain={(name) => layersNav({ domain: name, links: undefined })}
+                onToggleLinks={() => layersNav({ domain: route.domain, links: route.links ? undefined : true })}
+                onOpenModule={selectModule}
+                onOpenCase={(findingId) => navigate({ repo: summary.slug, name: 'finding', findingId })}
+              />
+            ) : (
+              <ZoneMap
+                zones={zones}
+                openZones={openZones}
+                edges={moduleEdges}
+                zoneFindings={zoneFindings}
+                criticalByModule={criticalByModule}
+                selectedModuleId={showModule ? undefined : selectedModule?.id}
+                focusNodeIds={blastActive || (findingCrossesModules && !showModule) ? zoneFocusNodes : undefined}
+                focusEdgeIds={selectedFinding?.affected_edge_ids}
+                onToggleZone={(layer) => navigate({ ...route, layout: 'graph', zones: toggleZone(openZones, layer) })}
+                onSelectModule={selectModule}
+              />
+            )}
           </div>
 
           <ZoomLayer show={showModule} originKey={levelModule ? `module:${levelModule.id}` : undefined} covered={showCluster || showFile} level="module" label={`Inside module ${levelModule?.name ?? ''}`}>
@@ -389,6 +509,7 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
                 selectedFileId={levelFile?.id}
                 focusNodeIds={selectedFinding?.affected_node_ids}
                 focusEdgeIds={selectedFinding?.affected_edge_ids}
+                fileFindings={fileFindings}
                 onSelectFile={selectFile}
                 onOpenCluster={openCluster}
                 onOpenModule={selectModule}
@@ -408,6 +529,7 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
                 selectedFileId={levelFile?.id}
                 focusNodeIds={selectedFinding?.affected_node_ids}
                 focusEdgeIds={selectedFinding?.affected_edge_ids}
+                fileFindings={fileFindings}
                 onSelectFile={selectFile}
                 onOpenCluster={openCluster}
                 onOpenModule={selectModule}
@@ -481,7 +603,7 @@ export function AtlasPage({ bundle, route, navigate }: AtlasPageProps) {
 
       <footer className="atlas-foot">
         <span className="atlas-foot__note">Static imports and detected HTTP calls, not runtime traffic.</span>
-        <span className="atlas-key" aria-label="Arrow legend">
+        <span className={cn('atlas-key', level === 'zones' && layout === 'layers' && 'is-hidden')} aria-label="Arrow legend">
           <span className="atlas-key__item"><span className="legend-line legend-line--import" /> import</span>
           {hasHttp && <span className="atlas-key__item"><span className="legend-line legend-line--http" /> HTTP call</span>}
           <span className="atlas-key__item"><span className="legend-line legend-line--cycle" /> cycle</span>
@@ -549,7 +671,7 @@ function ModuleInspector({
   onSelectFile: (fileId: string) => void
   onOpenFinding: (id: string) => void
 }) {
-  const sortedFiles = [...files].sort((a, b) => b.hotspot_score - a.hotspot_score)
+  const sortedFiles = [...files].sort((a, b) => b.hotspot_score - a.hotspot_score).slice(0, KEY_FILES)
   const related = findings.filter((finding) =>
     finding.affected_node_ids.includes(module.id)
   )
@@ -592,28 +714,32 @@ function ModuleInspector({
             <dt>Files</dt>
             <dd>{module.file_count}</dd>
           </div>
-          <div>
-            <dt>Fan in / out</dt>
-            <dd>{module.fan_in} / {module.fan_out}</dd>
-          </div>
-          <div>
-            <dt>Avg. churn</dt>
-            <dd>{module.avg_churn.toFixed(1)}</dd>
-          </div>
         </dl>
 
-        <div className="module-flags">
-          <span className={cn('archunit-flag', module.has_archunit_rule && 'is-enforced')}>
-            <span className="archunit-flag__mark">A</span>
-            {module.has_archunit_rule ? 'ArchUnit enforced' : 'No ArchUnit rule'}
-          </span>
-          <span className="module-flags__layer">{layerLabels[module.layer].label}</span>
-        </div>
+        {related.length > 0 && (
+          <div className="module-related">
+            <span className="eyebrow">Findings · {related.length}</span>
+            {related.map((finding) => (
+              <button
+                type="button"
+                key={finding.id}
+                className="module-related__row"
+                onClick={() => onOpenFinding(finding.id)}
+              >
+                <span className="module-related__rank">
+                  {String(finding.rank).padStart(2, '0')}
+                </span>
+                <span>{finding.title}</span>
+                <ArrowUpRightIcon size={13} />
+              </button>
+            ))}
+          </div>
+        )}
 
         <div className="module-files">
           <div className="module-files__head">
             <span className="eyebrow">Key files</span>
-            <span className="mono">{module.file_count} total</span>
+            <span className="mono">top {sortedFiles.length} of {module.file_count}</span>
           </div>
           {sortedFiles.length ? (
             <div className="module-file-list">
@@ -652,25 +778,6 @@ function ModuleInspector({
           )}
         </div>
 
-        {related.length > 0 && (
-          <div className="module-related">
-            <span className="eyebrow">Linked findings</span>
-            {related.slice(0, 2).map((finding) => (
-              <button
-                type="button"
-                key={finding.id}
-                className="module-related__row"
-                onClick={() => onOpenFinding(finding.id)}
-              >
-                <span className="module-related__rank">
-                  {String(finding.rank).padStart(2, '0')}
-                </span>
-                <span>{finding.title}</span>
-                <ArrowUpRightIcon size={13} />
-              </button>
-            ))}
-          </div>
-        )}
       </div>
     </div>
   )

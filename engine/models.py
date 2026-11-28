@@ -160,6 +160,7 @@ class SnapshotDiff(BaseModel):
     classification: DriftClassification
     summary: str
     hotspot_shifts: list[HotspotShift] = Field(default_factory=list)
+    baseline_health: HealthScores | None = None  # all five baseline scores (the live compare shows both sides)
 
 
 class FileDependencyRef(BaseModel):
