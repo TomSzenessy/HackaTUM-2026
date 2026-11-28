@@ -14,7 +14,7 @@ from engine.analysis.parser import parse_source_file
 from engine.core.code import ClassInfo, MethodInfo, ParsedFile, compute_lcom
 from studio.languages import BY_ID, IDENTIFIERS, LITERALS, STRINGS
 
-ENGINE_LANGUAGES = ("java", "typescript", "tsx", "python", "c", "cpp")
+ENGINE_LANGUAGES = ("java", "typescript", "tsx", "javascript", "python", "c", "cpp")
 IF_LIKE = frozenset({"if_statement", "if_expression", "if", "unless"})
 ELIF = frozenset({"elif_clause", "else_if_clause", "elsif"})
 TERNARY = frozenset({"conditional_expression", "ternary_expression", "conditional"})

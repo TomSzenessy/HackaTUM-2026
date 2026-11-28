@@ -16,7 +16,7 @@ evidence, and Pre-/Post-March 2025 snapshot diff, plus adds broad multi-language
 | Files, one file, its code | What does a file import, who imports it, its commit topics, and which lines have problems? |
 | Map | Which modules exist, how they connect, and an **Intended rules** vs. **Actual links** overlay |
 | Similarity | Topics, hidden bridges, documentation gaps, misplaced files, search, and two whole files compared |
-| History | Pre-/Post-March 2025 evolution diff, AI-declared commits, commit topics (divergent change), risk hotspots, and hidden co-change links |
+| History | Pre-/Post-March 2025 evolution diff (baseline and HEAD analysed the same way in clean worktrees), AI-declared commits, commit topics (divergent change), risk hotspots, and hidden co-change links |
 | Pipeline (`+ Analyse` / replay) | Real-time animated branching flowchart with live node counters and `checkGPT` vs. whole-repo LLM token contrast |
 
 Every criterion page explains what is counted, labels `Good` / `Watch` thresholds with their exact unit,

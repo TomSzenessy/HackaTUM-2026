@@ -7,7 +7,7 @@ import networkx as nx
 import pytest
 
 from engine.core.code import SourceFile
-from studio import compare, discover, findings, pipeline, server, source
+from studio import compare, discover, findings, measure, pipeline, server, source
 
 OFFLINE = {"ai": False, "meaning": False}
 
@@ -468,3 +468,119 @@ def test_persist_duckdb_writes_embedding_vectors(tmp_path):
         assert rows == [("HEAD", "file", "a.py")]
     finally:
         conn.close()
+
+
+def test_clone_groups_find_a_pair_even_when_the_first_shape_match_differs():
+    """Same syntax shape for A, B, C; only B and C share names: (B, C) is a clone group (#70)."""
+    def method(file, names):
+        return {"hash": "h1", "tokens": 100, "loc": 10, "names": set(names), "file": file, "start": 1}
+    groups = measure.clone_groups([method("a.py", "ab"), method("b.py", "xy"), method("c.py", "xy")], 1, 1)
+    assert [[m["file"] for m in g] for g in groups] == [["b.py", "c.py"]]
+
+
+def test_api_survives_a_proxy_that_sends_no_usage(tmp_path, monkeypatch):
+    """OpenAI-compatible proxies may answer with usage=None (#70)."""
+    from studio import api
+
+    class Usage:
+        def __init__(self):
+            self.rows = []
+
+        def add(self, model, **counts):
+            self.rows.append(counts)
+
+    def fake_client(timeout=None):
+        def embeddings_create(model, input, **_):
+            return SimpleNamespace(usage=None, data=[SimpleNamespace(index=k, embedding=[1.0, 0.0, 0.0, 0.0]) for k in range(len(input))])
+
+        def chat_create(**_):
+            return SimpleNamespace(usage=None, choices=[SimpleNamespace(message=SimpleNamespace(content='{"ok": true}'))])
+        return SimpleNamespace(embeddings=SimpleNamespace(create=embeddings_create),
+                               chat=SimpleNamespace(completions=SimpleNamespace(create=chat_create)))
+
+    monkeypatch.setattr(api, "CACHE", tmp_path)
+    monkeypatch.setattr(api, "client", fake_client)
+    monkeypatch.setattr(api, "llm_model", lambda: "proxy-model")
+    usage = Usage()
+    vectors = api.embed(["some text"], {"batch": 8, "concurrency": 1}, "proxy-embed", 4, usage)
+    assert vectors.shape == (1, 4) and usage.rows[-1]["input"] > 0
+    assert api.ask("t", "task", {"a": 1}, usage) == {"ok": True}
+    with pytest.raises(RuntimeError, match="dimensions"):
+        api.embed(["other text"], {"batch": 8, "concurrency": 1}, "proxy-embed", 8, usage)
+
+
+def test_circle_facts_do_not_mix_one_circle_with_the_whole_repository(analysed):
+    """The size of one circle and the repo-wide count after the fix are separate facts (#70)."""
+    _, data = analysed
+    module_circles = [f for f in data["main"]["findings"] if f["c"] == "cycles" and not f["id"].startswith("cycles:files:")]
+    assert module_circles
+    for finding in module_circles:
+        facts = {name: (value, note) for name, value, note in finding["facts"]}
+        assert facts["Modules in this circle"][1] == ""
+        assert facts["Modules in any circle"][0] >= facts["Modules in this circle"][0]
+        assert facts["Modules in any circle"][1].startswith("after this fix: ")
+
+
+def test_layers_come_from_the_language_plugin(tmp_path):
+    """Python and JavaScript files get their own plugin's layer rules, not Java's (#70)."""
+    repo = repository(tmp_path, {
+        "app/models.py": "class Order:\n    pass\n",
+        "app/routes.py": "def index():\n    return 1\n",
+        "web/src/components/Button.js": "export const Button = () => null;\n",
+    })
+    layers = {f.rel_path: f.layer for f in discover.discover(repo)["sources"]}
+    assert layers["app/models.py"] != "unknown"
+    assert layers["app/routes.py"] != "unknown"
+    assert layers["web/src/components/Button.js"] != "unknown"
+
+
+def test_splitting_a_big_module_keeps_languages_apart():
+    """Java and TypeScript files both under core/ form `java:core` and `web:core`; dividing the big Java
+    module must not count the TypeScript files as part of it (#70)."""
+    files = [SourceFile(f"core/{side}/F{k}.java", None, "java", "", "unknown") for side in "ab" for k in range(30)]
+    files += [SourceFile(f"core/ui/g{k}.ts", None, "typescript", "", "unknown") for k in range(30)]
+    modules = {f.rel_path: f.module for f in discover.assign_modules(files, set(), {})}
+    assert {m for p, m in modules.items() if p.endswith(".ts")} == {"web:core"}
+    assert {m for p, m in modules.items() if p.endswith(".java")} == {"java:core/a", "java:core/b"}
+
+
+def test_javascript_is_parsed_by_the_engine_plugin(tmp_path, monkeypatch):
+    """JavaScript uses the engine's TypeScript plugin, not the generic fallback (#70)."""
+    path = tmp_path / "a.js"
+    path.write_text('import x from "./b";\nconst y = require("./c");\nclass A { m() { if (x) { return 1 } return 2 } }\n')
+
+    def no_fallback(*_):
+        raise AssertionError("generic fallback used for JavaScript")
+    monkeypatch.setattr(source, "_generic_parsed", no_fallback)
+    unit = source.parse(SourceFile("a.js", path, "javascript", "", "unknown"))
+    assert {"./b", "./c"} <= set(unit.parsed.imports)
+    assert [c.name for c in unit.parsed.classes] == ["A"]
+
+
+def test_unchanged_code_shows_no_drift_since_the_baseline(tmp_path):
+    """Baseline and HEAD go through the same analysis: identical code means zero deltas (#70)."""
+    repo = tmp_path / "drift"
+    files = {
+        "orders/order.py": "from billing import invoice\n\n\ndef total(o):\n    return invoice.amount(o) + 1\n",
+        "billing/invoice.py": "from orders import order\n\n\ndef amount(o):\n    return order.total(o) - 1 if o else 0\n",
+        "shop/app.py": "from orders import order\n\n\ndef main():\n    return order.total(1)\n",
+    }
+    for rel, text in files.items():
+        (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (repo / rel).write_text(text)
+    git = ["git", "-C", str(repo), "-c", "user.email=a@b.invalid", "-c", "user.name=a"]
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    for when, message in (("2024-06-01T12:00:00", "code"), ("2025-06-01T12:00:00", "docs only")):
+        if message == "docs only":
+            (repo / "README.md").write_text("notes\n")
+        env = {**__import__("os").environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}
+        subprocess.run([*git, "add", "."], check=True, env=env)
+        subprocess.run([*git, "commit", "-qm", message], check=True, env=env)
+    from studio import engine_bridge
+    idx = {rel: k for k, rel in enumerate(sorted(files))}
+    evolution = engine_bridge.extract_snapshot_evolution(repo, "2025-01-01", idx, 100)
+    assert evolution is not None
+    assert (evolution["newCycles"], evolution["resolvedCycles"]) == (0, 0)
+    assert (evolution["newViolations"], evolution["resolvedViolations"]) == (0, 0)
+    assert evolution["locDelta"] == 0 and evolution["healthDelta"] == 0
+    assert evolution["hotspotShifts"] == []

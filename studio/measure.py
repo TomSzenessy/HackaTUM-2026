@@ -38,10 +38,15 @@ def clone_groups(methods, min_tokens, min_lines):
     for items in by_shape.values():
         if len(items) < 2:
             continue
-        first = items[0]
-        close = [first] + [m for m in items[1:] if len(m["names"] & first["names"]) / max(1, len(m["names"] | first["names"])) >= 0.5]
-        if len(close) >= 2:
-            groups.append(close)
+        # greedy partition: a seed that matches nobody must not hide a pair among the rest
+        rest = items
+        while len(rest) >= 2:
+            first = rest[0]
+            close = [first] + [m for m in rest[1:] if len(m["names"] & first["names"]) / max(1, len(m["names"] | first["names"])) >= 0.5]
+            if len(close) >= 2:
+                groups.append(close)
+            taken = {id(m) for m in close}
+            rest = [m for m in rest if id(m) not in taken]
     groups.sort(key=lambda g: (-g[0]["loc"] * (len(g) - 1), g[0]["file"], g[0]["start"]))
     return groups
 

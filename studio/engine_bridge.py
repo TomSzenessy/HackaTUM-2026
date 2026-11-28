@@ -16,7 +16,6 @@ from engine.analysis.roles import classify_roles
 from engine.core.db import AnalysisDB
 from engine.core.models import HotspotShift
 from engine.evaluation.embeddings import assign_commit_topics, commit_topic_threshold
-from engine.evaluation.scoring import compute_health_scores
 from engine.history.ai_evidence import analyze_ai_assistance
 from engine.history.commit_topics import _GENERIC_SUBJECT, _commit_url_prefix, build_commit_topics
 from engine.history.diff import (
@@ -164,8 +163,11 @@ def extract_commit_topics(
                     "roles": {str(fid): roles.get(paths[fid], "logic") for fid in sorted(touched)},
                     "commits": entries,
                 }
-            except Exception:
-                pass  # fall through to deterministic local-tfidf below
+            except Exception as error:
+                from studio.pipeline import Cancelled  # late import: pipeline imports this module
+                if isinstance(error, Cancelled):
+                    raise  # a cancelled run must stop, not fall back (#70)
+                # fall through to deterministic local-tfidf below
 
     ct = build_commit_topics(
         root,
@@ -223,16 +225,34 @@ def extract_ai_evidence(root: Path, since: str, paths: list[str], idx: dict[str,
     }
 
 
+def _snapshot_metrics(root: Path, sha: str, max_commits: int) -> dict:
+    """Engine metrics of one commit, analysed in a temporary detached worktree."""
+    with tempfile.TemporaryDirectory(prefix="checkgpt_studio_snap_") as tmp_dir:
+        wt_path = Path(tmp_dir) / "snapshot"
+        subprocess.run(
+            ["git", "-C", str(root), "worktree", "add", "--detach", str(wt_path), sha],
+            check=True, capture_output=True, text=True, timeout=60,
+        )
+        try:
+            return _analyze_snapshot_metrics(wt_path, sha, max_commits=max_commits)
+        finally:
+            subprocess.run(
+                ["git", "-C", str(root), "worktree", "remove", "--force", str(wt_path)],
+                capture_output=True, text=True, timeout=30,
+            )
+
+
 def extract_snapshot_evolution(
     root: Path,
     baseline_date: str,
-    parsed: list,
-    graph,
-    history,
     idx: dict[str, int],
     max_commits: int = 1000,
+    cancelled=lambda: False,
 ) -> dict | None:
-    """Compare HEAD against the latest commit on or before `baseline_date` in a temporary worktree (#20)."""
+    """Compare HEAD against the latest commit on or before `baseline_date` (#20).
+
+    Both commits go through the same engine analysis in clean worktrees (#70): comparing the engine's
+    baseline with Studio's own HEAD model reported renamed modules as new and resolved cycles."""
     if not baseline_date:
         return None
     root = Path(root).resolve()
@@ -249,40 +269,27 @@ def extract_snapshot_evolution(
     if baseline_sha == head_full:
         return None
 
-    with tempfile.TemporaryDirectory(prefix="checkgpt_studio_base_") as tmp_dir:
-        wt_path = Path(tmp_dir) / "baseline"
+    from studio.pipeline import Cancelled  # late import: pipeline imports this module
+    snapshots = {}
+    for name, sha in (("base", baseline_sha), ("head", head_full)):
+        if cancelled():
+            raise Cancelled()
         try:
-            subprocess.run(
-                ["git", "-C", str(root), "worktree", "add", "--detach", str(wt_path), baseline_sha],
-                check=True, capture_output=True, text=True, timeout=60,
-            )
-            try:
-                base = _analyze_snapshot_metrics(wt_path, baseline_sha, max_commits=min(max_commits, 1000))
-            finally:
-                subprocess.run(
-                    ["git", "-C", str(root), "worktree", "remove", "--force", str(wt_path)],
-                    capture_output=True, text=True, timeout=30,
-                )
+            snapshots[name] = _snapshot_metrics(root, sha, min(max_commits, 1000))
         except Exception:
             return None
+    base, head = snapshots["base"], snapshots["head"]
 
-    curr_health = compute_health_scores(parsed, graph, history)
-    curr_cycles = {frozenset(scc) for scc in graph.module_cycles}
-    new_cycles, resolved_cycles = count_cycle_changes(base["cycle_sigs"], curr_cycles)
-    curr_violations = {
-        (e.source_file, e.target_file)
-        for e in graph.edges
-        if e.is_layer_violation or e.is_archunit_violation
-    }
-    new_violations = len(curr_violations - base["violation_sigs"])
-    resolved_violations = len(base["violation_sigs"] - curr_violations)
+    new_cycles, resolved_cycles = count_cycle_changes(base["cycle_sigs"], head["cycle_sigs"])
+    new_violations = len(head["violation_sigs"] - base["violation_sigs"])
+    resolved_violations = len(base["violation_sigs"] - head["violation_sigs"])
 
-    curr_avg_churn = sum(history.file_churn.values()) / max(1, len(parsed))
+    curr_avg_churn = head["avg_churn"]
     base_avg_churn = base["avg_churn"]
     churn_delta_pct = round(((curr_avg_churn - base_avg_churn) / base_avg_churn) * 100.0, 1) if base_avg_churn > 0 else 0.0
-    curr_loc = sum(pf.loc for pf in parsed)
+    curr_loc = head["loc"]
     loc_delta = curr_loc - base["loc"]
-    health_delta = round(curr_health.overall - base["health"], 1)
+    health_delta = round(head["health"] - base["health"], 1)
     classification = classify_drift(
         new_cycles=new_cycles,
         resolved_cycles=resolved_cycles,
@@ -294,36 +301,36 @@ def extract_snapshot_evolution(
 
     shifts: list[HotspotShift] = []
     sizes: dict[str, float] = {}
-    for pf in parsed:
-        rel = pf.source.rel_path
+    for rel, hf in sorted(head["files_by_id"].items()):
         bf = base["files_by_id"].get(rel)
         if not bf:
             continue
-        sizes[rel] = float(pf.loc)
-        if bf["loc"] > 0 and abs(pf.loc - bf["loc"]) >= 20:
-            delta_pct = round(((pf.loc - bf["loc"]) / bf["loc"]) * 100.0, 1)
+        loc, lcom = hf["loc"], hf["lcom"]
+        sizes[rel] = float(loc)
+        if bf["loc"] > 0 and abs(loc - bf["loc"]) >= 20:
+            delta_pct = round(((loc - bf["loc"]) / bf["loc"]) * 100.0, 1)
             shifts.append(HotspotShift(
-                target=rel, metric="LOC", before=float(bf["loc"]), after=float(pf.loc), delta_pct=delta_pct,
+                target=rel, metric="LOC", before=float(bf["loc"]), after=float(loc), delta_pct=delta_pct,
                 interpretation="Grew rapidly without decomposition." if delta_pct > 0 else "Trimmed via modular extraction.",
             ))
-        if abs(pf.lcom - bf["lcom"]) >= 0.08:
-            delta_pct = round(((pf.lcom - bf["lcom"]) / max(0.05, bf["lcom"])) * 100.0, 1)
+        if abs(lcom - bf["lcom"]) >= 0.08:
+            delta_pct = round(((lcom - bf["lcom"]) / max(0.05, bf["lcom"])) * 100.0, 1)
             shifts.append(HotspotShift(
-                target=rel, metric="LCOM", before=round(bf["lcom"], 2), after=round(pf.lcom, 2), delta_pct=delta_pct,
-                interpretation="Cohesion degraded as responsibilities piled up." if pf.lcom > bf["lcom"] else "Cohesion improved.",
+                target=rel, metric="LCOM", before=round(bf["lcom"], 2), after=round(lcom, 2), delta_pct=delta_pct,
+                interpretation="Cohesion degraded as responsibilities piled up." if lcom > bf["lcom"] else "Cohesion improved.",
             ))
     top_shifts = rank_hotspot_shifts(shifts, sizes)[:8]
 
     return {
         "baselineDate": baseline_date,
         "baselineSha": base["sha"],
-        "currentSha": history.commit_sha,
+        "currentSha": head["sha"],
         "classification": classification,
         "locBefore": base["loc"],
         "locAfter": curr_loc,
         "locDelta": loc_delta,
         "healthBefore": round(base["health"], 1),
-        "healthAfter": round(curr_health.overall, 1),
+        "healthAfter": round(head["health"], 1),
         "healthDelta": health_delta,
         "newCycles": new_cycles,
         "resolvedCycles": resolved_cycles,

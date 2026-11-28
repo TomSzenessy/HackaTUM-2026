@@ -571,7 +571,10 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     evolution = None
     if run.get("baselineDate") and window["commits"] >= 5:
         progress("history", .65, f"comparing against {run['baselineDate']}")
-        evolution = engine_bridge.extract_snapshot_evolution(root, run["baselineDate"], parsed, graph, history, idx, run["maxCommits"])
+        evolution = engine_bridge.extract_snapshot_evolution(
+            root, run["baselineDate"], idx, run["maxCommits"],
+            # progress() raises Cancelled when the user cancelled the run
+            cancelled=lambda: progress("history", .7, f"analysing {run['baselineDate']} and HEAD the same way") or False)
     emit(commits=window["commits"], aiCommits=ai_evidence["aiCommits"] if ai_evidence else 0)
     progress("history", 1, f"{window['commits']:,} commits over {window['span']}")
 

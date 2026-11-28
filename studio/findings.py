@@ -208,12 +208,15 @@ class Context:
 def cycles(x):
     roles = classify_roles([u.parsed for u in x.units.values()])
     value = x.criteria["cycles"]["value"]
+    modules_now = None
     for scc, cuts, total, imports in module_cycle_cuts(x.graph, roles)[:3]:
         share = sum(1 for p in x.paths if x.module_of[p] in set(scc)) / x.n
         for a, b, edges in cuts[:4 if len(scc) > 3 else 1]:
             pairs = [(e.source_file, e.target_file) for e in edges]
             advice = [x.untangle(s, t) for s, t in pairs[:3]]
             after_value, modules_left = x.cycle_after(pairs)
+            if modules_now is None:
+                _, modules_now = x.cycle_after([])
             x.add("cycles", f"{a}>{b}", f"Remove the {plural(len(edges), 'import')} from {x.label[a]} to {x.label[b]}",
                   [s for s, _ in pairs] + [t for _, t in pairs],
                   f"{len(scc)} modules currently depend on each other in a circle, so none can be built, tested or changed alone. "
@@ -221,7 +224,8 @@ def cycles(x):
                   [f"{takes} {how}" for takes, how in advice]
                   + ([f"Repeat for the other {len(edges) - 3} imports listed under Files."] if len(edges) > 3 else [])
                   + [f"Breaking the whole circle takes {plural(total, 'link')} between modules ({plural(imports, 'import')})."],
-                  [["Modules in the circle", len(scc), f"after this fix: {modules_left}"], ["Imports to change", len(edges), ""],
+                  [["Modules in this circle", len(scc), ""],
+                   ["Modules in any circle", modules_now, f"after this fix: {modules_left}"], ["Imports to change", len(edges), ""],
                    ["Share of all files", f"{round(100 * share)}%", "live in these modules"]],
                   [c for s, t in pairs[:2] for c in x.import_excerpt(s, t)],
                   after=after_value, effort="Small" if len(edges) <= 2 else "Medium" if len(edges) <= 8 else "Large",
@@ -419,7 +423,7 @@ def duplication(x):
               f"Merge the {len(group)} copies of {keep['name']}()", [m["file"] for m in ordered],
               f"The same {keep['loc']} lines exist {len(group)} times. A fix made in one copy is easy to forget in the others.",
               [f"{home}. {what}"] + [f"Replace lines {m['start']}–{m['end']} of {x.name(m['file'])} with a call to it." for m in ordered[1:5]],
-              [["Copies", len(group), ""], ["Lines you can delete", keep["loc"] * (len(group) - 1), ""]],
+              [["Copies", len(group), ""], ["Lines you can delete", sum(m["loc"] for m in ordered[1:]), ""]],
               [x.src.code(keep["file"], keep["start"], keep["end"], cap=40, marks=marks_a),
                x.src.code(other["file"], other["start"], other["end"], cap=40, marks=marks_b)],
               sourceMarks=[{"file": m["file"], "from": m["start"], "to": m["end"], "label": "Copied method"} for m in ordered],

@@ -120,7 +120,7 @@ def discover(root, exclude=(), max_docs=3000):
         if reason:
             skipped[reason] += 1
             continue
-        item = SourceFile(rel, path, lang.id, "", infer_layer(rel, lang.id))
+        item = SourceFile(rel, path, lang.id, "", layer_of(rel, lang))
         if is_test(rel, lang.id) or set(folders) & TEST_ONLY:
             tests.append(item)
         elif set(folders) & ASIDE:
@@ -183,6 +183,16 @@ def _generic_modules(files, roots):
     return out
 
 
+def layer_of(rel, lang):
+    """The engine plugin's layer rule (#70): Python and generic rules differ from Java's; js-family files use TypeScript's."""
+    language = "typescript" if lang.family == "js" else lang.id
+    try:
+        plugin = plugin_for(language)
+    except ValueError:  # no engine plugin (dart, ...)
+        return infer_layer(rel, language)
+    return plugin.layer_of(rel, language)
+
+
 def _split_oversized(files, modules):
     """A module holding most of the code says nothing: divide it by its next folder level."""
     for _ in range(3):
@@ -241,7 +251,6 @@ def assign_modules(files, roots, manifests):
     for family, group in by_family.items():
         for path, module in _generic_modules(group, roots).items():
             named[path] = f"{PREFIX[family]}:{module}"
-    short = {p: m.split(":", 1)[1] for p, m in named.items()}
-    kinds = {p: m.split(":", 1)[0] for p, m in named.items()}
-    short = _split_oversized(files, short)
-    return [replace(f, module=f"{kinds[f.rel_path]}:{short[f.rel_path]}") for f in files]
+    # split on full ids: `java:core` and `web:core` are different modules (#70)
+    named = _split_oversized(files, named)
+    return [replace(f, module=named[f.rel_path]) for f in files]

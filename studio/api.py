@@ -101,14 +101,18 @@ def embed(texts, cfg, model, dim, usage, progress=lambda done, total: None):
             if "embedding-3" in model:
                 body["dimensions"] = dim
             r = api.embeddings.create(**body)
-            return batch, [d.embedding for d in sorted(r.data, key=lambda d: d.index)], r.usage.total_tokens
+            # OpenAI-compatible proxies may send usage=None: estimate ~4 characters per token (#70)
+            tokens = getattr(r.usage, "total_tokens", None) or sum(len(texts[i]) for i in batch) // 4
+            return batch, [d.embedding for d in sorted(r.data, key=lambda d: d.index)], tokens
 
         with ThreadPoolExecutor(cfg["concurrency"]) as pool:
             for batch, vectors, tokens in pool.map(one, batches):
                 usage.add(model, input=tokens)
                 chars = sum(len(texts[i]) for i in batch) or 1
                 for i, vector in zip(batch, vectors):
-                    v = np.asarray(vector[:dim], dtype=np.float32)
+                    if len(vector) != dim:  # cutting a non-Matryoshka vector would silently change its meaning
+                        raise RuntimeError(f"{model} returned {len(vector)} dimensions, not {dim}: set embeddingDim to {len(vector)}")
+                    v = np.asarray(vector, dtype=np.float32)
                     v /= max(1e-9, float(np.linalg.norm(v)))
                     share = tokens * len(texts[i]) / chars
                     found[keys[i]] = (v, share)
@@ -145,6 +149,8 @@ def ask(name, task, facts, usage):
         model=model, response_format={"type": "json_object"},
         messages=[{"role": "system", "content": SYSTEM}, {"role": "user", "content": body}])
     data = json.loads(r.choices[0].message.content or "{}")
-    usage.add(model, input=r.usage.prompt_tokens, output=r.usage.completion_tokens)
-    path.write_text(json.dumps({"data": data, "in": r.usage.prompt_tokens, "out": r.usage.completion_tokens}))
+    tokens_in = getattr(r.usage, "prompt_tokens", None) or 0
+    tokens_out = getattr(r.usage, "completion_tokens", None) or 0
+    usage.add(model, input=tokens_in, output=tokens_out)
+    path.write_text(json.dumps({"data": data, "in": tokens_in, "out": tokens_out}))
     return data
