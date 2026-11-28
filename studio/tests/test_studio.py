@@ -246,3 +246,18 @@ def test_a_ruby_module_that_only_holds_classes_is_not_a_type(tmp_path):
     (tmp_path / "base.rb").write_text("module Rack\n  module Guard\n    class Base\n    end\n  end\nend\n")
     unit = source.parse(SourceFile("base.rb", tmp_path / "base.rb", "ruby", "", ""))
     assert [d.name for d in unit.decls] == ["Base"]
+
+
+def test_a_lint_boundary_the_project_declares_is_enforced(workspace, tmp_path):
+    boundary = {"linter": {"rules": {"style": {"noRestrictedImports": {"level": "error", "options": {"patterns": [
+        {"group": ["../web/**"], "message": "lib must not import from web"}]}}}}}}
+    repo = repository(tmp_path, {
+        "biome.json": json.dumps({"overrides": [{"includes": ["src/lib/**"], **boundary}]}),
+        "src/lib/money.ts": 'import { page } from "../web/page";\nexport const money = () => page();\n',
+        "src/web/page.ts": "export const page = () => 1;\n",
+        "src/web/start.ts": 'import { money } from "../lib/money";\nexport const start = () => money();\n',
+    })
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    assert data["criteria"]["intended"]["value"] > 0
+    [finding] = [f for f in data["findings"] if f["c"] == "intended"]
+    assert "lib" in finding["title"] and finding["code"]

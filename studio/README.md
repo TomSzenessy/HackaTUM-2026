@@ -21,8 +21,12 @@ Words and numbers on the page explain themselves: every check says what it measu
 what to do, and counts from Git history name the time span they cover.
 
 > Status: in progress. A check that cannot be measured is shown as such and does not count towards the score.
-> Architecture rules are only scored when the repository states some (architecture tests, module
-> declarations, lint boundaries) or follows a known layering.
+> Architecture rules are only scored when the repository states some or follows a known layering.
+
+Intended architecture is read by `engine/intended`: ArchUnit tests; Biome, ESLint, dependency-cruiser and Nx
+import boundaries; workspace dependencies; import-linter, Tach, Python architecture tests and banned imports;
+Go `internal/`; CMake, Bazel and C/C++ `internal/`; and rules written in Markdown (shown, not enforced). A statement that is not fully understood is skipped, never
+guessed. Method, field and naming rules of architecture tests are not dependency rules and are not read.
 
 ## What is deliberately not reported
 

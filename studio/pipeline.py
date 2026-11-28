@@ -410,7 +410,8 @@ def analyse(root, cfg, progress, usage):
     resolved = resolve.resolve(list(units.values()), list(units.values()), root)
     graph = resolve.analysis(list(units.values()), resolved)
     docs = found["docs"]
-    intended = build_intended_graph(root, parsed, IntendedContext(config_files={"archunit": found["archunit"]}, doc_files=[p for _, p in docs]), actual=graph)
+    rules = IntendedContext(config_files=found["rules"], doc_files=[p for _, p in docs])
+    intended = build_intended_graph(root, parsed, rules, actual=graph)
     comparison = compare_architectures(intended, graph)
     fg = nx.DiGraph()
     fg.add_nodes_from(paths)

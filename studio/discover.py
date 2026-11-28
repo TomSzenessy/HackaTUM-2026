@@ -9,6 +9,7 @@ from pathlib import Path
 from engine.analysis.filters import apply_build_modules
 from engine.core.code import SourceFile
 from engine.core.config import MAX_FILE_BYTES
+from engine.intended import discover_with_context
 from engine.languages import plugin_for
 from engine.languages.conventions import infer_layer, infer_module
 from studio.languages import BY_ID, OTHER_CODE, is_test, language_of
@@ -66,10 +67,16 @@ def _skip_reason(rel, path):
     return None
 
 
+def rule_files(root):
+    """Architecture tests, lint boundaries and build files, found the way the engine finds them. Links are not followed."""
+    _, context = discover_with_context(root)
+    return {kind: [p for p in paths if _readable(p, root)] for kind, paths in sorted(context.config_files.items())}
+
+
 def discover(root, exclude=(), max_docs=3000):
-    """Returns {sources, tests, docs, archunit, manifests, skipped, other}."""
+    """Returns {sources, tests, docs, rules, manifests, skipped, other}. `rules` are the engine's architecture rule files."""
     root = Path(root).resolve()
-    sources, tests, docs, archunit = [], [], [], []
+    sources, tests, docs = [], [], []
     manifests, skipped, other = defaultdict(set), Counter(), Counter()
     for rel in tracked_files(root):
         parts = rel.split("/")
@@ -99,8 +106,6 @@ def discover(root, exclude=(), max_docs=3000):
         if not _readable(path, root):
             skipped["too large or not a regular file"] += 1
             continue
-        if name.endswith(".java") and any(k in name for k in ("Architecture", "ArchUnit", "ArchTest")):
-            archunit.append(path)
         reason = "build configuration" if BUILD_FILES.search(rel) else _skip_reason(rel, path)
         if reason:
             skipped[reason] += 1
@@ -116,7 +121,7 @@ def discover(root, exclude=(), max_docs=3000):
     roots = {r for found in manifests.values() for r in found}
     packages = manifests.get("package.json", set())
     return {"sources": assign_modules(sources, roots, packages), "tests": assign_modules(tests, roots, packages), "docs": docs[:max_docs],
-            "archunit": archunit, "manifests": {k: sorted(v) for k, v in manifests.items()}, "skipped": dict(skipped), "other": dict(other)}
+            "rules": rule_files(root), "manifests": {k: sorted(v) for k, v in manifests.items()}, "skipped": dict(skipped), "other": dict(other)}
 
 
 def _nearest(rel, roots):
