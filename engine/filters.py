@@ -233,3 +233,27 @@ def discover_archunit_files(repo_root: Path) -> list[Path]:
                 archunit_files.append(Path(dirpath) / fname)
     return archunit_files
 
+
+def discover_doc_files(repo_root: Path, max_docs: int = 200) -> list[tuple[str, Path]]:
+    """Deterministically discover Markdown documentation files (README, docs/**, ADRs)."""
+    repo_root = repo_root.resolve()
+    docs: list[tuple[str, Path]] = []
+    for dirpath, dirnames, filenames in os.walk(repo_root):
+        dirnames[:] = sorted(
+            d for d in dirnames if d not in EXCLUDED_DIRS and not d.startswith(".")
+        )
+        for fname in sorted(filenames):
+            if not fname.lower().endswith((".md", ".mdx")):
+                continue
+            abs_path = Path(dirpath) / fname
+            if abs_path.is_symlink():
+                continue
+            try:
+                if abs_path.stat().st_size > MAX_FILE_BYTES:
+                    continue
+            except OSError:
+                continue
+            rel = abs_path.relative_to(repo_root).as_posix()
+            docs.append((rel, abs_path))
+    docs.sort(key=lambda item: (0 if "readme" in item[0].lower() or item[0].startswith("docs/") else 1, item[0]))
+    return docs[:max_docs]

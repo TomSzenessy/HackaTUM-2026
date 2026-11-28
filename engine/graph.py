@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
@@ -48,6 +48,26 @@ class GraphAnalysis:
     archunit_violations: list[ResolvedEdge] = field(default_factory=list)
     # {language: {"internal": n, "resolved": m}}: imports that point into the repo, and how many resolved (#15)
     import_resolution: dict[str, dict[str, int]] = field(default_factory=dict)
+    layered_convention: bool = True
+    has_declared_rules: bool = False
+
+
+CORE_LAYERS: tuple[str, ...] = ("web", "service", "repository", "domain")
+
+
+def has_layered_convention(parsed_files: list[ParsedFile]) -> bool:
+    """Return True when the repository follows a classic layered folder convention (#36).
+
+    Small repos (< 50 files, e.g. unit fixtures) qualify when at least 2 core layers exist.
+    Larger repos must populate all 4 core layers (web, service, repository, domain), each
+    with at least max(3, 1% of files), so projects whose top-level build units happen to be
+    named `model/` or `services/` (like Keycloak) do not trigger false layering violations.
+    """
+    counts = Counter(pf.source.layer for pf in parsed_files)
+    if len(parsed_files) < 50:
+        return sum(1 for layer in CORE_LAYERS if counts[layer] > 0) >= 2
+    threshold = max(3, int(len(parsed_files) * 0.01))
+    return all(counts[layer] >= threshold for layer in CORE_LAYERS)
 
 
 def _build_java_index(parsed_files: list[ParsedFile]) -> tuple[dict[str, str], dict[str, list[str]]]:
@@ -305,6 +325,9 @@ def build_dependency_graph(
     file_graph = nx.DiGraph()
     module_graph = nx.DiGraph()
 
+    layered = has_layered_convention(parsed_files)
+    declared_rules = bool(archunit_rules or module_api_rules)
+
     for pf in parsed_files:
         file_graph.add_node(pf.source.rel_path, module=pf.source.module, layer=pf.source.layer)
         if not module_graph.has_node(pf.source.module):
@@ -409,7 +432,7 @@ def build_dependency_graph(
                 tgt_mod = tgt_pf.source.module
                 tgt_layer = tgt_pf.source.layer
 
-                layer_rule = _check_layer_violation(src_layer, tgt_layer)
+                layer_rule = _check_layer_violation(src_layer, tgt_layer) if layered else None
                 arch_rule = _check_archunit_violation(
                     pf.package_name, tgt_pf.package_name, archunit_rules
                 ) or check_module_api_violation(
@@ -504,4 +527,6 @@ def build_dependency_graph(
         layer_violations=layer_violations,
         archunit_violations=archunit_violations,
         import_resolution={k: dict(v) for k, v in sorted(coverage.items())},
+        layered_convention=layered,
+        has_declared_rules=declared_rules,
     )

@@ -214,3 +214,50 @@ def test_duckdb_vector_upsert_and_sql_cosine_search(tmp_path: Path) -> None:
         assert all(eid != "shipping::ParcelService" for eid, _ in hits)
     finally:
         db.close()
+
+
+def test_file_inspections_populated_with_docs_and_exported(tmp_path: Path) -> None:
+    from engine.ui_export import build_ui_bundle
+
+    repo = tmp_path / "docrepo"
+    repo.mkdir()
+    _git(repo, "init")
+    _git(repo, "config", "user.email", "dev@example.com")
+    _git(repo, "config", "user.name", "Dev")
+
+    (repo / "docs").mkdir()
+    (repo / "docs/billing.md").write_text(
+        "# Billing Architecture\n\nInvoiceBillingService handles ledger reconciliation and VAT totals.\n",
+        encoding="utf-8",
+    )
+    f1 = repo / "src/main/java/com/acme/billing/service/InvoiceBillingService.java"
+    f1.parent.mkdir(parents=True, exist_ok=True)
+    f1.write_text(
+        "package com.acme.billing.service;\n"
+        "public class InvoiceBillingService { public int reconcileLedger() { return 1; } }\n",
+        encoding="utf-8",
+    )
+    f2 = repo / "src/main/java/com/acme/billing/web/InvoiceController.java"
+    f2.parent.mkdir(parents=True, exist_ok=True)
+    f2.write_text(
+        "package com.acme.billing.web;\n"
+        "import com.acme.billing.service.InvoiceBillingService;\n"
+        "public class InvoiceController { InvoiceBillingService svc; public int go() { return svc.reconcileLedger(); } }\n",
+        encoding="utf-8",
+    )
+    _git(repo, "add", ".")
+    _git(repo, "commit", "-m", "initial billing module and docs")
+
+    out_dir = tmp_path / "out"
+    report = run_pipeline(repo_root=repo, out_dir=out_dir, use_llm=False, enable_embeddings=True)
+    svc_id = "src/main/java/com/acme/billing/service/InvoiceBillingService.java"
+    ctrl_id = "src/main/java/com/acme/billing/web/InvoiceController.java"
+
+    assert svc_id in report.file_inspections
+    insp = report.file_inspections[svc_id]
+    assert any(d.file_id == ctrl_id for d in insp.imported_by)
+    assert any(d.path == "docs/billing.md" for d in insp.related_docs)
+
+    ui_report, _, _ = build_ui_bundle(report, {}, slug="docrepo", name="DocRepo", description="Demo")
+    assert svc_id in ui_report["file_inspections"]
+    assert any(d["path"] == "docs/billing.md" for d in ui_report["file_inspections"][svc_id]["related_docs"])

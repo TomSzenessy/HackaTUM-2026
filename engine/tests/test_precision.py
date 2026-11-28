@@ -257,3 +257,90 @@ def test_rule_rediscovery_agreement_and_candidates(tmp_path: Path) -> None:
     assert result["agreement_pct"] == 100.0
     assert result["candidate_rules"][0]["module"] == "java:quiz"
     assert result["candidate_rules"][0]["internal_imports"] == 1
+
+
+def test_file_cycle_cuts_minimal_with_import_lines(tmp_path: Path) -> None:
+    from engine.scoring import file_cycle_cuts, rank_top_findings
+
+    edges = [
+        SimpleNamespace(source_module="java:auth", target_module="java:auth", source_file="a/A.java", target_file="a/B.java", import_line=4),
+        SimpleNamespace(source_module="java:auth", target_module="java:auth", source_file="a/B.java", target_file="a/C.java", import_line=9),
+        SimpleNamespace(source_module="java:auth", target_module="java:auth", source_file="a/C.java", target_file="a/A.java", import_line=17),
+        SimpleNamespace(source_module="java:auth", target_module="java:auth", source_file="a/App.java", target_file="a/A.java", import_line=2),
+        SimpleNamespace(source_module="java:auth", target_module="java:auth", source_file="a/C.java", target_file="a/App.java", import_line=18),
+    ]
+    graph = SimpleNamespace(
+        edges=edges,
+        file_fan_in={"a/A.java": 10, "a/B.java": 10, "a/C.java": 1, "a/App.java": 1},
+        file_fan_out={"a/A.java": 10, "a/B.java": 1, "a/C.java": 10, "a/App.java": 1},
+        module_fan_in={},
+        module_cycles=[],
+        file_cycles=[["a/A.java", "a/B.java", "a/C.java"]],
+        layer_violations=[],
+        archunit_violations=[],
+        has_declared_rules=False,
+    )
+    roles = {"a/App.java": "entrypoint"}
+    results = file_cycle_cuts(graph, roles)
+    assert len(results) == 1
+    mod, scc, cuts, total_cuts, total_edges = results[0]
+    assert mod == "java:auth"
+    assert scc == ["a/A.java", "a/B.java", "a/C.java"]
+    assert total_cuts == 1 and total_edges == 3
+    assert cuts[0].source_file == "a/B.java" and cuts[0].target_file == "a/C.java" and cuts[0].import_line == 9
+
+    parsed = [
+        _parse(tmp_path, p, f"package a;\nclass {Path(p).stem} {{}}\n")
+        for p in ("a/A.java", "a/B.java", "a/C.java")
+    ]
+    git = SimpleNamespace(file_churn={"a/B.java": 3, "a/C.java": 2}, file_lines_changed={}, cochange_pairs=[])
+    findings = rank_top_findings(parsed, graph, git, top_k=5)
+    cycle_f = [f for f in findings if f.category == "cycle"][0]
+    assert cycle_f.evidence_refs[0].file == "a/B.java"
+    assert cycle_f.evidence_refs[0].start_line == 9
+    assert cycle_f.affected_edges == ["file:a/B.java->a/C.java"]
+
+
+def test_generic_layer_rules_gated_by_convention_and_downweighted_with_declared_rules(tmp_path: Path) -> None:
+    from engine.graph import build_dependency_graph, has_layered_convention
+    from engine.scoring import rank_top_findings
+
+    # 60-file repo with domain + service + web, but NO repository layer (like Keycloak) -> convention False
+    unlayered = []
+    for i in range(25):
+        unlayered.append(_parse(tmp_path, f"model/D{i}.java", f"package org.app.model;\nimport org.app.services.S0;\nclass D{i} {{}}\n"))
+    for i in range(25):
+        pf = _parse(tmp_path, f"services/S{i}.java", f"package org.app.services;\nclass S{i} {{}}\n")
+        unlayered.append(pf)
+    for i in range(10):
+        unlayered.append(_parse(tmp_path, f"web/W{i}.java", f"package org.app.web;\nclass W{i} {{}}\n"))
+    # Give each file its inferred layer
+    from dataclasses import replace
+    from engine.filters import infer_layer
+    unlayered = [replace(pf, source=replace(pf.source, layer=infer_layer(pf.source.rel_path, "java"))) for pf in unlayered]
+    assert not has_layered_convention(unlayered)
+    g_unlayered = build_dependency_graph(unlayered)
+    assert g_unlayered.layer_violations == []
+
+    # When declared rules exist, generic layer violations are down-weighted below declared ArchUnit violations
+    e_gen = SimpleNamespace(
+        source_file="d/A.java", target_file="s/B.java", source_module="m", target_module="m",
+        import_line=2, is_archunit_violation=False, is_layer_violation=True, rule_violated="no-domain-to-service",
+    )
+    e_arch = SimpleNamespace(
+        source_file="d/C.java", target_file="s/D.java", source_module="m", target_module="m",
+        import_line=3, is_archunit_violation=True, is_layer_violation=False, rule_violated="archunit:no-c-to-d",
+    )
+    g_declared = SimpleNamespace(
+        edges=[], file_fan_in={"d/A.java": 5, "s/B.java": 5, "d/C.java": 5, "s/D.java": 5},
+        file_fan_out={}, module_fan_in={}, module_cycles=[], file_cycles=[],
+        layer_violations=[e_gen], archunit_violations=[e_arch], has_declared_rules=True,
+    )
+    git = SimpleNamespace(file_churn={"d/A.java": 4, "d/C.java": 4}, file_lines_changed={}, cochange_pairs=[])
+    stubs = [
+        _parse(tmp_path, p, f"package p;\nclass {Path(p).stem} {{}}\n")
+        for p in ("d/A.java", "s/B.java", "d/C.java", "s/D.java")
+    ]
+    ranked = rank_top_findings(stubs, g_declared, git, top_k=5)
+    assert ranked[0].title.startswith("ArchUnit rule violation")
+    assert ranked[0].score_breakdown.severity > ranked[1].score_breakdown.severity + 2.0
