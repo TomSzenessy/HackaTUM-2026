@@ -52,7 +52,7 @@ class CMakeSource:
     languages = ("c", "cpp")
 
     def applies(self, repo_root: Path, parsed_files: list[ParsedFile]) -> bool:
-        return _is_cfamily(parsed_files)
+        return _is_cfamily(parsed_files) and bool(scan_cmake(str(repo_root)).targets)
 
     @staticmethod
     def _closure(project: CMakeProject, start: CMakeTarget) -> list[CMakeTarget]:
@@ -112,7 +112,8 @@ class BazelSource:
     languages = ("c", "cpp", "python")
 
     def applies(self, repo_root: Path, parsed_files: list[ParsedFile]) -> bool:
-        return _is_cfamily(parsed_files) or any(pf.source.language == "python" for pf in parsed_files)
+        cpp_or_python = _is_cfamily(parsed_files) or any(pf.source.language == "python" for pf in parsed_files)
+        return cpp_or_python and bool(scan_bazel(str(repo_root)).targets)
 
     @staticmethod
     def _package(pkg: str, packages: set[str]) -> Selector:

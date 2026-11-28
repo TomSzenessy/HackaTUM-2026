@@ -2,7 +2,8 @@
 
 - `java.py`, `typescript.py` (TypeScript, TSX, JavaScript): dedicated plugins
 - `cfamily.py`: C and C++ together (header language by content, one include resolver, out-of-line methods)
-- `generic.py`: one tree-sitter plugin driven by a small spec per language, covering Python, Go,
+- `python.py`: Python (packages as modules, Python layers, imports by string)
+- `generic.py`: one tree-sitter plugin driven by a small spec per language, covering Go,
   Kotlin, Scala, C#, PHP, Rust, Ruby and Swift (`GENERIC_SPECS`)
 
 A new language is a new `LanguageSpec` (or a dedicated plugin) in `plugins()`; filters, parser
@@ -21,9 +22,10 @@ def plugins() -> tuple[LanguageSupport, ...]:
     from engine.languages.cfamily import CFamilyPlugin
     from engine.languages.generic import GENERIC_PLUGINS
     from engine.languages.java import JavaPlugin
+    from engine.languages.python import PythonPlugin
     from engine.languages.typescript import TypeScriptPlugin
 
-    return (JavaPlugin(), TypeScriptPlugin(), CFamilyPlugin(), *GENERIC_PLUGINS)
+    return (JavaPlugin(), TypeScriptPlugin(), CFamilyPlugin(), PythonPlugin(), *GENERIC_PLUGINS)
 
 
 @lru_cache(maxsize=1)

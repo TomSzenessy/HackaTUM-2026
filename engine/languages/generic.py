@@ -122,25 +122,6 @@ def string_content(node: Node, src: bytes) -> str:
 # --- import extractors (one per language family) ----------------------------------------------
 
 
-def _python_imports(node: Node, src: bytes) -> list[str]:
-    if node.type == "import_statement":
-        out = []
-        for child in node.children_by_field_name("name"):
-            target = child.child_by_field_name("name") if child.type == "aliased_import" else child
-            out.append(text_of(target, src))
-        return out
-    module = node.child_by_field_name("module_name")
-    mod = text_of(module, src).replace(" ", "")
-    if any(c.type == "wildcard_import" for c in node.children):
-        return [mod]
-    out = []
-    for child in node.children_by_field_name("name"):
-        target = child.child_by_field_name("name") if child.type == "aliased_import" else child
-        item = text_of(target, src)
-        out.append(f"{mod}{item}" if set(mod) <= {"."} else f"{mod}.{item}")
-    return out or [mod]
-
-
 def _go_imports(node: Node, src: bytes) -> list[str]:
     return [string_content(spec, src) for spec in _all(node, ("import_spec",))]
 
@@ -241,13 +222,6 @@ def _swift_imports(node: Node, src: bytes) -> list[str]:
 # --- namespaces, owners, self fields ----------------------------------------------------------
 
 
-def _python_namespace(root: Node, src: bytes, rel_path: str) -> str | None:
-    parts = rel_path.split("/")[:-1]
-    while parts and parts[0] in ("src", "lib"):
-        parts = parts[1:]
-    return ".".join(parts) or None
-
-
 def _decl_namespace(types: tuple[str, ...], sep: str = ".") -> Callable[[Node, bytes, str], str | None]:
     def find(root: Node, src: bytes, rel_path: str) -> str | None:
         for child in root.named_children:
@@ -285,17 +259,6 @@ def _rust_owner(node: Node, src: bytes) -> str | None:
     return text_of(_first(t, {"type_identifier"}) or t, src) if t is not None else None
 
 
-def _python_self_fields(cls: Node, src: bytes) -> set[str]:
-    out = set()
-    for attr in _all(cls, ("attribute",)):
-        obj = attr.child_by_field_name("object")
-        if obj is not None and text_of(obj, src) in ("self", "cls"):
-            name = attr.child_by_field_name("attribute")
-            if name is not None and attr.parent is not None and attr.parent.type in ("assignment", "augmented_assignment"):
-                out.add(text_of(name, src))
-    return out
-
-
 def _ruby_self_fields(cls: Node, src: bytes) -> set[str]:
     return {text_of(v, src) for v in _all(cls, ("instance_variable",))}
 
@@ -327,18 +290,6 @@ _COMMON_DECISIONS = frozenset({
 })
 
 GENERIC_SPECS: tuple[LanguageSpec, ...] = (
-    LanguageSpec(
-        name="python", grammar="python", extensions=(".py", ".pyi"), prefix="py", strategy="python",
-        class_types=("class_definition",), function_types=("function_definition",),
-        field_types={"assignment": (), "expression_statement": ("assignment",)},
-        import_types=("import_statement", "import_from_statement"), imports=_python_imports,
-        decision_types=_COMMON_DECISIONS, bool_types=frozenset({"boolean_operator"}),
-        namespace=_python_namespace, self_fields=_python_self_fields,
-        build_markers=("pyproject.toml", "setup.py", "setup.cfg"),
-        excluded_suffixes=("_test.py", "_pb2.py", "_pb2_grpc.py"), excluded_prefixes=("test_",),
-        excluded_names=("conftest.py", "setup.py", "manage.py", "noxfile.py", "fabfile.py"),
-        module_depth=2,
-    ),
     LanguageSpec(
         name="go", grammar="go", extensions=(".go",), prefix="go", strategy="go",
         class_types=("type_spec",), function_types=("function_declaration", "method_declaration"),
