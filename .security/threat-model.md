@@ -32,14 +32,14 @@ kept in the version history of this file (1.x); its controls still apply.
 | Component | Purpose | Security criticality | Entry points |
 |---|---|---:|---|
 | `engine/run.py` | Orchestrates the pipeline and CLI (`--repo`, `--out`, `--baseline`, `--baseline-date`, `--no-llm`, `--no-embeddings`) | High | Local CLI |
-| `engine/git_forensics.py` | `git rev-parse` and `git log --numstat` for churn and co-change | High | Subprocess, untrusted repo history |
-| `engine/diff.py` | Snapshot diff: `git rev-list --before`, `git worktree add --detach` on a baseline ref, then `worktree remove` | High | Subprocess, untrusted repo config and hooks |
-| `engine/parser.py` | tree-sitter AST parsing of Java and TypeScript/TSX source | High | Native parser on untrusted bytes |
-| `engine/db.py` | Embedded DuckDB storage and cosine search (parameterised SQL) | Medium | Local file, `--db` |
-| `engine/judge.py` | Optional LLM judge over the top findings (OpenAI-compatible client) | High | Network, `OPENAI_API_KEY` |
-| `engine/envfile.py` | Reads the gitignored `.env` as plain data (never sourced) | High | Local file |
-| `engine/embeddings.py`, `embeddings_cli.py` | Embeddings: local SentenceTransformers, Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, or local TF-IDF | Medium/High | Network when configured |
-| `engine/exporter.py`, `engine/ui_export.py` | Writes `report.json` and `code_snippets.json` into `web/public/data/` | High | Local files, source text |
+| `engine/analysis/git_forensics.py` | `git rev-parse` and `git log --numstat` for churn and co-change | High | Subprocess, untrusted repo history |
+| `engine/history/diff.py` | Snapshot diff: `git rev-list --before`, `git worktree add --detach` on a baseline ref, then `worktree remove` | High | Subprocess, untrusted repo config and hooks |
+| `engine/analysis/parser.py` | tree-sitter AST parsing of Java and TypeScript/TSX source | High | Native parser on untrusted bytes |
+| `engine/core/db.py` | Embedded DuckDB storage and cosine search (parameterised SQL) | Medium | Local file, `--db` |
+| `engine/evaluation/judge.py` | Optional LLM judge over the top findings (OpenAI-compatible client) | High | Network, `OPENAI_API_KEY` |
+| `engine/core/envfile.py` | Reads the gitignored `.env` as plain data (never sourced) | High | Local file |
+| `engine/evaluation/embeddings.py`, `engine/tools/embeddings_cli.py` | Embeddings: local SentenceTransformers, Ollama `/api/embed`, OpenAI-compatible `/v1/embeddings`, or local TF-IDF | Medium/High | Network when configured |
+| `engine/export/exporter.py`, `engine/export/ui_export.py` | Writes `report.json` and `code_snippets.json` into `web/public/data/` | High | Local files, source text |
 | `web/src/lib/data.ts` | Same-origin `fetch` of the static JSON bundle | Low | Browser |
 | `web/src/components/CodeViewer.tsx` | Renders snippet text from the bundle | Medium | Browser DOM |
 | `web/public/data/` | Committed analysis output, including source excerpts | Medium | Repository and static hosting |
@@ -94,7 +94,7 @@ itself, and no remote calls. It displays data from the bundle.
 ### Engine: untrusted repository and git
 
 - **T1 — Hostile repository config runs code.** `git worktree add` (in
-  `engine/diff.py`, the baseline path) may run hooks such as `post-checkout`
+  `engine/history/diff.py`, the baseline path) may run hooks such as `post-checkout`
   from the analysed repository. A `core.fsmonitor` or `core.hooksPath` setting
   in that repository can also run commands during later git calls.
   *Mitigation:* git runs as an argument list with `shell=False`. Inspect an
@@ -112,9 +112,9 @@ itself, and no remote calls. It displays data from the bundle.
 - **T3 — Resource exhaustion from a large history or files.** Very large
   histories or source files can use a lot of memory or time. *Mitigations:*
   `--max-commits` (default 2000), a 60-second timeout on `git log` and a
-  10-second timeout on `rev-parse` (`engine/git_forensics.py`), a 60-second
-  timeout on worktree creation (`engine/diff.py`). *Residual:* no per-file size
-  cap was found in the parser, which reads whole files (`engine/parser.py`).
+  10-second timeout on `rev-parse` (`engine/analysis/git_forensics.py`), a 60-second
+  timeout on worktree creation (`engine/history/diff.py`). *Residual:* no per-file size
+  cap was found in the parser, which reads whole files (`engine/analysis/parser.py`).
 
 ### Engine: parsing untrusted source
 
@@ -127,7 +127,7 @@ itself, and no remote calls. It displays data from the bundle.
   repositories in an isolated environment.
 - **T5 — Symlink or path escape when exporting snippets.** The exporter reads
   each file named in the report relative to the repository root
-  (`engine/exporter.py`, `collect_code_snippets`). A tracked symlink could point
+  (`engine/export/exporter.py`, `collect_code_snippets`). A tracked symlink could point
   outside the repository and copy its contents into the public bundle.
   *Mitigation:* the set of paths is limited to files referenced by findings,
   and `is_file()` is the only check. *Residual:* there is no containment check
@@ -139,25 +139,25 @@ itself, and no remote calls. It displays data from the bundle.
 - **T6 — Secret leakage through `.env` or logs.** A leaked key would let someone
   spend the operator's quota or read data sent to the provider. *Mitigations:*
   `.env` is gitignored (`.gitignore`) and `.env.example` ships placeholders
-  only; `engine/envfile.py` parses `KEY=VALUE` lines as data and never sources
+  only; `engine/core/envfile.py` parses `KEY=VALUE` lines as data and never sources
   or interpolates them; process environment wins over the file; `<...>`
   placeholders are treated as unset (so an unfilled copy never sends a
   placeholder key); the judge's warnings record exception type names, not
-  request bodies or keys (`engine/judge.py`). *Residual:* a key pasted into a
+  request bodies or keys (`engine/evaluation/judge.py`). *Residual:* a key pasted into a
   committed file, a shell history or a bug report is outside the engine's
   control; rotate such a key.
 - **T7 — Code egress to a configured LLM endpoint.** The judge sends bounded
   line windows of the analysed code to `OPENAI_BASE_URL`. A misconfigured or
   untrusted base URL receives that code. *Mitigations:* the judge is optional
   and off without a key; `--no-llm` forces the deterministic fallback; the
-  engine sends only the line windows for top findings (`engine/judge.py`,
+  engine sends only the line windows for top findings (`engine/evaluation/judge.py`,
   `_build_prompt_payload`). *Residual:* the operator must only point the base
   URL at a provider they trust with that code.
 - **T8 — Prompt injection through analysed source.** Comments or strings in the
   analysed repository can try to steer the judge. *Mitigations:* temperature 0;
   the reply is parsed tolerantly into known fields (`parse_judgments`); any
   parse or provider failure falls back to the deterministic result
-  (`engine/judge.py`); LLM text is display data, not commands, and the engine
+  (`engine/evaluation/judge.py`); LLM text is display data, not commands, and the engine
   takes no action from it. *Residual:* a judge may produce misleading prose;
   findings must be checked against the deterministic evidence.
 - **T9 — Embedding endpoints receive repository text.** With `ollama` or
@@ -174,7 +174,7 @@ itself, and no remote calls. It displays data from the bundle.
 
 - **T10 — DuckDB file tampering or SQL injection.** `analysis.duckdb` can be
   replaced, and an untrusted file could hold crafted rows. *Mitigations:*
-  `engine/db.py` passes every value from input as a `?` parameter; table and
+  `engine/core/db.py` passes every value from input as a `?` parameter; table and
   column names in f-strings are internal constants. The file is a local
   artifact, not loaded from the network. *Residual:*
   a hostile `--db` file is treated as trusted local data.

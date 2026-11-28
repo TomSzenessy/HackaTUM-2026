@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from engine.config import LAYER_RULES
-from engine.filters import discover_source_files
-from engine.graph import build_dependency_graph
+from engine.core.config import LAYER_RULES
+from engine.analysis.filters import discover_source_files
+from engine.analysis.graph import build_dependency_graph
 from engine.intended import (
     DEFAULT_SOURCES,
     IntendedContext,
@@ -14,22 +14,23 @@ from engine.intended import (
     JavaArchUnitSource,
     LayerConventionSource,
     Selector,
-    TypeScriptSource,
+    EslintSource,
     analyze_architecture,
     build_intended_graph,
     compare_architectures,
 )
 from engine.intended.adapters import from_archunit_rule, from_layer_rule, from_module_api_rule
 from engine.intended.model import FileFacts
-from engine.parser import ArchUnitRule, ModuleApiRule, parse_source_file
+from engine.analysis.parser import parse_source_file
+from engine.intended.archunit_rules import ArchUnitRule, ModuleApiRule
 from engine.tests.test_architecture_characterization import FIXTURES, _snapshot, _write
 
 
 def _repo(tmp_path: Path, name: str):
     _write(tmp_path, FIXTURES[name])
-    archunit: list[Path] = []
-    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, archunit_out=archunit)]
-    return parsed, IntendedContext(archunit_files=archunit)
+    configs: dict[str, list[Path]] = {}
+    parsed = [parse_source_file(sf) for sf in discover_source_files(tmp_path, config_out=configs)]
+    return parsed, IntendedContext(config_files=configs)
 
 
 def _facts(path: str = "a/X.java", layer: str = "unknown", package: str | None = None, cls: str = "X") -> FileFacts:
@@ -75,7 +76,25 @@ def test_selector_path_glob_serves_languages_without_packages() -> None:
 
 
 def test_default_sources_are_ordered_and_named() -> None:
-    assert [s.name for s in DEFAULT_SOURCES] == ["java-archunit", "layer-convention", "typescript", "documentation"]
+    assert [s.name for s in DEFAULT_SOURCES] == [
+        "java-archunit",
+        "layer-convention",
+        "biome",
+        "eslint",
+        "dependency-cruiser",
+        "nx",
+        "import-linter",
+        "tach",
+        "python-arch-tests",
+        "python-banned-imports",
+        "python-workspace",
+        "workspace-dependencies",
+        "go-internal",
+        "cmake",
+        "bazel",
+        "cpp-internal",
+        "documentation",
+    ]
 
 
 def test_java_archunit_source_reads_both_rule_kinds(tmp_path: Path) -> None:
@@ -101,9 +120,9 @@ def test_layer_source_emits_all_layer_rules_for_a_layered_repo(tmp_path: Path) -
     assert [r.name for r in LayerConventionSource().extract(tmp_path, parsed, ctx)] == [r.name for r in LAYER_RULES]
 
 
-def test_typescript_source_applies_but_yields_no_rules(tmp_path: Path) -> None:
+def test_lint_source_without_config_files_yields_no_rules(tmp_path: Path) -> None:
     parsed, ctx = _repo(tmp_path, "ts")
-    source = TypeScriptSource()
+    source = EslintSource()
     assert source.applies(tmp_path, parsed)
     assert source.extract(tmp_path, parsed, ctx) == []
 
@@ -207,9 +226,9 @@ def test_comparison_is_idempotent_and_deterministic(tmp_path: Path) -> None:
 
 
 def test_declared_origins_match_the_old_hash_input(tmp_path: Path) -> None:
-    from engine.parser import extract_archunit_rules, extract_module_api_rules
+    from engine.intended.archunit_rules import extract_archunit_rules, extract_module_api_rules
 
     parsed, ctx = _repo(tmp_path, "java_declared")
     _, intended, _ = analyze_architecture(tmp_path, parsed, ctx)
-    old = extract_archunit_rules(ctx.archunit_files, tmp_path) + extract_module_api_rules(ctx.archunit_files, tmp_path)
+    old = extract_archunit_rules(ctx.config_files["archunit"], tmp_path) + extract_module_api_rules(ctx.config_files["archunit"], tmp_path)
     assert [repr(r) for r in intended.declared_origins()] == [repr(r) for r in old]

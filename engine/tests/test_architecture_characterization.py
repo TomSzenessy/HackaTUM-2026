@@ -11,8 +11,8 @@ from pathlib import Path
 
 import pytest
 
-from engine.filters import discover_source_files
-from engine.parser import parse_source_file
+from engine.analysis.filters import discover_source_files
+from engine.analysis.parser import parse_source_file
 
 J = "src/main/java/org/app"
 T = "src/test/java/org/app/arch"
@@ -107,9 +107,9 @@ def _analyze(repo: Path):
     """The pipeline as the CLI entry points run it; the only part allowed to change in #39."""
     from engine.intended import IntendedContext, analyze_architecture
 
-    archunit: list[Path] = []
-    parsed = [parse_source_file(sf) for sf in discover_source_files(repo, archunit_out=archunit)]
-    return analyze_architecture(repo, parsed, IntendedContext(archunit_files=archunit))[0]
+    configs: dict[str, list[Path]] = {}
+    parsed = [parse_source_file(sf) for sf in discover_source_files(repo, config_out=configs)]
+    return analyze_architecture(repo, parsed, IntendedContext(config_files=configs))[0]
 
 
 def _snapshot(graph) -> dict:

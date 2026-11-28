@@ -9,8 +9,8 @@ from pathlib import Path
 import pytest
 
 from conftest import run_git
-from engine.embeddings_cli import main as emb_cli
-from engine.filters import discover_source_files
+from engine.tools.embeddings_cli import main as emb_cli
+from engine.analysis.filters import discover_source_files
 
 DATA = Path(__file__).resolve().parents[2] / "web" / "public" / "data"
 
@@ -23,11 +23,11 @@ def test_sources_and_archunit_found_in_one_walk(tmp_path: Path, monkeypatch: pyt
     calls = []
     real_walk = os.walk
     monkeypatch.setattr(os, "walk", lambda *a, **k: (calls.append(1), real_walk(*a, **k))[1])
-    archunit: list[Path] = []
-    sources = discover_source_files(tmp_path, archunit_out=archunit)
+    configs: dict[str, list[Path]] = {}
+    sources = discover_source_files(tmp_path, config_out=configs)
     assert len(calls) == 1
     assert [s.rel_path for s in sources] == ["src/main/java/a/A.java"]
-    assert [p.name for p in archunit] == ["ModuleArchitectureTest.java"]
+    assert [p.name for p in configs["archunit"]] == ["ModuleArchitectureTest.java"]
 
 
 def test_stats_on_missing_db_fails_without_creating_it(tmp_path: Path) -> None:
@@ -72,7 +72,7 @@ def test_shipped_bundle_evidence_and_ids_resolve(slug: str) -> None:
 def test_blast_radius_is_transitive() -> None:
     from types import SimpleNamespace
 
-    from engine.ui_export import blast_radius
+    from engine.export.ui_export import blast_radius
 
     edge = lambda s, t: SimpleNamespace(level="file", is_cochange=False, source=s, target=t)  # noqa: E731
     files = [SimpleNamespace(id=x, module=f"m:{x[0]}") for x in ("a1", "b1", "c1", "d1")]
@@ -84,7 +84,7 @@ def test_blast_radius_is_transitive() -> None:
 def test_manifest_entry_rejects_bad_rows(tmp_path: Path) -> None:
     from pydantic import ValidationError
 
-    from engine.ui_export import write_ui_bundle
+    from engine.export.ui_export import write_ui_bundle
 
     bad = {"slug": "Bad Slug", "name": "x", "short_name": "x", "description": "", "languages": [], "snapshot_label": "1",
            "overall_score": 50, "delta": 0, "classification": "mixed", "classification_label": "Mixed"}

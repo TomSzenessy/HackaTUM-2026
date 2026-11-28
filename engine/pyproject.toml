@@ -30,9 +30,12 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 # The package directory is engine/ itself (it holds __init__.py), so map the
-# `engine` package to this directory; subdirectories such as tests/ are not shipped.
+# `engine` package to this directory; its subpackages are listed, tests/ is not shipped.
 [tool.setuptools]
-packages = ["engine"]
+packages = [
+    "engine", "engine.core", "engine.analysis", "engine.languages", "engine.intended",
+    "engine.evaluation", "engine.history", "engine.export", "engine.tools",
+]
 
 [tool.setuptools.package-dir]
 engine = "."

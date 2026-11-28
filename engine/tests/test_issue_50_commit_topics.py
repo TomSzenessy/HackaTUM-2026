@@ -4,12 +4,12 @@ import json
 import subprocess
 from pathlib import Path
 
-from engine import commit_topics
-from engine.config import COCHANGE_MAX_FILES_PER_COMMIT
-from engine.embeddings import EmbeddingBatchResult
-from engine.git_forensics import GitForensics, HistoryCommit
+from engine.history import commit_topics
+from engine.core.config import COCHANGE_MAX_FILES_PER_COMMIT
+from engine.evaluation.embeddings import EmbeddingBatchResult
+from engine.analysis.git_forensics import GitForensics, HistoryCommit
 from engine.run import run_pipeline
-from engine.ui_export import main as export_ui
+from engine.export.ui_export import main as export_ui
 
 
 def _git(repo: Path, *args: str) -> str:

@@ -14,17 +14,17 @@ streamed into a language model.
 
 ## Decision
 
-1. **Deterministic Spine first:** Stages 1–5 (`engine/filters.py`, `parser.py`,
+1. **Deterministic Spine first:** Stages 1–5 (`engine/analysis/filters.py`, `parser.py`,
    `graph.py`, `git_forensics.py`, `db.py`, `scoring.py`) execute 100%
    deterministically and compute a SHA-256 `determinism_hash`.
-2. **Bounded LLM Judge (`temperature=0`):** `engine/judge.py` receives ONLY the
+2. **Bounded LLM Judge (`temperature=0`):** `engine/evaluation/judge.py` receives ONLY the
    Top 10 deterministically ranked findings plus exact `start_line–end_line`
    code slices and returns strict JSON with tracked € cost. Offline `--no-llm`
    runs fall back cleanly to deterministic diagnoses.
-3. **Zero live backend at demo time:** `engine/exporter.py` writes two static
+3. **Zero live backend at demo time:** `engine/export/exporter.py` writes two static
    artifacts (`report.json` and `code_snippets.json`) per repository under
-   `web/public/data/<repo>/`, strictly typed on both sides (`engine/models.py`
-   and, through the `engine/ui_export.py` projection, `web/src/types.ts`).
+   `web/public/data/<repo>/`, strictly typed on both sides (`engine/core/models.py`
+   and, through the `engine/export/ui_export.py` projection, `web/src/types.ts`).
 
 ## Consequences
 

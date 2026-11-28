@@ -1,4 +1,4 @@
-"""Rows for the intended-architecture tables of `engine.db.AnalysisDB` (#39).
+"""Rows for the intended-architecture tables of `engine.core.db.AnalysisDB` (#39).
 
 Pure functions from the intended architecture and the per-edge rule check to DuckDB rows, so
 the pipeline only inserts them and tests can check them without a database.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 
 from engine.intended.compare import ArchitectureComparison
+from engine.intended.mapping import ModuleResolver
 from engine.intended.model import IntendedArchitecture
 
 
@@ -24,21 +25,10 @@ def edge_rule_names(comparison: ArchitectureComparison) -> dict[tuple[str, str],
 
 
 def intended_rule_rows(snapshot: str, intended: IntendedArchitecture) -> list[tuple]:
-    modules = intended.selector_modules
+    resolver = ModuleResolver(intended.files)
     rows = []
     for r in intended.rules:
-        if r.kind == "allowed_only":
-            target_mods = modules.get(r.target.label(), [])
-            source_mods = sorted(
-                {
-                    f.module
-                    for f in intended.files.values()
-                    if f.module and r.source.matches(f) and not r.target.matches(f)
-                }
-            ) if r.active else []
-        else:
-            source_mods = modules.get(r.source.label(), []) if r.active else []
-            target_mods = modules.get(r.target.label(), []) if r.active else []
+        sources, targets, _ = resolver.resolve(r) if r.active else (set(), set(), "")
         rows.append(
             (
                 snapshot,
@@ -51,8 +41,9 @@ def intended_rule_rows(snapshot: str, intended: IntendedArchitecture) -> list[tu
                 r.source.label(),
                 r.target.label(),
                 json.dumps(list(r.allowed_subpackages)),
-                json.dumps(source_mods),
-                json.dumps(target_mods if r.active else []),
+                json.dumps([e.label() for e in r.exceptions]),
+                json.dumps(sorted(sources)),
+                json.dumps(sorted(targets)),
                 r.file,
                 r.line,
                 r.message,

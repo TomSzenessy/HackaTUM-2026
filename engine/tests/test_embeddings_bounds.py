@@ -7,10 +7,10 @@ from types import SimpleNamespace
 
 import pytest
 
-import engine.embeddings as emb
-from engine.embeddings import MAX_CANDIDATE_CLASSES, candidate_classes, embed_texts_detailed
-from engine.embeddings_cli import main as emb_cli
-from engine.parser import ClassInfo, MethodInfo
+import engine.evaluation.embeddings as emb
+from engine.evaluation.embeddings import MAX_CANDIDATE_CLASSES, candidate_classes, embed_texts_detailed
+from engine.tools.embeddings_cli import main as emb_cli
+from engine.core.code import ClassInfo, MethodInfo
 
 
 def _pf(path: str, module: str, n_classes: int = 1):
@@ -87,7 +87,7 @@ def test_embedding_settings_read_from_dotenv(tmp_path: Path, monkeypatch: pytest
         "EMBEDDING_API_KEY=secret-from-dotenv\n",
         encoding="utf-8",
     )
-    import engine.envfile as envfile
+    import engine.core.envfile as envfile
 
     monkeypatch.setattr(envfile, "_default_env_path", lambda: env_file)
     captured: dict[str, object] = {}

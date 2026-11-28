@@ -9,11 +9,11 @@ from typing import Any
 
 import pytest
 
-from engine.config import JUDGE_MAX_TOKENS, JUDGE_TIMEOUT_SECONDS
-from engine.envfile import get_setting
-from engine.judge import run_llm_judge
-from engine.models import EvidenceRef, ScoreBreakdown
-from engine.scoring import DeterministicFinding
+from engine.core.config import JUDGE_MAX_TOKENS, JUDGE_TIMEOUT_SECONDS
+from engine.core.envfile import get_setting
+from engine.evaluation.judge import run_llm_judge
+from engine.core.models import EvidenceRef, ScoreBreakdown
+from engine.evaluation.scoring import DeterministicFinding
 
 
 def _finding(fid: str) -> DeterministicFinding:
@@ -110,8 +110,8 @@ def test_second_run_is_served_from_cache(tmp_path: Path) -> None:
 
 
 def test_naive_llm_baseline_is_deterministic(tmp_path: Path) -> None:
-    from engine.cost import estimate_tokens, naive_llm_baseline
-    from engine.filters import SourceFile
+    from engine.evaluation.cost import estimate_tokens, naive_llm_baseline
+    from engine.core.code import SourceFile
 
     f = tmp_path / "A.java"
     f.write_text("x" * 4000, encoding="utf-8")

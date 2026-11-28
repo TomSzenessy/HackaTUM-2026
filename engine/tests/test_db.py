@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from engine.db import AnalysisDB
+from engine.core.db import AnalysisDB
 
 
 def test_zero_vector_never_beats_a_real_match(tmp_path: Path) -> None:

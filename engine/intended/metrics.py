@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-from engine.parser import ParsedFile
+from engine.core.code import ParsedFile
 
 if TYPE_CHECKING:
-    from engine.graph import GraphAnalysis
+    from engine.analysis.graph import GraphAnalysis
     from engine.intended.model import IntendedArchitecture
 
 MetricValues = dict  # dict[tuple[str, str] | str, float]: per intended edge or per intended node

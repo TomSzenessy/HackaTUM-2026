@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from conftest import run_git
-from engine.benchmark import MARKER, run_benchmark
+from engine.tools.benchmark import MARKER, run_benchmark
 
 
 def _java(repo: Path, rel: str, text: str) -> None:

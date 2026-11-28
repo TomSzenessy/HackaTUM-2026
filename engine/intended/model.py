@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import re
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from typing import Literal
 
 import networkx as nx
 
-from engine.parser import ParsedFile
+from engine.core.code import ParsedFile
 
-RuleKind = Literal["forbidden", "allowed_only", "allowed"]
+RuleKind = Literal["forbidden", "allowed_only", "allowed", "only_depends_on", "only_accessed_by"]
 ANY_NODE = "*"  # intended-graph node for "any code outside the rule's target"
 
 
@@ -23,7 +24,7 @@ class FileFacts:
     layer: str
     package: str | None
     class_name: str  # file stem, the public type of a Java file
-    module: str = ""  # the actual module (`engine.filters.infer_module`), node id of the actual module graph
+    module: str = ""  # the actual module (`engine.languages.conventions.infer_module`), node id of the actual module graph
 
     @classmethod
     def of(cls, pf: ParsedFile) -> FileFacts:
@@ -40,11 +41,14 @@ class FileFacts:
 class Selector:
     """A set of files; every field that is set must match (logical AND), an empty selector matches all.
 
-    - `layer`: the inferred layer (`engine.filters.infer_layer`) equals it
+    - `layer`: the inferred layer (`engine.languages.conventions.infer_layer`) equals it
     - `package_contains`: the Java package contains it (ArchUnit `..repository..` patterns)
     - `package_prefix`: the Java package is it or one of its subpackages (module boundaries)
     - `path_glob`: the repository-relative path matches it (`fnmatch`, for languages without packages)
-    - `module`: the actual module (`engine.filters.infer_module`) equals it, e.g. `java:exam`
+    - `module`: the actual module (`engine.languages.conventions.infer_module`) equals it, e.g. `java:exam`
+    - `path_regex`: the repository-relative path matches it (`re.search`, dependency-cruiser)
+    - `any_of`: at least one of these selectors matches (a layer defined by several packages)
+    - `not_any`: none of these selectors matches (exceptions: `!pattern`, `pathNot`)
     """
 
     layer: str | None = None
@@ -52,10 +56,14 @@ class Selector:
     package_prefix: str | None = None
     path_glob: str | None = None
     module: str | None = None
+    path_regex: str | None = None
+    any_of: tuple[Selector, ...] = ()
+    not_any: tuple[Selector, ...] = ()
 
     @property
     def uses_package(self) -> bool:
-        return self.package_contains is not None or self.package_prefix is not None
+        own = self.package_contains is not None or self.package_prefix is not None
+        return own or (bool(self.any_of) and all(s.uses_package for s in self.any_of))
 
     def matches(self, f: FileFacts) -> bool:
         if self.layer is not None and f.layer != self.layer:
@@ -70,6 +78,12 @@ class Selector:
             return False
         if self.module is not None and f.module != self.module:
             return False
+        if self.path_regex is not None and not _regex(self.path_regex).search(f.rel_path):
+            return False
+        if self.any_of and not any(s.matches(f) for s in self.any_of):
+            return False
+        if any(s.matches(f) for s in self.not_any):
+            return False
         return True
 
     def label(self) -> str:
@@ -82,10 +96,27 @@ class Selector:
                 ("pkg", self.package_prefix),
                 ("glob", self.path_glob),
                 ("mod", self.module),
+                ("re", self.path_regex),
             )
             if value is not None
         ]
+        if self.any_of:
+            parts.append("any(" + "|".join(s.label() for s in self.any_of) + ")")
+        if self.not_any:
+            parts.append("not(" + "|".join(s.label() for s in self.not_any) + ")")
         return "&".join(parts) or ANY_NODE
+
+
+_REGEX_CACHE: dict[str, re.Pattern[str]] = {}
+
+
+def _regex(pattern: str) -> re.Pattern[str]:
+    if pattern not in _REGEX_CACHE:
+        try:
+            _REGEX_CACHE[pattern] = re.compile(pattern)
+        except re.error:
+            _REGEX_CACHE[pattern] = re.compile(r"(?!)")  # an unreadable pattern matches nothing
+    return _REGEX_CACHE[pattern]
 
 
 def _in_package(package: str, prefix: str) -> bool:
@@ -102,6 +133,10 @@ class IntendedRule:
 
     - `allowed`: files matching `source` are documented to depend on files matching `target`
       (an arrow in an architecture diagram, "X may only use Y").
+    - `only_depends_on`: files matching `source` may depend only on their own scope and on files
+      matching one of `exceptions` (ArchUnit `onlyDependOnClassesThat`, dependency-cruiser `allowed`).
+    - `only_accessed_by`: files matching `target` may be used only from their own scope and from
+      files matching one of `exceptions` (ArchUnit `onlyBeAccessed().byAnyPackage`).
 
     `declared` rules come from the repository's own rules (ArchUnit, module API, later
     dependency-cruiser and the like) and outrank convention rules (generic layering) (#26).
@@ -127,6 +162,10 @@ class IntendedRule:
     active: bool = True
     origin: object | None = field(default=None, compare=False, repr=False)
     enforced: bool = True
+    exceptions: tuple[Selector, ...] = ()
+    # the rule speaks about other packages only (`no-restricted-imports` by package name):
+    # edges inside one module never break it, as such imports are written relative
+    cross_module_only: bool = False
 
     def edges(self) -> list[tuple[str, str, str]]:
         """Intended-graph edges `(source, target, constraint)` this rule declares."""
@@ -134,6 +173,14 @@ class IntendedRule:
             return [(self.source.label(), self.target.label(), "forbidden")]
         if self.kind == "allowed":
             return [(self.source.label(), self.target.label(), "allowed")]
+        if self.kind == "only_depends_on":
+            return [(self.source.label(), e.label(), "allowed") for e in self.exceptions] or [
+                (self.source.label(), ANY_NODE, "forbidden")
+            ]
+        if self.kind == "only_accessed_by":
+            return [(e.label(), self.target.label(), "allowed") for e in self.exceptions] or [
+                (ANY_NODE, self.target.label(), "forbidden")
+            ]
         base = self.target.package_prefix
         if base is None:
             return [(ANY_NODE, self.target.label(), "allowed")]
@@ -148,8 +195,11 @@ class IntendedContext:
     the provider that reads them), so existing providers and callers keep working.
     """
 
-    archunit_files: list[Path] = field(default_factory=list)
-    doc_files: list[Path] = field(default_factory=list)  # Markdown docs (engine.filters.discover_doc_files)
+    doc_files: list[Path] = field(default_factory=list)  # Markdown docs (engine.analysis.filters.discover_doc_files)
+    # rule and build files by kind, from `engine.analysis.filters.discover_source_files(config_out=...)`:
+    # "archunit" (Java), "package_json", "biome", "eslint", "dependency_cruiser", "nx_project", "importlinter",
+    # "setup_cfg", "pyproject", "tach", "ruff", "flake8", "pylintrc", "pyarch" (test files that may hold architecture rules)
+    config_files: dict[str, list[Path]] = field(default_factory=dict)
     extra: dict[str, list[Path]] = field(default_factory=dict)
 
 

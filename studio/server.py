@@ -1,0 +1,264 @@
+"""Local app server: serves the page and runs analyses on this computer. The API key never leaves this process.
+
+    python -m studio.server            then open http://127.0.0.1:4177
+
+Binds to 127.0.0.1 only. Requests that read source, change something or cost money need a custom header,
+which a foreign web page cannot send without a CORS preflight that this server never grants.
+"""
+import argparse
+import json
+import re
+import threading
+import time
+import traceback
+import uuid
+from functools import lru_cache
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
+
+import numpy as np
+
+from engine.core.code import SourceFile
+from studio import api, compare, pipeline, source
+from studio.languages import language_of
+
+HOME = pipeline.HOME
+UI = HOME / "ui"
+DATA_FILE = re.compile(r"^/data/[a-z0-9-]+\.json$")
+UI_FILE = re.compile(r"^/(app\.css|js/[a-z]+\.js)$")
+JOBS = {}
+LOCK = threading.Lock()
+MODELS = {"at": 0, "list": []}
+
+
+class BusyError(Exception):
+    pass
+
+
+def page():
+    head = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">\n'
+    return (head + (UI / "index.html").read_text(encoding="utf-8")).encode()
+
+
+def embedding_models():
+    if time.time() - MODELS["at"] > 600:
+        MODELS["at"] = time.time()
+        try:
+            MODELS["list"] = sorted(m.id for m in api.client(timeout=20).models.list() if "embed" in m.id)
+        except Exception as exc:  # no key or no network: the page then offers the configured model only
+            print("could not list models:", type(exc).__name__)
+    return MODELS["list"]
+
+
+def start(url, options):
+    pipeline.parse_url(url)  # reject anything that is not a GitHub link before doing work
+    with LOCK:
+        if any(j["state"] == "running" for j in JOBS.values()):
+            raise BusyError()
+        job = {"id": uuid.uuid4().hex[:12], "url": url, "state": "running", "stage": "clone", "fraction": 0, "detail": "", "done": {},
+               "started": time.time(), "ended": None, "slug": None, "error": None, "usage": None, "cancel": False}
+        JOBS[job["id"]] = job
+
+    def progress(stage, fraction, detail=""):
+        if job["cancel"]:
+            raise pipeline.Cancelled()
+        job.update(stage=stage, fraction=round(fraction, 3), detail=detail)
+        if fraction >= 1:
+            job["done"][stage] = {"detail": detail, "at": round(time.time() - job["started"], 1)}
+
+    def work():
+        try:
+            job["slug"] = pipeline.run(url=url, overrides=options, progress=progress,
+                                       on_usage=lambda u: job.__setitem__("usage", u), cancelled=lambda: job["cancel"])
+            job["state"] = "done"
+        except pipeline.Cancelled:
+            job["state"] = "cancelled"
+        except Exception as exc:
+            traceback.print_exc()
+            job.update(state="failed", error=str(exc)[:500] or type(exc).__name__)
+        job["ended"] = time.time()
+
+    threading.Thread(target=work, daemon=True).start()
+    return job
+
+
+def public_job(job):
+    out = {k: v for k, v in job.items() if k not in ("usage", "cancel")}
+    out["elapsed"] = round((job["ended"] or time.time()) - job["started"], 1)
+    out["usage"] = job["usage"].report() if job["usage"] else None
+    return out
+
+
+def analysis_of(slug):
+    """The stored report of a repository and the folder it was made from."""
+    entry = pipeline.registry().get(slug)
+    path = pipeline.DATA / f"{slug}.json"
+    if not entry or not path.is_file():
+        raise KeyError("unknown repository")
+    return _report(str(path), path.stat().st_mtime_ns), Path(entry["path"]).resolve()
+
+
+@lru_cache(maxsize=4)
+def _report(path, _version):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def source_path(slug, rel):
+    """A file of the analysis, or a test file it names. Nothing else on this computer can be read."""
+    report, root = analysis_of(slug)
+    allowed = set(report["files"]["path"])
+    if rel not in allowed:
+        detail = pipeline.read_json(pipeline.DATA / f"{slug}-files.json", {})
+        if not any(rel in row for row in detail.get("tests", [])):
+            raise KeyError("this file is not part of the analysis")
+    path = (root / rel).resolve()
+    if root not in path.parents or not path.is_file() or path.stat().st_size > 2_000_000:
+        raise KeyError("file not available")
+    return report, path
+
+
+def read_file(slug, rel):
+    _, path = source_path(slug, rel)
+    return {"path": rel, "text": path.read_text(encoding="utf-8", errors="replace")}
+
+
+def compare_files(slug, a, b):
+    """Whole-file comparison of any two analysed files."""
+    units, lines = {}, {}
+    for rel in (a, b):
+        report, path = source_path(slug, rel)
+        language = language_of(rel)
+        if not language:
+            raise KeyError("this language cannot be compared")
+        units[rel] = source.parse(SourceFile(rel, path, language.id, "", ""))
+        lines[rel] = path.read_text(encoding="utf-8", errors="replace").split("\n")
+    paths = report["files"]["path"]
+    edges = {(paths[s], paths[t]): line for s, t, line in report["edges"] if {paths[s], paths[t]} == {a, b}}
+    out = compare.compare(units[a], units[b], lines[a], lines[b], edges)
+    out["text"] = {"a": "\n".join(lines[a]), "b": "\n".join(lines[b])}
+    return out
+
+
+def search(slug, query):
+    analysis_of(slug)
+    store = api.CACHE / f"vec-{slug}.npz"
+    if not store.exists():
+        raise KeyError("this repository was analysed without embeddings")
+    z = np.load(store)
+    cfg = pipeline.config()
+    usage = api.Usage(cfg["prices"]["usdPerMillion"])
+    vectors = z["vectors"]
+    q = api.embed([f"task: search result | query: {query}"], cfg["embedding"], str(z["model"]), vectors.shape[1], usage)[0]
+    scores = vectors @ q
+    top = np.argsort(-scores, kind="stable")[:30]
+    return {"hits": [[str(z["paths"][i]), round(float(scores[i]), 3)] for i in top], "usd": usage.report()["usd"]}
+
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, directory=str(UI), **kwargs)
+
+    def log_message(self, fmt, *args):
+        if "/api/runs/" not in self.path:
+            super().log_message(fmt, *args)
+
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        super().end_headers()
+
+    def reply(self, status, body, kind="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def local(self):
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        return self.headers.get("Host") in hosts and (origin is None or origin in {f"http://{h}" for h in hosts})
+
+    def trusted(self):
+        return self.local() and self.headers.get("X-CheckGPT") == "1"
+
+    def do_GET(self):
+        if not self.local():
+            return self.reply(403, {"error": "local requests only"})
+        url = urlsplit(self.path)
+        query = {k: v[0] for k, v in parse_qs(url.query).items()}
+        try:
+            if url.path in ("/", "/index.html"):
+                return self.reply(200, page(), "text/html; charset=utf-8")
+            if url.path == "/api/status":
+                cfg = pipeline.config()
+                running = next((public_job(j) for j in JOBS.values() if j["state"] == "running"), None)
+                return self.reply(200, {"live": True, "llm": api.llm_model(), "embeddingModels": embedding_models(),
+                                        "defaults": {**cfg["run"], **cfg["params"]}, "stages": pipeline.STAGES, "running": running})
+            if url.path.startswith("/api/runs/"):
+                job = JOBS.get(url.path.rsplit("/", 1)[-1])
+                return self.reply(200, public_job(job)) if job else self.reply(404, {"error": "unknown run"})
+            if url.path in ("/api/file", "/api/search", "/api/compare"):
+                if not self.trusted():
+                    return self.reply(403, {"error": "missing header"})
+                repo = query.get("repo", "")
+                if url.path == "/api/file":
+                    return self.reply(200, read_file(repo, query.get("path", "")))
+                if url.path == "/api/compare":
+                    return self.reply(200, compare_files(repo, query.get("a", ""), query.get("b", "")))
+                text = query.get("q", "").strip()[:300]
+                return self.reply(200, search(repo, text) if text else {"hits": [], "usd": 0})
+            if DATA_FILE.match(url.path):
+                path = pipeline.DATA / url.path.rsplit("/", 1)[-1]
+                return self.reply(200, path.read_bytes()) if path.is_file() else self.reply(404, {"error": "not found"})
+            if UI_FILE.match(url.path):
+                return super().do_GET()
+            return self.reply(404, {"error": "not found"})
+        except KeyError as exc:
+            return self.reply(404, {"error": str(exc).strip("'")})
+        except Exception as exc:
+            traceback.print_exc()
+            return self.reply(500, {"error": f"{type(exc).__name__}"})
+
+    def do_HEAD(self):
+        self.reply(405, {"error": "not allowed"})
+
+    def do_POST(self):
+        if not self.trusted() or self.headers.get("Content-Type", "").split(";")[0] != "application/json":
+            return self.reply(403, {"error": "local requests only"})
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= 20_000:
+                return self.reply(413, {"error": "request too large"})
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if self.path == "/api/runs":
+                options = body.get("options") if isinstance(body.get("options"), dict) else {}
+                return self.reply(202, public_job(start(str(body.get("url", "")), options)))
+            if self.path.startswith("/api/runs/") and self.path.endswith("/cancel"):
+                job = JOBS.get(self.path.split("/")[-2])
+                if not job:
+                    return self.reply(404, {"error": "unknown run"})
+                job["cancel"] = True
+                return self.reply(202, public_job(job))
+            return self.reply(404, {"error": "not found"})
+        except BusyError:
+            return self.reply(409, {"error": "A run is already in progress."})
+        except (ValueError, TypeError) as exc:
+            return self.reply(400, {"error": str(exc)[:300]})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--port", type=int, default=4177)
+    args = parser.parse_args()
+    pipeline.write_index(pipeline.config())          # a fresh checkout has no report yet
+    server = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    print(f"checkGPT studio on http://127.0.0.1:{args.port}", flush=True)
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

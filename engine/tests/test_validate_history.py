@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 
 from conftest import run_git
-from engine.validate_history import validate
+from engine.tools.validate_history import validate
 
 
 def _write(repo: Path, rel: str, text: str) -> None:

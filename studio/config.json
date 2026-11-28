@@ -1,0 +1,104 @@
+{
+  "run": {
+      "ai": true,
+      "meaning": true,
+      "embeddingModel": "text-embedding-3-small",
+      "embeddingDim": 256,
+      "maxCommits": 2000,
+      "cloneDepth": 2001,
+      "minLoc": 0,
+      "maxEmbeddedFiles": 12000,
+      "embedLanguages": [],
+      "embedBoilerplate": true,
+      "embedDocs": true,
+      "exclude": [],
+      "aiFindings": 12,
+      "aiDrafts": 8,
+      "snapshotBytes": 2500000
+  },
+  "params": {
+      "cognitiveLimit": 15,
+      "longFile": 500,
+      "longMethod": 60,
+      "blastShare": 10,
+      "blastMinFiles": 100,
+      "hotChurn": 10,
+      "cloneMinTokens": 70,
+      "cloneMinLines": 8,
+      "methodClasses": 70,
+      "outlierSigma": 2,
+      "outlierDistance": 0.2,
+      "neighbours": 10,
+      "misplacedVotes": 7,
+      "twinSimilarity": 0.9,
+      "bridgeSimilarity": 0.78,
+      "perCriterion": 8
+  },
+  "embedding": {"fileChars": 4000, "methodChars": 3000, "docChars": 3000, "batch": 96, "concurrency": 4, "maxDocChunks": 3000, "maxDocs": 3000},
+  "patterns": {"boilerplate": "^(index\\.[jt]sx?|_metadata\\.ts|constants\\.ts|types\\.ts|zod\\.ts|package-info\\.java|schema\\.ts|__init__\\.py|mod\\.rs|doc\\.go)$"},
+  "prices": {
+      "source": "https://developers.openai.com/api/docs/pricing.md",
+      "date": "2026-11-28",
+      "note": "OpenAI list price in USD per 1M tokens. The proxy configured in .env may bill differently.",
+      "usdPerMillion": {
+          "text-embedding-3-small": {
+              "input": 0.02
+          },
+          "text-embedding-3-large": {
+              "input": 0.13
+          },
+          "text-embedding-ada-002": {
+              "input": 0.1
+          },
+          "gpt-6-luna": {
+              "input": 0.1,
+              "cached": 0.01,
+              "output": 0.5
+          },
+          "gpt-6.1-terra": {
+              "input": 1.0,
+              "cached": 0.05,
+              "output": 5.0
+          },
+          "gpt-6.1-sol": {
+              "input": 2.0,
+              "cached": 0.1,
+              "output": 10.0
+          },
+          "gpt-5.4-mini": {
+              "input": 0.75,
+              "cached": 0.075,
+              "output": 4.5
+          },
+          "gpt-5.4-nano": {
+              "input": 0.2,
+              "cached": 0.02,
+              "output": 1.25
+          }
+      }
+  },
+  "groups": [
+    {"id": "structure", "title": "Structure", "note": "How the parts connect"},
+    {"id": "code", "title": "Code", "note": "How easy it is to read"},
+    {"id": "safety", "title": "Safety net", "note": "What catches mistakes"},
+    {"id": "chaos", "title": "Order", "note": "How easy it is to find things"},
+    {"id": "history", "title": "Change history", "note": "What daily work reveals"}
+  ],
+  "criteria": [
+    {"key": "modularity", "group": "structure", "title": "Folder boundaries", "term": "Modularity (A)", "question": "Are files grouped the way they actually work together?", "unit": "% of the best possible grouping", "meaning": "A module is a folder of related code. This compares your folders with the best grouping the imports themselves suggest.", "impact": "Good borders mean a change stays in one folder and teams can work without colliding.", "action": "Move files next to the code they import most; each suggestion names the file and the destination.", "rule": "Newman modularity of your folders compared with the best grouping of the same imports.", "better": "high", "good": 70, "watch": 40, "weight": 0.8, "view": "modules"},
+    {"key": "cohesion", "group": "structure", "title": "Self-contained modules", "term": "Cohesion (A)", "question": "Does each module mostly use its own code?", "unit": "% of imports stay inside their module", "meaning": "Counts how many imports point to a file in the same module rather than somewhere else.", "impact": "A module that mostly reaches outward cannot be understood or changed on its own.", "action": "Move the listed files to the module they really belong to, or merge modules that are one topic.", "rule": "Share of file imports that point into the same module.", "better": "high", "good": 60, "watch": 40, "weight": 0.7, "view": "modules"},
+    {"key": "blast", "group": "structure", "title": "Ripple effect", "term": "Blast radius and PageRank (A)", "question": "How many files can break a large part of the system?", "unit": "% of files can affect a large part", "meaning": "A file has a wide ripple effect when many files depend on it, directly or through other files.", "impact": "One mistake in such a file can break features far away from it.", "action": "Test these files first and let callers depend on smaller, stable parts of them.", "rule": "A file counts when at least {blastShare}% of all files depend on it, directly or indirectly. PageRank orders them.", "better": "low", "good": 5, "watch": 20, "weight": 0.7, "view": "reach"},
+    {"key": "cycles", "group": "structure", "title": "Circular dependencies", "term": "Cycles (F)", "question": "Which parts depend on each other in a circle?", "unit": "% of files are in a circle", "meaning": "A circle means file A needs B, B needs C, and C needs A again.", "impact": "Everything in a circle has to be understood, tested and released together.", "action": "Remove the few imports listed: each one breaks a circle, with the exact line to change.", "rule": "Files in a strongly connected component of the import graph.", "better": "low", "good": 2, "watch": 10, "weight": 1.0, "view": "loops"},
+    {"key": "intended", "group": "structure", "title": "Architecture rules", "term": "Intended vs. real (G)", "question": "Do imports follow the project's own rules?", "unit": "rule-breaking imports per 100", "meaning": "Projects state which part may use which: in architecture tests, module files, documents or folder layers.", "impact": "Every broken rule makes the written architecture less true, and the next break easier.", "action": "Change the listed imports to go through the allowed part, or update the rule if it no longer applies.", "rule": "Rules come from architecture tests, module declarations, documentation and layering conventions.", "better": "low", "good": 0.1, "watch": 1, "weight": 1.0, "view": "rules"},
+    {"key": "duplication", "group": "code", "title": "Copied code", "term": "Redundancy (B)", "question": "What was written twice?", "unit": "% of lines are extra copies", "meaning": "Methods with the same structure and mostly the same names, found in more than one place.", "impact": "A bug fixed in one copy usually survives in the others.", "action": "Keep one copy and call it from the other places; differences become parameters.", "rule": "Methods of at least {cloneMinLines} lines with the same syntax shape and mostly the same names. 3% is SonarQube's default gate for new code.", "better": "low", "good": 3, "watch": 8, "weight": 0.6, "view": "list"},
+    {"key": "cognitive", "group": "code", "title": "Hard-to-read methods", "term": "Cognitive complexity (H)", "question": "Which methods are hard to follow?", "unit": "% of methods are over the limit", "meaning": "Each if, loop or switch adds to a method's score, and more when nested inside another.", "impact": "High scores mean more mistakes and slower changes.", "action": "Move the marked blocks into methods of their own; the score after each step is calculated.", "rule": "Nested branches count more than flat ones; the limit per method is {cognitiveLimit} (SonarQube's default is 15). Approximation of SonarSource's rule.", "better": "low", "good": 1, "watch": 3, "weight": 0.8, "view": "histogram"},
+    {"key": "divergence", "group": "code", "title": "Methods out of place", "term": "Method embedding divergence (E)", "question": "Which methods do something unrelated to their class?", "unit": "% of checked methods stand out", "meaning": "AI compares what each method is about with the other methods of its class and flags the odd one out.", "impact": "A method in the wrong place is hard to find and makes its class grow without focus.", "action": "Move the method next to the data it works on, or leave it if there is a good reason.", "rule": "A method stands out when its meaning is {outlierSigma} standard deviations from its class mates. Checked in the {methodClasses} largest classes.", "better": "low", "good": 3, "watch": 8, "weight": 0.4, "view": "list"},
+    {"key": "tests", "group": "safety", "title": "Tested files", "term": "Test coverage (C)", "question": "Which code does no test touch?", "unit": "% of files are used by a test", "meaning": "A file counts when a test imports it. Tests are not run, so this is reach, not line coverage.", "impact": "Without a test, a broken change is noticed by users instead of by the build.", "action": "Create the named test files; each suggestion lists the cases worth testing first.", "rule": "Static reach: a test file imports the source file, directly or through an index file. Only files with functions count.", "better": "high", "good": 70, "watch": 40, "weight": 0.9, "view": "treemap"},
+    {"key": "docs", "group": "safety", "title": "Explained files", "term": "Documentation coverage (D)", "question": "Does the code say what it is for?", "unit": "% of files explain their purpose", "meaning": "Counts files with a comment on their main class or function.", "impact": "Without one, every newcomer has to read the code to learn why it exists.", "action": "Paste a short comment on the listed declarations, starting with the most used.", "rule": "A documentation comment on the main declaration or at the top of the file. Only files that declare something count.", "better": "high", "good": 60, "watch": 30, "weight": 0.5, "view": "treemap"},
+    {"key": "length", "group": "chaos", "title": "Oversized files", "term": "File length (chaos)", "question": "Which files are too long to take in?", "unit": "% of files are too long", "meaning": "Files longer than the limit.", "impact": "Long files hide things and cause edit conflicts.", "action": "Move the listed groups of methods into new files.", "rule": "Files over {longFile} lines. Methods over {longMethod} lines are listed too.", "better": "low", "good": 3, "watch": 8, "weight": 0.5, "view": "histogram"},
+    {"key": "truth", "group": "chaos", "title": "Duplicate names", "term": "Single source of truth (chaos)", "question": "Does one name mean one thing?", "unit": "% of type names are reused", "meaning": "The same class or type name is defined in several places.", "impact": "Readers and imports pick the wrong one, and the same idea drifts apart.", "action": "Merge definitions that are the same idea; rename the ones that are not.", "rule": "A type name declared in more than one file. Some are fine, such as one per plugin.", "better": "low", "good": 2, "watch": 5, "weight": 0.4, "view": "list"},
+    {"key": "drift", "group": "chaos", "title": "Files in the wrong folder", "term": "Embedding divergence (chaos)", "question": "Which files belong in a different module?", "unit": "% of files look misplaced", "meaning": "AI compares what each file is about. A file is flagged when its closest relatives and its imports are both in another module.", "impact": "People look for it in the wrong place and the module border blurs.", "action": "Move each listed file to the suggested folder and update the imports named.", "rule": "At least {misplacedVotes} of the {neighbours} most similar files and most imports point to one other module.", "better": "low", "good": 0.5, "watch": 2, "weight": 0.6, "view": "list"},
+    {"key": "churn", "group": "history", "title": "Risky hotspots", "term": "Churn × complexity (Git)", "question": "Which complicated files keep changing?", "unit": "% of files are hard and busy", "meaning": "Files that are both hard to read and changed often in the analysed history.", "impact": "This is where bugs are most likely to appear next.", "action": "Add a test, then simplify the named methods before the next change.", "rule": "A method over the complexity limit in a file changed at least {hotChurn} times in the analysed commits.", "better": "low", "good": 0.5, "watch": 2, "weight": 0.9, "view": "scatter"},
+    {"key": "hidden", "group": "history", "title": "Invisible links", "term": "Change coupling (Git)", "question": "What must change together although nothing connects it?", "unit": "pairs per 1,000 files", "meaning": "Two files in different modules that are repeatedly changed in the same commit but never import each other.", "impact": "Someone will change one and forget the other, and nothing will warn them.", "action": "Put the shared assumption in one place that both import.", "rule": "Files in different modules that share at least 3 commits (35% of the rarer file's commits) although neither imports the other.", "better": "low", "good": 2, "watch": 10, "weight": 0.7, "view": "list"}
+  ]
+}
