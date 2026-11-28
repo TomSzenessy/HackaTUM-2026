@@ -54,6 +54,10 @@ repositories are cloned, read and measured; none of their code is executed.
 | `config.json` | the scores, their plain-language texts, thresholds and defaults |
 | `server.py`, `ui/` | the page and its local interface |
 
+The pipeline passes discovered ArchUnit test files to the engine as the
+`archunit` entry in `IntendedContext.config_files`. Markdown architecture
+documents are passed separately through `IntendedContext.doc_files`.
+
 ## Tests
 
 ```bash
