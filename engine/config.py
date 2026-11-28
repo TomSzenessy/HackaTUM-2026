@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-# Supported source file extensions mapped to tree-sitter language names.
-EXTENSION_TO_LANGUAGE: dict[str, str] = {
-    ".java": "java",
-    ".ts": "typescript",
-    ".tsx": "tsx",
-}
+# Source languages and their file extensions live in the language plugins (engine/languages).
 
 # Directory segments aggressively excluded from analysis.
 EXCLUDED_DIRS: frozenset[str] = frozenset(

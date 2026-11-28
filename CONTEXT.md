@@ -77,9 +77,16 @@ checked against it per file edge by `compare_architectures`.
 
 **Intended-architecture provider**: an `IntendedSource` that reads one kind of
 declaration (ArchUnit tests, the layer convention, Biome/ESLint/dependency-cruiser/Nx
-boundaries, workspace package dependencies, Markdown docs) into language-neutral
+boundaries, workspace package dependencies, import-linter and Tach contracts,
+Go `internal/` packages, Markdown docs) into language-neutral
 `IntendedRule`s with selectors (layer, package, path glob or regex, module). Rules from docs are not enforced: they shape the
 intended graph but never flag an edge. _Avoid_: rule parser, when the rules are not read from a file.
+
+**Language plugin**: everything the engine knows about one language (file
+extensions, exclusions, modules and layers, parsing, import resolution) behind
+`LanguageSupport` in `engine/languages/`. Java and TypeScript/JavaScript have
+dedicated plugins; further languages share one tree-sitter plugin driven by a
+`LanguageSpec`. _Avoid_: adding `if language == ...` branches outside a plugin.
 
 **Intended-architecture metric**: an `IntendedMetric` that writes a named number
 onto intended-graph edges or nodes after all providers ran; it may read the

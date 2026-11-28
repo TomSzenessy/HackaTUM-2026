@@ -4,7 +4,8 @@ A provider is any object with `name`, `languages`, `applies()` and `extract()`; 
 passing it in `sources=` or appending it to `DEFAULT_SOURCES`. Neither `graph.py` nor the
 comparison needs to change. Java: ArchUnit (`archunit.py`) and the layer convention. TypeScript:
 Biome, ESLint, dependency-cruiser and Nx boundaries (`lint.py`), workspace dependencies
-(`workspace.py`). All languages: Markdown docs (`docs.py`).
+(`workspace.py`). Python: import-linter and Tach; Go: `internal/` (`ecosystems.py`). All languages:
+Markdown docs (`docs.py`).
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from engine.graph import has_layered_convention
 from engine.intended.adapters import from_archunit_rule, from_layer_rule, from_module_api_rule
 from engine.intended.archunit import extract_generic_archunit_rules
 from engine.intended.docs import read_documents, rules_from_docs
+from engine.intended.ecosystems import GoInternalSource, ImportLinterSource, TachSource
 from engine.intended.lint import BiomeSource, DependencyCruiserSource, EslintSource, NxSource
 from engine.intended.workspace import Workspace, WorkspaceDependencySource
 from engine.intended.model import FileFacts, IntendedContext, IntendedRule
@@ -96,6 +98,9 @@ DEFAULT_SOURCES: tuple[IntendedSource, ...] = (
     EslintSource(),
     DependencyCruiserSource(),
     NxSource(),
+    ImportLinterSource(),
+    TachSource(),
     WorkspaceDependencySource(),
+    GoInternalSource(),
     DocumentationSource(),
 )

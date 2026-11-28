@@ -13,9 +13,6 @@ import networkx as nx
 from engine.parser import ParsedFile
 
 
-SAME_PACKAGE = "\x00same-package:"  # marker for Java same-package references (no import line)
-
-
 @dataclass
 class ResolvedEdge:
     source_file: str
@@ -69,29 +66,11 @@ def has_layered_convention(parsed_files: list[ParsedFile]) -> bool:
     return all(counts[layer] >= threshold for layer in CORE_LAYERS)
 
 
-def _build_java_index(parsed_files: list[ParsedFile]) -> tuple[dict[str, str], dict[str, list[str]]]:
-    """Build FQN -> rel_path and package -> [rel_path] indices for Java files."""
-    fqn_to_file: dict[str, str] = {}
-    pkg_to_files: dict[str, list[str]] = defaultdict(list)
-
-    for pf in parsed_files:
-        if pf.source.language != "java" or not pf.package_name:
-            continue
-        pkg = pf.package_name
-        pkg_to_files[pkg].append(pf.source.rel_path)
-        stem = PurePosixPath(pf.source.rel_path).stem
-        fqn_to_file[f"{pkg}.{stem}"] = pf.source.rel_path
-        for cls in pf.classes:
-            fqn_to_file[f"{pkg}.{cls.name}"] = pf.source.rel_path
-
-    return fqn_to_file, pkg_to_files
-
-
 def _build_ts_index(parsed_files: list[ParsedFile]) -> dict[str, str]:
     """Build normalized path (without extension and /index) -> rel_path index for TS/TSX files."""
     index: dict[str, str] = {}
     for pf in parsed_files:
-        if pf.source.language not in ("typescript", "tsx"):
+        if pf.source.language not in ("typescript", "tsx", "javascript"):
             continue
         rel = pf.source.rel_path
         p = PurePosixPath(rel)
@@ -163,7 +142,7 @@ class TsWorkspace:
 
 def build_ts_workspace(parsed_files: list[ParsedFile]) -> TsWorkspace:
     ws = TsWorkspace()
-    ts_files = [pf for pf in parsed_files if pf.source.language in ("typescript", "tsx")]
+    ts_files = [pf for pf in parsed_files if pf.source.language in ("typescript", "tsx", "javascript")]
     if not ts_files:
         return ws
     first = ts_files[0].source
@@ -264,9 +243,9 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
     Edges come back as plain imports; `engine.intended.compare_architectures` sets the rule
     fields (`is_layer_violation`, `is_archunit_violation`, `rule_violated`, `edge_type`).
     """
+    from engine.languages import plugin_for
+
     by_path: dict[str, ParsedFile] = {pf.source.rel_path: pf for pf in parsed_files}
-    fqn_to_file, pkg_to_files = _build_java_index(parsed_files)
-    ts_index = _build_ts_index(parsed_files)
 
     file_graph = nx.DiGraph()
     module_graph = nx.DiGraph()
@@ -278,96 +257,22 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
 
     seen_file_edges: set[tuple[str, str]] = set()
     resolved_edges: list[ResolvedEdge] = []
-    ts_ws = build_ts_workspace(parsed_files)
-    java_prefixes = {
-        ".".join(pf.package_name.split(".")[:3]) for pf in parsed_files
-        if pf.source.language == "java" and pf.package_name
-    }
     coverage: dict[str, dict[str, int]] = defaultdict(lambda: {"internal": 0, "resolved": 0})
-    class_names_by_pkg: dict[str, dict[str, str]] = defaultdict(dict)
-    for pf in parsed_files:
-        if pf.source.language == "java" and pf.package_name:
-            class_names_by_pkg[pf.package_name][PurePosixPath(pf.source.rel_path).stem] = pf.source.rel_path
-
-    def same_package_refs(pf: ParsedFile) -> list[str]:
-        """Java types used from the same package need no import statement (#15)."""
-        names = class_names_by_pkg.get(pf.package_name or "", {})
-        own = PurePosixPath(pf.source.rel_path).stem
-        if len(names) <= 1:
-            return []
-        try:
-            text = pf.source.abs_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return []
-        # Blank comments and strings but keep newlines so match offsets give real line numbers.
-        text = re.sub(
-            r"//[^\n]*|/\*.*?\*/|\"(?:\\.|[^\"\\])*\"",
-            lambda m: re.sub(r"[^\n]", " ", m.group(0)),
-            text,
-            flags=re.S,
-        )
-        first_line: dict[str, int] = {}
-        for match in re.finditer(r"\b([A-Z][A-Za-z0-9_]*)\b", text):
-            name = match.group(1)
-            if name in names and name != own and name not in first_line:
-                first_line[name] = text.count("\n", 0, match.start()) + 1
-        return sorted(f"{names[n]}#{line}" for n, line in first_line.items())
+    resolvers = {}  # one per language plugin, each indexing the parsed files once
 
     for pf in parsed_files:
         src_path = pf.source.rel_path
         src_mod = pf.source.module
-        pending = list(pf.imports)
-        if pf.source.language == "java":
-            pending += [f"{SAME_PACKAGE}{path}" for path in same_package_refs(pf)]
+        plugin = plugin_for(pf.source.language)
+        if plugin.name not in resolvers:
+            resolvers[plugin.name] = plugin.resolver(parsed_files)
 
-        for imp in pending:
-            targets: list[str] = []
-            if imp.startswith(SAME_PACKAGE):
-                ref_path, _, ref_line = imp[len(SAME_PACKAGE):].rpartition("#")
-                targets = [ref_path]
-                lang = None
-            else:
-                lang = "java" if pf.source.language == "java" else "typescript"
-            if imp.startswith(SAME_PACKAGE):
-                pass
-            elif pf.source.language == "java":
-                if imp.endswith(".*"):
-                    pkg = imp[:-2]
-                    # Cap wildcard expansion for determinism and to avoid exploding huge packages
-                    targets = sorted(pkg_to_files.get(pkg, []))[:15]
-                else:
-                    exact = fqn_to_file.get(imp)
-                    if exact:
-                        targets = [exact]
-                    else:
-                        # Static member import: foo.bar.ClassName.MEMBER -> foo.bar.ClassName
-                        parent_fqn = imp.rsplit(".", 1)[0] if "." in imp else ""
-                        if parent_fqn in fqn_to_file:
-                            targets = [fqn_to_file[parent_fqn]]
-            else:
-                resolved = _resolve_ts_import(src_path, imp, ts_index) or resolve_ts_workspace_import(
-                    src_path, imp, ts_index, ts_ws
-                )
-                if resolved:
-                    targets = [resolved]
-
-            if lang == "java":
-                internal = any(imp.startswith(p + ".") for p in java_prefixes)
-            elif lang == "typescript":
-                internal = (
-                    imp.startswith(".") or imp.startswith("app/") or imp.startswith("@/")
-                    or any(imp == n or imp.startswith(n + "/") for n in ts_ws.packages)
-                    or any(imp.startswith(p) for entries in ts_ws.aliases.values() for p, _ in entries)
-                )
-            else:
-                internal = False
-            if lang and internal:
-                coverage[lang]["internal"] += 1
-                coverage[lang]["resolved"] += 1 if targets else 0
-
-            imp_line = int(ref_line) if imp.startswith(SAME_PACKAGE) else pf.import_lines.get(imp, 1)
-            for tgt_path in targets:
-                if tgt_path == src_path or (src_path, tgt_path) in seen_file_edges:
+        for imp in resolvers[plugin.name].resolve(pf):
+            if imp.internal:
+                coverage[plugin.coverage_key]["internal"] += 1
+                coverage[plugin.coverage_key]["resolved"] += 1 if imp.targets else 0
+            for tgt_path in imp.targets:
+                if tgt_path == src_path or (src_path, tgt_path) in seen_file_edges or tgt_path not in by_path:
                     continue
                 seen_file_edges.add((src_path, tgt_path))
                 tgt_pf = by_path[tgt_path]
@@ -379,7 +284,7 @@ def build_dependency_graph(parsed_files: list[ParsedFile]) -> GraphAnalysis:
                     source_module=src_mod,
                     target_module=tgt_mod,
                     edge_type="import",
-                    import_line=imp_line,
+                    import_line=imp.line,
                 )
                 resolved_edges.append(edge)
                 file_graph.add_edge(src_path, tgt_path, edge=edge)

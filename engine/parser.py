@@ -406,12 +406,16 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
 
 
 def parse_source_file(sf: SourceFile) -> ParsedFile:
-    """Parse a single Java or TypeScript/TSX file deterministically."""
+    """Parse a single source file deterministically with the plugin of its language.
+
+    Raises ValueError for a language without a plugin, so a new extension can never fall through
+    to another language's parser.
+    """
+    from engine.languages import plugin_for
+
     raw_bytes = sf.abs_path.read_bytes()
     text = raw_bytes.decode("utf-8", errors="replace")
-    if sf.language == "java":
-        return _parse_java(sf, raw_bytes, text)
-    return _parse_typescript(sf, raw_bytes, text)
+    return plugin_for(sf.language).parse(sf, raw_bytes, text)
 
 
 _ARCHUNIT_RULE_RE = re.compile(

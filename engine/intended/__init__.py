@@ -23,6 +23,7 @@ from engine.intended.compare import ArchitectureComparison, EdgeViolation, compa
 from engine.intended.mapping import map_rules_to_modules
 from engine.intended.metrics import DEFAULT_METRICS, IntendedMetric
 from engine.intended.model import FileFacts, IntendedArchitecture, IntendedContext, IntendedRule, Selector
+from engine.intended.ecosystems import GoInternalSource, ImportLinterSource, TachSource
 from engine.intended.lint import BiomeSource, DependencyCruiserSource, EslintSource, NxSource
 from engine.intended.sources import (
     DEFAULT_SOURCES,
@@ -62,6 +63,9 @@ __all__ = [
     "BiomeSource",
     "DependencyCruiserSource",
     "EslintSource",
+    "GoInternalSource",
+    "ImportLinterSource",
+    "TachSource",
     "NxSource",
     "WorkspaceDependencySource",
     "discover_with_context",

@@ -55,7 +55,7 @@ _TEST_NAME = re.compile(r"^(?P<stem>.+?)(Test|Tests|IT|IntegrationTest|\.spec|\.
 
 
 def _ui_layer(layer: str, language: str) -> str:
-    if language in ("typescript", "tsx") and layer in ("client", "shared"):
+    if language in ("typescript", "tsx", "javascript") and layer in ("client", "shared"):
         return "frontend"
     return _LAYER_MAP.get(layer, "service")
 

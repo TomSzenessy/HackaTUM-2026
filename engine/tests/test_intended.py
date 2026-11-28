@@ -82,7 +82,10 @@ def test_default_sources_are_ordered_and_named() -> None:
         "eslint",
         "dependency-cruiser",
         "nx",
+        "import-linter",
+        "tach",
         "workspace-dependencies",
+        "go-internal",
         "documentation",
     ]
 

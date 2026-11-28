@@ -198,7 +198,8 @@ class IntendedContext:
     archunit_files: list[Path] = field(default_factory=list)
     doc_files: list[Path] = field(default_factory=list)  # Markdown docs (engine.filters.discover_doc_files)
     # rule and build files by kind, from `engine.filters.discover_source_files(config_out=...)`:
-    # "package_json", "biome", "eslint", "dependency_cruiser", "nx_project"
+    # "package_json", "biome", "eslint", "dependency_cruiser", "nx_project", "importlinter", "setup_cfg",
+    # "pyproject", "tach"
     config_files: dict[str, list[Path]] = field(default_factory=dict)
     extra: dict[str, list[Path]] = field(default_factory=dict)
 
