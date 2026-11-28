@@ -47,8 +47,24 @@ An action is only useful if following it helps, so these are left out:
   module using its own sub-modules, platform variants of one Kotlin declaration. The links stay on the map.
 - Rust test-only modules and their test attributes, generated files (including Bison and Flex output),
   generated `.docset` documentation bundles, and recognised bundled copies of Typeahead.
+- Circles closed only by imports the type checker reads (`if TYPE_CHECKING:`, `import type`, `export type`,
+  `import { type A }`): they are gone when the program runs. One runtime import in the same direction keeps the circle.
 - Moving a file that nothing imports (an entry point), or into a module that would then depend on something
-  new or form a new circle. One-way use of another module is ordinary layering.
+  new or form a new circle. One-way use of another module is ordinary layering. Also no move from one kind folder
+  into another (`pages/`, `components/`, `lib/`, `hooks/`, `utils/`, ...: a page does not become a component), no move
+  that makes a module importing the file depend on the new module, and no move of a shared provider (used by several
+  modules, using nothing of the new one) into one of its users. Two kind folders that use each other only through
+  `import type` are not tangled.
+- "Add a first test" for a file a test reaches through the code it calls: a test that calls a function of a package's
+  front door (`__init__.py`, `index.ts`) or of a dispatcher also tests the files that function calls, step by step
+  through the names each declaration uses (`studio/reach.py`). A file that is only imported next to the called code,
+  but never called, still counts as untested.
+- Files that change together but are already connected: through a package front door, by one test that imports both
+  (a round trip, for example), or by sitting in one folder. Names both files mention are not offered as the shared
+  assumption when each declares its own (two `WRAPPERS` constants) or both take them from a third file they import.
+- "Protect" for a central file that is protected already: every name its users rely on that has code is used or called
+  by a test, and it rests on no file that is less stable and changes more often than itself (the Stable Dependencies
+  Principle). Types and constants need no test. The Blast radius score still counts every central file.
 - Ruby modules that only hold other classes, and declarations without members, as "two things with one name".
 - Swift and Go repositories are not scored on circles when no import states one.
 

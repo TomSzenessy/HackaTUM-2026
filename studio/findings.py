@@ -304,6 +304,17 @@ def drift(x):
               move={"from": home, "to": to})
 
 
+def borrowed(x, a, b, name):
+    """True when a name both files mention is no shared assumption between them: each declares its own (two things
+    with one name, such as two `WRAPPERS` constants), or both take it from a third file they import (that link is visible)."""
+    own = [x.declared_at(p, name) for p in (a, b)]
+    if all(own):
+        return [line.strip() for line in x.src.lines(a)[own[0].line - 1:own[0].end]] != \
+               [line.strip() for line in x.src.lines(b)[own[1].line - 1:own[1].end]]      # an identical copy is shared
+    common = (set(x.fg.successors(a)) | x.reexports.get(a, set())) & (set(x.fg.successors(b)) | x.reexports.get(b, set()))
+    return any(x.declared_at(c, name) for c in common)
+
+
 def hidden(x):
     spread = Counter()
     for u in x.units.values():
@@ -312,7 +323,8 @@ def hidden(x):
         a, b = c.file_a, c.file_b
         ua, ub = x.units[a], x.units[b]
         texts = sorted((s for s in set(ua.strings) & set(ub.strings) if spread[s] <= 6), key=lambda s: (spread[s], -len(s), s))[:3]
-        names = sorted((s for s in set(ua.refs) & set(ub.refs) if len(s) > 6 and spread[s] <= 4), key=lambda s: (spread[s], -len(s), s))[:4]
+        names = sorted((s for s in set(ua.refs) & set(ub.refs) if len(s) > 6 and spread[s] <= 4 and not borrowed(x, a, b, s)),
+                       key=lambda s: (spread[s], -len(s), s))[:4]
         together = [[date, subject] for date, subject, others in x.together.get(a, []) if b in others][:4]
         shared = texts + names
         steps = []
@@ -444,37 +456,88 @@ def truth(x):
               pair=[x.idx[files[0]], x.idx[files[1]]])
 
 
+def instability(x, path):
+    """Martin's instability: outgoing imports / (incoming + outgoing). 0 is a foundation everything rests on."""
+    out, into = x.fg.out_degree(path), len(x.importers[path])
+    return out / (out + into) if out + into else 0.0
+
+
+def unguarded(x, path, names):
+    """Of the names other files use, those with code that no test uses or calls into (a member counts with its class)."""
+    checked = x.tested_names.get(path, set())
+    out = []
+    for name in names:
+        d = x.declared_at(path, name)
+        if d is None or name in checked or d.owner in checked:
+            continue
+        if any(d.line <= m["start"] <= d.end for m in x.by_file[path]):        # a type or constant has nothing to test
+            out.append(name)
+    return out
+
+
 def blast(x):
+    """A file most of the code depends on needs protection, not a warning: an action only names what is missing.
+
+    Being central is deliberate for a foundation (types, models, configuration). It is a risk when what its users rely
+    on is not checked by any test, or when it rests on files that are less stable than itself and change more often
+    (the Stable Dependencies Principle): then their changes ripple through it into everything else.
+    """
     wide = sorted((p for p in x.paths if x.dependents[p] >= x.params["blastShare"] / 100 * x.n), key=lambda p: (-x.rank[p], p))
-    for p in wide[:x.per]:
+    shown = 0
+    for p in wide:
+        if shown >= x.per:
+            break
         users = x.importers[p]
         usage = {u: set(x.used(u, p)) for u in users}
         popular = Counter(n for names in usage.values() for n in names)
+        bare = unguarded(x, p, [n for n, _ in popular.most_common()])
+        mine = instability(x, p)
+        shaky = sorted((t for t in x.fg.successors(p) if instability(x, t) > mine and x.churn.get(t, 0) > x.churn.get(p, 0)),
+                       key=lambda t: (-x.churn.get(t, 0), t))
+        if not bare and not shaky:
+            continue                    # tested where it is used and resting on steadier files: central by design
+        shown += 1
         light = [u for u, names in usage.items() if 0 < len(names) <= 2]
         steps = []
-        if popular:
-            top = ", ".join(f"`{n}` ({plural(c, 'file')})" for n, c in popular.most_common(4))
-            steps.append(f"Write tests for what the {plural(len(users), 'direct user')} rely on first: {top}.")
+        if bare:
+            top = ", ".join(f"`{n}` ({plural(popular[n], 'file')})" for n in bare[:4])
+            steps.append(f"Write tests for what the {plural(len(users), 'direct user')} rely on and no test checks yet: {top}.")
         needed = [n for n, _ in Counter(n for u in light for n in usage[u]).most_common(3)]
         if len(light) >= 3 and {d.name for d in x.units[p].decls if d.kind != "member" and not d.owner} - set(needed):
             steps.append(f"{len(light)} of the {len(users)} users need at most two things ({listed(needed)}): move those into a small, stable file or interface they import instead.")
-        outward = sorted(x.fg.successors(p), key=lambda t: (-x.dependents[t], t))
-        if outward:
-            steps.append(f"Reduce what it pulls in: it imports {listed([x.name(t) for t in outward], 3)}, so changes there ripple through it too.")
+        if shaky:
+            steps.append(f"Stop resting on files that change more often than it does: it imports {listed([x.name(t) for t in shaky], 3)} "
+                         f"({x.name(shaky[0])} changed {x.changed(shaky[0])}), so their changes ripple through it into everything else.")
         steps.append("Treat changes to its public names as breaking changes and review them carefully.")
         first = x.units[p].decls[0] if x.units[p].decls else None
         x.add("blast", p, f"Protect {x.name(p)}, it affects {round(100 * x.dependents[p] / x.n)}% of the code", [p] + users[:10],
               f"{x.dependents[p]:,} of {x.n:,} files depend on it directly or indirectly, so one breaking change here spreads far. "
-              f"It changed {x.changed(p)}.",
-              steps, [["Files affected", x.dependents[p], f"of {x.n:,}"], ["Direct users", len(users), ""], x.churn_fact(p)],
+              f"It changed {x.changed(p)}" + (f", and {plural(len(bare), 'name')} its users rely on {'is' if len(bare) == 1 else 'are'} not tested." if bare else "."),
+              steps, [["Files affected", x.dependents[p], f"of {x.n:,}"], ["Direct users", len(users), ""],
+                      ["Untested names in use", len(bare), f"of {len(popular)}"], x.churn_fact(p)],
               [x.src.code(p, first.line, min(first.end, first.line + 9), cap=10)] if first else [],
               after=x.share(len(wide) - 1, x.n), effort="Medium")
 
 
+# Folders named after the kind of file they hold, not a topic: a page, a component and a helper link to each other by design,
+# and moving a file from one into another changes what kind of file it is.
+KIND_FOLDERS = frozenset({
+    "pages", "page", "views", "view", "screens", "routes", "layouts", "components", "component", "widgets", "ui", "lib", "libs",
+    "utils", "util", "helpers", "hooks", "composables", "services", "store", "stores", "models", "types", "api", "controllers",
+})
+
+
+def kind_folder(x, module):
+    label = getattr(x, "label", {}).get(module, module)
+    return label.rsplit("/", 1)[-1].rsplit(":", 1)[-1].lower() in KIND_FOLDERS
+
+
 def safe_moves(x, moves, limit=None):
-    """Moves that do not make things worse: the file is used by someone (not an entry point), its new module needs
-    nothing it did not need before, and no new circle between modules appears. Stops after `limit` safe moves; the
-    module graph of the accepted state is kept between candidates instead of being rebuilt twice per move (#77)."""
+    """Moves that do not make things worse: the file is used by someone (not an entry point), it does not change from
+    one kind folder into another (a page into `components/`), its new module needs nothing it did not need before,
+    no module that imports the file has to start depending on the new module, a file the new module only uses is
+    not used by other modules as well, and no new circle between modules appears. Stops after `limit` safe moves; the module graph of the accepted state is kept between candidates
+    instead of being rebuilt twice per move (#77)."""
     assigned = dict(x.module_of)
 
     def module_graph(of):
@@ -492,11 +555,16 @@ def safe_moves(x, moves, limit=None):
         if limit is not None and len(safe) >= limit:
             break
         path, to = move[1], move[2]
-        if not x.importers[path]:
+        if not x.importers[path] or (kind_folder(x, assigned[path]) and kind_folder(x, to)):
             continue
         needs = {assigned[t] for t in x.fg.successors(path)} - {to}
         if any(not before.has_edge(to, other) for other in needs):
             continue
+        users = {assigned[u] for u in x.importers[path]} - {to}
+        if any(not before.has_edge(other, to) for other in users):
+            continue                    # a shared file moved into one of its users would tie the others to that user
+        if users and not any(assigned[t] == to for t in x.fg.successors(path)):
+            continue                    # only used from there, and by others too: a shared provider belongs to none of its users
         trial = {**assigned, path: to}
         after = module_graph(trial)
         after_tangled = tangled(after)
@@ -524,7 +592,8 @@ def boundaries(x):
         if not outward:
             continue
         other, hits = outward.most_common(1)[0]
-        mutual = any(x.module_of[s] == other and x.module_of[t] == module["id"] for s, t in x.fg.edges)
+        # both ways at run time: an `import type` back is no tangle (the same rule as for circles)
+        mutual = any(x.module_of[s] == other and x.module_of[t] == module["id"] for s, t in x.graph.file_graph.edges)
         if not moves and not mutual:
             continue                    # one-way use of another module is ordinary layering, and no file is misplaced
         steps = [f"Move {x.name(p)} to {x.label[to]}: {there} of its links go there and only {home} stay in {module['name']}."

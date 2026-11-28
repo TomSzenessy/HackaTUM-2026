@@ -258,6 +258,22 @@ def resolve_ts_workspace_import(source_rel: str, spec: str, ts_index: dict[str, 
 
 # --- Parser (tree-sitter) -------------------------------------------------------------------
 
+def _type_only_statement(node: Node) -> bool:
+    """`import type ...`, `export type ... from`, or named imports that are all `type X`: erased at compile time."""
+    if any(child.type == "type" for child in node.children):
+        return True
+    clause = next((c for c in node.named_children if c.type in ("import_clause", "export_clause")), None)
+    if clause is None:
+        return False                    # `import './side-effect'`, `export * from`: runtime
+    if clause.type == "export_clause":
+        specifiers = [c for c in clause.named_children if c.type == "export_specifier"]
+    else:
+        if any(c.type != "named_imports" for c in clause.named_children):
+            return False                # a default or namespace import is a value
+        specifiers = [s for c in clause.named_children for s in c.named_children if s.type == "import_specifier"]
+    return bool(specifiers) and all(any(t.type == "type" for t in s.children) for s in specifiers)
+
+
 def _strip_quotes(s: str) -> str:
     return s.strip().strip("'\"`")
 
@@ -268,12 +284,15 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
 
     # Collect imports independently of the class/method walk, including calls inside method bodies.
     import_lines: dict[str, int] = {}
+    runtime: set[str] = set()  # specs imported at least once for their values, not only their types
     pending = [root]
     while pending:
         node = pending.pop()
         source = None
+        typed = False
         if node.type in ("import_statement", "export_statement"):
             source = node.child_by_field_name("source")
+            typed = _type_only_statement(node)
         elif node.type == "call_expression":
             fn = node.child_by_field_name("function")
             arguments = node.child_by_field_name("arguments")
@@ -283,7 +302,10 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
                 source = next((arg for arg in arguments.named_children if arg.type != "comment"), None)
         if source is not None and source.type == "string":
             spec = _strip_quotes(_node_text(source, raw_bytes))
-            if spec:
+            if spec and not typed and spec not in runtime:
+                runtime.add(spec)
+                import_lines[spec] = node.start_point[0] + 1   # the line a runtime import of it is on
+            elif spec:
                 import_lines.setdefault(spec, node.start_point[0] + 1)
         pending.extend(reversed(node.named_children))
 
@@ -407,4 +429,5 @@ def _parse_typescript(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile
         loc=_count_non_blank_loc(text),
         total_lines=len(text.splitlines()) or 1,
         lcom=file_lcom,
+        type_only_lines=frozenset(line for spec, line in import_lines.items() if spec not in runtime),
     )

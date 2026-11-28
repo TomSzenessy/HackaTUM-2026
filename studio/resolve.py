@@ -33,9 +33,10 @@ class Result:
     def __init__(self):
         self.edges = {}                       # (source, target) -> first line
         self.free = set()                     # edges no import states: both files are in one compilation scope
+        self.typed = set()                    # edges whose every import exists only for the type checker
         self.coverage = defaultdict(lambda: [0, 0])   # language -> [internal imports, resolved]
 
-    def add(self, source, target, line, free=False):
+    def add(self, source, target, line, free=False, typed=False):
         pair = (source, target)
         if source == target:
             return
@@ -43,12 +44,17 @@ class Result:
             self.free.discard(pair)
         elif pair not in self.edges:
             self.free.add(pair)
+        if not typed:
+            self.typed.discard(pair)
+        elif pair not in self.edges:
+            self.typed.add(pair)
         self.edges[pair] = min(line, self.edges.get(pair, line))
 
     def stated(self):
-        """The edges that can form a circle worth breaking: files of one Go package or Swift module see each other anyway."""
+        """The edges that can form a circle worth breaking: files of one Go package or Swift module see each other anyway,
+        and an import only the type checker reads (`import type`, `if TYPE_CHECKING:`) is gone when the program runs."""
         out = Result()
-        out.edges = {pair: line for pair, line in self.edges.items() if pair not in self.free}
+        out.edges = {pair: line for pair, line in self.edges.items() if pair not in self.free and pair not in self.typed}
         out.coverage = self.coverage
         return out
 
@@ -469,7 +475,7 @@ def resolve(sources, targets, root):
         graph = build_dependency_graph(engine_files)
         for e in graph.edges:
             if e.source_file in sending and e.target_file in inside:
-                out.add(e.source_file, e.target_file, e.import_line)
+                out.add(e.source_file, e.target_file, e.import_line, typed=e.type_only)
         for language, row in graph.import_resolution.items():
             out.coverage[language][0] += row["internal"]
             out.coverage[language][1] += row["resolved"]

@@ -68,6 +68,7 @@ class LanguageSpec:
     excluded_names: tuple[str, ...] = ()
     inline_tests: Callable[[Node], list[Node]] | None = None  # test nodes written inside a source file (Rust `#[cfg(test)] mod`)
     module_depth: int = 1  # folders below the shared root that name a module (Python packages: 2)
+    type_only: Callable[[Node, bytes], bool] | None = None  # an import only the type checker sees (Python `if TYPE_CHECKING:`)
 
 
 # --- small helpers ----------------------------------------------------------------------------
@@ -429,13 +430,20 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
                 for part in (node, *marks):
                     test_lines.update(range(part.start_point[0] + 1, part.end_point[0] + 2))
     inside_tests = lambda n: any(t.start_byte <= n.start_byte and n.end_byte <= t.end_byte for t in skipped)
+    runtime: set[str] = set()  # specs imported at least once for their values, not only for the type checker
     for node in _all(root, spec.import_types):
         if skipped and inside_tests(node):
             continue
+        typed = spec.type_only is not None and spec.type_only(node, raw)
         for spec_text in spec.imports(node, raw):
-            if spec_text and spec_text not in import_lines:
+            if not spec_text:
+                continue
+            if spec_text not in import_lines:
                 imports.append(spec_text)
                 import_lines[spec_text] = node.start_point[0] + 1
+            if not typed and spec_text not in runtime:
+                runtime.add(spec_text)
+                import_lines[spec_text] = node.start_point[0] + 1   # the line a runtime import of it is on
 
     classes: list[ClassInfo] = []
     by_name: dict[str, ClassInfo] = {}
@@ -516,6 +524,7 @@ def parse_generic(spec: LanguageSpec, sf: SourceFile, raw: bytes, text: str) -> 
         loc=_count_non_blank_loc("\n".join(l for n, l in enumerate(text.splitlines(), 1) if n not in test_lines)),
         total_lines=len(text.splitlines()) or 1,
         lcom=max((c.lcom for c in classes), default=0.0),
+        type_only_lines=frozenset(line for spec_text, line in import_lines.items() if spec_text not in runtime),
     )
 
 

@@ -114,6 +114,23 @@ def _python_self_fields(cls: Node, src: bytes) -> set[str]:
     return out
 
 
+_TYPE_CHECKING = re.compile(r"(typing\.)?TYPE_CHECKING")
+
+
+def _python_type_only(node: Node, src: bytes) -> bool:
+    """An import inside the body of `if TYPE_CHECKING:` (not its `else`) runs only for the type checker."""
+    child, parent = node, node.parent
+    while parent is not None:
+        if parent.type == "if_statement" and child == parent.child_by_field_name("consequence"):
+            condition = parent.child_by_field_name("condition")
+            if condition is not None and _TYPE_CHECKING.fullmatch(src[condition.start_byte:condition.end_byte].decode(errors="replace").strip()):
+                return True
+        if parent.type in ("function_definition", "class_definition"):
+            return False
+        child, parent = parent, parent.parent
+    return False
+
+
 PYTHON_SPEC = LanguageSpec(
     name="python", grammar="python", extensions=(".py", ".pyi"), prefix="py", strategy="python",
     class_types=("class_definition",), function_types=("function_definition",),
@@ -124,7 +141,7 @@ PYTHON_SPEC = LanguageSpec(
     build_markers=("pyproject.toml", "setup.py", "setup.cfg"),
     excluded_suffixes=("_test.py", "_pb2.py", "_pb2_grpc.py", "_pb2.pyi", "_pb2_grpc.pyi"), excluded_prefixes=("test_",),
     excluded_names=("conftest.py", "setup.py", "manage.py", "noxfile.py", "fabfile.py"),
-    module_depth=2,
+    module_depth=2, type_only=_python_type_only,
 )
 
 # --- layers -----------------------------------------------------------------------------------
