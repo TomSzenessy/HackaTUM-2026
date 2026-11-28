@@ -63,6 +63,11 @@ def _skip_reason(rel, path):
         return "binary"
     if GENERATED_HEAD.search(head[:1500].decode("utf-8", "replace")):
         return "generated"
+    if path.name == "typeahead.jquery.js" and re.search(
+        rb"^/\*!\s*\*?\s*typeahead\.js\s+[\d.]+\s*\*?\s*https?://github\.com/(?:corejavascript|twitter)/typeahead\.js\b",
+        head,
+    ):
+        return "vendored library"
     if len(head) == 4096 and head.count(b"\n") < 8:
         return "minified"
     return None
@@ -82,6 +87,10 @@ def discover(root, exclude=(), max_docs=3000):
     for rel in tracked_files(root):
         parts = rel.split("/")
         folders, name = parts[:-1], parts[-1]
+        if any(folder.lower().endswith(".docset") for folder in folders):
+            if language_of(rel) or name.lower().endswith(DOC_NAMES):
+                skipped["generated documentation"] += 1
+            continue
         if any(p in NEVER or p.startswith(".") for p in folders):
             if language_of(rel):
                 skipped["dependencies or build output"] += 1

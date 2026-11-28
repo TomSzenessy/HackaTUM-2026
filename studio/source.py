@@ -615,15 +615,15 @@ def _only_namespace(node):
     return body is None or all(c.type in ("class", "module", "comment", "call", "assignment") for c in body.named_children)
 
 
-def _marked_test(node):
-    """Whether a Rust item carries `#[cfg(test)]`; grammars place the attribute inside the item or just before it."""
+def _test_markers(node):
+    """Rust grammars place test attributes inside the item or just before it."""
     attribute = lambda n: n.type.startswith("attribute")
     marks = [c for c in node.children if attribute(c)]
     before = node.prev_named_sibling
     while before is not None and (attribute(before) or "comment" in before.type):
         marks.append(before)
         before = before.prev_named_sibling
-    return any(b"cfg(test)" in m.text for m in marks)
+    return [mark for mark in marks if attribute(mark) and re.search(rb"\bcfg\s*\(\s*test\s*\)", mark.text)]
 
 
 BLANK = "_"                                           # a placeholder in many languages, never a name another file uses
@@ -642,6 +642,13 @@ def _walk_unit(unit, root, lang):
         kind = node.type
         if "comment" in kind or not node.is_named:
             continue
+        if kind == "mod_item" and lang.id == "rust":
+            markers = _test_markers(node)
+            if markers:
+                for test_node in (node, *markers):
+                    unit.test_lines.update(range(test_node.start_point[0] + 1, test_node.end_point[0] + 2))
+                unit.inline_tests = True
+                continue
         namespace = namespace or file_namespace
         found = _imports(node, family)
         if found is not None:
@@ -658,10 +665,6 @@ def _walk_unit(unit, root, lang):
             if kind == "file_scoped_namespace_declaration" or (kind == "namespace_definition" and node.child_by_field_name("body") is None):
                 file_namespace = package
         line = node.start_point[0] + 1
-        if kind == "mod_item" and lang.id == "rust" and _marked_test(node):
-            unit.test_lines.update(range(line, node.end_point[0] + 2))
-            unit.inline_tests = True
-            continue                                          # inline tests are evidence, not production code
         if kind in lang.types:
             line = head_line(node)
             name, _ = name_of(node)

@@ -7,7 +7,7 @@ import networkx as nx
 import pytest
 
 from engine.core.code import SourceFile
-from studio import compare, findings, pipeline, server, source
+from studio import compare, discover, findings, pipeline, server, source
 
 OFFLINE = {"ai": False, "meaning": False}
 
@@ -225,6 +225,24 @@ def test_files_with_the_same_name_are_told_apart():
     units = dict.fromkeys(["examples/auth/index.js", "examples/blog/index.js", "lib/view.js"])
     x = findings.Context(units=units, churn={}, methods=[], params={"perCriterion": 3}, fg=nx.DiGraph([(p, p) for p in units]))
     assert x.name("examples/auth/index.js") == "auth/index.js" and x.name("lib/view.js") == "view.js"
+
+
+def test_generated_docsets_and_bundled_typeahead_are_not_analysis_inputs(workspace, tmp_path):
+    repo = repository(tmp_path, {
+        "docs/docsets/Shop.docset/Contents/Resources/Documents/app.js": "function copy() { return 1; }",
+        "docs/docsets/Shop.docset/Contents/Resources/Documents/generated.md": "# Generated copy",
+        "docs/js/typeahead.jquery.js": "/*! typeahead.js 1.3.3\n * https://github.com/corejavascript/typeahead.js\n */\nfunction bundled() {}",
+        "docs/js/menu.js": "function menu() { return 2; }",
+        "docs/README.md": "# Source documentation",
+        "src/index.js": "export function run() { return true; }",
+        "src/typeahead.jquery.js": "function customSearch() { return 3; }",
+    })
+    inputs = discover.discover(repo)
+    assert [rel for rel, _ in inputs["docs"]] == ["docs/README.md"]
+    assert inputs["skipped"]["generated documentation"] == 2
+    assert inputs["skipped"]["vendored library"] == 1
+    paths = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]["files"]["path"]
+    assert set(paths) == {"docs/js/menu.js", "src/index.js", "src/typeahead.jquery.js"}
 
 
 def test_rust_inline_tests_and_sub_modules_do_not_form_a_circle(workspace, tmp_path):

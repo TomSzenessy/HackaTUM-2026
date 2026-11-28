@@ -1,5 +1,5 @@
 # checkGPT studio
-<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/ui/** studio/tests/responsive.cjs -->
+<!-- covers: studio/server.py studio/pipeline.py studio/api.py studio/engine_bridge.py studio/discover.py studio/source.py studio/ui/** studio/tests/responsive.cjs -->
 
 A local-first architecture visualizer and judge for checkGPT: paste a GitHub link, watch the real-time
 animated pipeline flowchart, and inspect deterministic scores, actionable fixes, and exact code lines.
@@ -40,7 +40,8 @@ An action is only useful if following it helps, so these are left out:
 
 - Circles made of links the language creates by itself: files of one Go package or Swift module, a Rust
   module using its own sub-modules, platform variants of one Kotlin declaration. The links stay on the map.
-- Rust tests written inside a file, and generated files (including Bison and Flex output).
+- Rust test-only modules and their test attributes, generated files (including Bison and Flex output),
+  generated `.docset` documentation bundles, and recognised bundled copies of Typeahead.
 - Moving a file that nothing imports (an entry point), or into a module that would then depend on something
   new or form a new circle. One-way use of another module is ordinary layering.
 - Ruby modules that only hold other classes, and declarations without members, as "two things with one name".
