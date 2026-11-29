@@ -88,7 +88,7 @@ CG.score = (c, value) => {
 CG.criteria = (repo) => CG.state.index.criteria.filter((c) => repo.criteria[c.key]).map((c) => {
   const data = repo.criteria[c.key];
   const score = CG.score(c, data.value);
-  const fill = (text) => (text || "").replace(/\{(\w+)\}/g, (_, k) => repo.meta.options[k] ?? k);
+  const fill = (text) => (text || "").replace(/\{(\w+)\}/g, (_, k) => repo.meta.options[k] ?? CG.state.index?.defaults?.[k] ?? k);
   return { ...c, ...data, unit: fill(c.unit), rule: fill(c.rule), score, status: statusOf(score), limits: CG.thresholds(c) };
 });
 /* Plain-English breakdown of how a criterion's measured value maps to its 0-100 score. */

@@ -9,14 +9,28 @@
   CG.flags = (i) => {
     const repo = CG.state.repo;
     let memo = flagCache.get(repo);
-    if (!memo) flagCache.set(repo, (memo = { lists: [], misplaced: new Set((repo.misplaced || []).map((m) => m.file)) }));
-    return (memo.lists[i] ||= fileFlags(repo, i, memo.misplaced));
+    if (!memo) flagCache.set(repo, (memo = { lists: [], misplaced: new Set((repo.misplaced || []).map((m) => m.file)), cuts: moduleCuts(repo) }));
+    return (memo.lists[i] ||= fileFlags(repo, i, memo));
   };
-  const fileFlags = (repo, i, misplaced) => {
+  /* File -> the module-circle finding whose import to cut sits in it. Such a file is in no file circle itself, yet one
+     of its imports keeps whole modules in a circle, so its page must say so (#93). */
+  const moduleCuts = (repo) => new Map(CG.findings(repo).all.filter((x) => x.c === "cycles" && x.loop?.level === "module")
+    .map((x) => [x.files[0], x]));
+  /* The shortest way a file's imports lead back to it, as [file, next file, import line] hops (#93). */
+  CG.wayBack = (i) => {
+    const repo = CG.state.repo, chain = [i, ...(repo.files.back?.[i] || []), i];
+    return chain.length < 3 ? [] : chain.slice(0, -1).map((a, k) => [a, chain[k + 1], repo.out[a].find(([b]) => b === chain[k + 1])?.[1]]);
+  };
+  const fileFlags = (repo, i, { misplaced, cuts }) => {
     const f = repo.files, p = repo.meta.options, out = [];
-    const flag = (kind, key, text, why) => out.push({ kind, key, text, why });
+    const flag = (kind, key, text, why, href) => out.push({ kind, key, text, why, href });
     const hard = f.cog[i] > p.cognitiveLimit, wide = (100 * f.dep[i]) / f.path.length;
-    if (f.cycle[i]) flag("improve", "cycles", "in a circle", "Following its imports leads back to it.");
+    const way = CG.wayBack(i);
+    if (f.cycle[i]) flag("improve", "cycles", "in a circle", way.length
+      ? `Its imports lead back to it: ${[...way.map(([a]) => base(f.path[a])), base(f.path[i])].join(" → ")}.` : "Following its imports leads back to it.");
+    const cut = cuts.get(i), hop = cut?.loop.hops[0];
+    if (cut) flag("improve", "cycles", "closes a module circle", `Its import of ${base(f.path[hop.target])} (line ${hop.line}) keeps `
+      + `${cut.facts.find(([label]) => label === "Modules in this circle")?.[1] ?? "several"} modules in a circle; it is the import to cut.`, CG.href("fix", cut.id));
     if (hard && f.churn[i] >= p.hotChurn) flag("improve", "churn", "hard and busy", `Hard to read and changed ${fmt(f.churn[i])} times ${repo.window.phrase}.`);
     else if (hard) flag("improve", "cognitive", "hard method", `Its hardest method scores ${f.cog[i]}; the limit is ${p.cognitiveLimit}.`);
     if (f.testable[i] && !f.test[i]) flag("watch", "tests", "no test", "No test file imports it.");
@@ -174,6 +188,7 @@
 
     const mine = CG.findings(repo).all.filter((x) => x.files[0] === i || x.pair?.includes(i));
     const flags = CG.flags(i);
+    const wayBack = f.cycle[i] ? CG.wayBack(i) : [];
     const github = CG.github(path);
     const dependencies = depsGraph(i);
     const view = h("div", { class: "view" },
@@ -184,8 +199,10 @@
       h("section", { class: "card stack" },
         h("div", {}, h("h1", { style: "overflow-wrap:anywhere" }, base(path)), h("p", { class: "mono muted", style: "overflow-wrap:anywhere" }, dir(path))),
         h("div", { class: "row" }, h("a", { class: "chip", href: CG.href("files", "module:" + repo.modules[f.mod[i]].id) }, CG.moduleDot(i), CG.moduleName(i)), h("span", { class: "chip" }, f.lang[i]), f.layer[i] && f.layer[i] !== "unknown" ? h("span", { class: "chip" }, `${f.layer[i]} layer`) : null,
-          flags.map((x) => CG.hover(h("a", { class: "chip " + x.kind, href: CG.href("c", x.key) }, x.text), () => ({ title: x.text, text: [x.why], hint: "Click to learn about this check" }))), flags.length ? null : h("span", { class: "chip good" }, "passes every file check")),
-        CG.facts([["Lines", f.loc[i]], ["It imports", repo.out[i].length], ["Imported by", repo.in[i].length], ["Affected if it breaks", f.dep[i]], ["Hardest method", f.cog[i]], ["Test files", f.test[i]]])),
+          flags.map((x) => CG.hover(h("a", { class: "chip " + x.kind, href: x.href || CG.href("c", x.key) }, x.text), () => ({ title: x.text, text: [x.why], hint: x.href ? "Click to see how to break it" : "Click to learn about this check" }))), flags.length ? null : h("span", { class: "chip good" }, "passes every file check")),
+        CG.facts([["Lines", f.loc[i]], ["It imports", repo.out[i].length], ["Imported by", repo.in[i].length], ["Affected if it breaks", f.dep[i]], ["Hardest method", f.cog[i]], ["Test files", f.test[i]]]),
+        wayBack.length ? h("p", { class: "small wrap" }, h("b", {}, "The way back: "), base(path), wayBack.map(([a, b, line]) =>
+          [" → ", h("a", { href: CG.codeHref(f.path[a], line), title: `The import in ${base(f.path[a])}, line ${line}` }, base(f.path[b])), h("span", { class: "muted" }, ` (line ${line})`)])) : null),
       h("section", { class: "card" }, dependencies),
       mine.length ? h("section", { class: "card stack" }, h("h2", {}, "What to do with this file"), h("div", { class: "list" }, mine.map((x) => h("a", { class: "item", href: CG.href("fix", x.id) }, h("span", { class: "dot", style: `background:${statusColor(x.crit.status)}` }), h("span", {}, x.title), h("span", { class: "small muted" }, x.crit.title + " →"))))) : null,
       h("div", { class: "grid2" }, docs, similar, structure, history), source.card);

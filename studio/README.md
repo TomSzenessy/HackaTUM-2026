@@ -14,7 +14,7 @@ evidence, and Pre-/Post-March 2025 snapshot diff, plus adds broad multi-language
 |---|---|
 | Overview | How healthy is the repository, and what should be fixed first? |
 | Fix first | For each action: why it matters, exact steps, AI diagnosis, and shaded code lines |
-| Files, one file, its code | What does a file import, who imports it, its commit topics, and which lines have problems? |
+| Files, one file, its code | What does a file import, who imports it, its commit topics, and which lines have problems? A file in a circle shows the way back (each hop links to its import line); a file whose import a module circle finding asks to cut says "closes a module circle" and links to that finding |
 | Map | Which modules exist, how they connect, and an **Intended rules** vs. **Actual links** overlay |
 | Similarity | Topics, hidden bridges, documentation gaps, misplaced files, search, and two whole files compared |
 | History | Pre-/Post-March 2025 evolution diff (baseline and HEAD analysed the same way in clean worktrees), AI-declared commits, commit topics (divergent change), risk hotspots, and hidden co-change links |
@@ -47,6 +47,8 @@ An action is only useful if following it helps, so these are left out:
   module using its own sub-modules, platform variants of one Kotlin declaration. The links stay on the map.
 - Rust test-only modules and their test attributes, generated files (including Bison and Flex output),
   generated `.docset` documentation bundles, and recognised bundled copies of Typeahead.
+- Circles closed by a Java import that no code uses: one kept only for a Javadoc `{@link}`, or not used at all (#93).
+  The compiler drops it, so the class never loads the other one (in Artemis, leaving them out shrank the largest file circle from 1,050 to 814 files).
 - Circles closed only by imports the type checker reads (`if TYPE_CHECKING:` but not its `else`, `import type`,
   `export type ... from`): they are gone when the program runs. One runtime import in the same direction, or on the
   same line, keeps the circle. `import { type A }` counts as a runtime import: under `verbatimModuleSyntax` it still
@@ -71,6 +73,24 @@ An action is only useful if following it helps, so these are left out:
   Principle). Types and constants need no test. The Blast radius score still counts every central file.
 - Ruby modules that only hold other classes, and declarations without members, as "two things with one name".
 - Swift and Go repositories are not scored on circles when no import states one.
+- Single-file modules as module borders (#93): when several one-file modules share a folder (a flat package, where each
+  file of `studio/` or `httpx/` is a module), Folder boundaries and Self-contained modules judge them as that folder.
+  The map still shows each file's own module.
+- Change patterns from a short history (#93): Risky hotspots and Invisible links need 20 commits and a history of at
+  least `historyMinDays` (30) days. In one day of hackathon commits every file looks busy and everything changes together.
+- Files of two languages that change together (#93), such as a Python server and the JavaScript page that reads its
+  JSON: they cannot import each other, so no import could make the link visible.
+- Code that `.gitattributes` marks `linguist-vendored` or `linguist-generated` (#93): a bundled toolkit or a checked-in
+  generated client is not judged as the repository's own code. This repository marks its `tools/` kit that way.
+- "Add a first test" for a script an HTML page loads with `<script src>` when a browser test (Playwright, Cypress,
+  Puppeteer: `page.goto`, `cy.visit`) in the same top folder opens pages (#93): it exercises the script without
+  importing it.
+- Tool directives as documentation: `/* eslint-disable */` and `/* global */` are not prose, but a plain `/* ... */`
+  header above a JavaScript declaration documents it like `/** ... */` (#93).
+- A named inner function in its parent's difficulty (#93): it is scored as a method of its own, so counting it in the
+  parent too would count it twice. An anonymous callback still counts in the function it sits in.
+- "Methods out of place" in a class with fewer than 8 methods (#93): the spread of so few distances flags ordinary
+  siblings.
 
 ## What a repository can do to get better results
 
@@ -80,7 +100,8 @@ An action is only useful if following it helps, so these are left out:
 | Tests that import what they test | say which test to run before a change, instead of "no test imports this file" |
 | A comment on the main declaration of each file | stop asking for it, and compare files by meaning more accurately |
 | Folders that follow what changes together | judge module borders; with fewer than 3 modules they are not scored |
-| At least 20 commits | find risky files and files that change together |
+| At least 20 commits over 30 days or more | find risky files and files that change together |
+| `linguist-vendored` / `linguist-generated` in `.gitattributes` | leave bundled or generated code out of every score |
 
 ## Run
 

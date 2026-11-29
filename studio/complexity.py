@@ -61,11 +61,12 @@ def _boolean_increment(node):
     return int(above is None or text_of(above) != word)
 
 
-def cognitive(root, lang):
+def cognitive(root, lang, separate=lambda node: False):
     """SonarSource-style cognitive complexity (approximation: recursion and labelled jumps are ignored).
 
     Returns the score and the nested blocks that make it up, each with what it would score on its own,
-    which is what an "extract this into a method" suggestion needs.
+    which is what an "extract this into a method" suggestion needs. A nested node for which `separate` is true
+    (a named inner function, scored and reported as a method of its own) adds nothing here, so it is not counted twice.
     """
     total, blocks = 0, []
     stack = [(root, 0, ())]
@@ -85,7 +86,7 @@ def cognitive(root, lang):
             if node.parent is not None and node.parent.type not in NO_ELSE and not _starts_if(node.next_sibling):
                 add(1)
             continue
-        if not node.is_named:
+        if not node.is_named or node != root and separate(node):
             continue
         if kind in lang.branches:
             if kind in IF_LIKE and _is_else_if(node):

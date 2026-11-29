@@ -1,8 +1,10 @@
 import json
+import os
 import re
 import shutil
 import subprocess
 import xml.etree.ElementTree as ET
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -166,13 +168,8 @@ def test_a_suggested_file_name_follows_the_style_next_to_it(path, expected):
 def test_files_that_change_together_without_an_import_are_counted_as_a_share(workspace, shop):
     other = shop / "shop" / "orders" / "rounding.py"
     money = shop / "shop" / "billing" / "money.py"
-    git = ["git", "-C", str(shop), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
-           "-c", "core.hooksPath=/dev/null"]
-    for round_ in range(25):
-        other.write_text(f"def places():\n    return {round_}\n")
-        money.write_text(f'"""Rounding rules for amounts."""\n\n\ndef cents(value):\n    return int(round(value * {100 + round_}))\n')
-        subprocess.run([*git, "add", "-A"], check=True)
-        subprocess.run([*git, "commit", "-qm", f"rounding {round_}"], check=True)
+    commit_rounds(shop, 25, lambda n: {other: f"def places():\n    return {n}\n",
+                                       money: f'"""Rounding rules for amounts."""\n\n\ndef cents(value):\n    return int(round(value * {100 + n}))\n'})
     data = report(pipeline.run(local=str(shop), overrides=OFFLINE))["main"]
     paths = data["files"]["path"]
     [finding] = [f for f in data["findings"] if f["c"] == "hidden"]
@@ -250,6 +247,21 @@ def test_an_extraction_step_names_the_lines_values_and_score_the_method_record_g
     assert marks[0][:2] == [block["start"], block["end"]] and left < method["cog"]
     lines = code.split("\n")
     assert all(lines[start - 1].strip() for start, _, _ in marks)
+
+
+def commit_rounds(repo, rounds, change, days_apart=3):
+    """`rounds` commits, each written by `change(round)` (a dict of path -> text), `days_apart` days after each other,
+    so the history spans the weeks the history criteria need (#93)."""
+    git = ["git", "-C", str(repo), "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false",
+           "-c", "core.hooksPath=/dev/null"]
+    start = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+    for number in range(rounds):
+        for rel, text in change(number).items():
+            (repo / rel).write_text(text)
+        when = (start + timedelta(days=days_apart * number)).isoformat()
+        subprocess.run([*git, "add", "-A"], check=True)
+        dated = {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when} if days_apart else {}   # 0: all of them now
+        subprocess.run([*git, "commit", "-qm", f"round {number}"], check=True, env={**os.environ, **dated})
 
 
 def repository(tmp_path, files):

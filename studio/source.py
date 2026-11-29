@@ -181,7 +181,7 @@ def _function(node, lang, path, name, owner):
     if body is None:
         return None
     start, end = head_line(node), max(node.end_point[0], body.end_point[0]) + 1
-    score, blocks = complexity.cognitive(body, lang)
+    score, blocks = complexity.cognitive(body, lang, lambda n: n.type in lang.functions and bool(name_of(n)[0]))
     shape, names = _fingerprint(body)
     lines = sum(1 for l in text_of(body).splitlines() if l.strip())
     return {"file": path, "cls": owner or "", "name": name, "start": start, "end": end, "loc": max(1, lines), "cog": score,

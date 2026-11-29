@@ -14,6 +14,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -24,7 +25,7 @@ from concurrent.futures import ProcessPoolExecutor
 from datetime import date, datetime, timezone
 from functools import partial
 from math import log1p
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import networkx as nx
 import numpy as np
@@ -73,6 +74,7 @@ LIMITS = {
     "maxEmbeddedFiles": (0, 50_000), "aiFindings": (0, 50), "aiDrafts": (0, 50), "snapshotBytes": (0, 50_000_000),
     "neighbours": (1, 50), "misplacedVotes": (1, 50), "perCriterion": (1, 50), "cloneMinTokens": (1, 10_000),
     "cloneMinLines": (1, 10_000), "cognitiveLimit": (1, 1_000), "longFile": (1, 100_000), "longMethod": (1, 10_000),
+    "historyMinDays": (0, 3_650),
 }
 DATE_OPTIONS = ("baselineDate", "aiSince")
 
@@ -310,7 +312,7 @@ def history_window(root, max_commits):
         return {"commits": 0, "from": None, "to": None, "days": 0, "phrase": "in the analysed history", "span": "no history", "partial": False}
     first, last = date.fromisoformat(min(stamps)), date.fromisoformat(max(stamps))
     days = (last - first).days + 1
-    span = f"{days} days" if days < 60 else f"{round(days / 30.4)} months" if days < 730 else f"{days / 365.25:.1f} years"
+    span = ("1 day" if days == 1 else f"{days} days") if days < 60 else f"{round(days / 30.4)} months" if days < 730 else f"{days / 365.25:.1f} years"
     partial = len(stamps) >= max_commits or try_git(root, "rev-parse", "--is-shallow-repository") == "true"
     return {"commits": len(stamps), "from": first.isoformat(), "to": last.isoformat(), "days": days, "span": span, "partial": partial,
             "phrase": f"between {nice_date(first)} and {nice_date(last)}"}
@@ -434,6 +436,35 @@ def _loop_of_cut(g, level, a, b, hops):
     return {"level": level, "hops": hops(path, level), "cut": [a, b]} if path else None
 
 
+def _ways_back(lg, sccs):
+    """File in a circle -> the shortest way its imports lead back to it: the files after it, in order (#93).
+
+    The proof the file page shows next to "in a circle", from the same imports the circles are made of, so a reader can
+    follow each hop instead of searching dozens of imports for the one that closes the loop."""
+    ways = {}
+    for members in sccs:
+        inside = set(members)
+        for start in members:
+            came, frontier = {start: None}, [start]
+            while frontier and start not in ways:
+                ahead = []
+                for a in frontier:
+                    for b in sorted(lg.successors(a)):
+                        if b == start:
+                            way = [a]
+                            while came[way[-1]] is not None:
+                                way.append(came[way[-1]])
+                            ways[start] = way[::-1][1:]
+                            break
+                        if b in inside and b not in came:
+                            came[b] = a
+                            ahead.append(b)
+                    if start in ways:
+                        break
+                frontier = ahead
+    return ways
+
+
 def _cycle_after(pairs, *, paths, lg, module_of, n):
     """(% of files in a circle, modules in a circle) once these imports are gone."""
     gone = set(pairs)
@@ -446,9 +477,19 @@ def _cycle_after(pairs, *, paths, lg, module_of, n):
     return pct(files, n), sum(len(c) for c in nx.strongly_connected_components(h) if len(c) > 1)
 
 
+def border_modules(module_of):
+    """Modules as the border criteria judge them: one-file modules that share a folder count as that folder (#93).
+    A flat package split into one module per file (`studio/api.py`, `studio/server.py`) has no inside of its own,
+    so judging it file by file would call every import between its files a border crossing."""
+    sizes = Counter(module_of.values())
+    parent = {m: m.rsplit("/", 1)[0] for m in sizes if "/" in m}
+    lone = Counter(parent[m] for m, k in sizes.items() if k == 1 and m in parent)
+    return {p: parent[m] if sizes[m] == 1 and lone[parent.get(m)] > 1 else m for p, m in module_of.items()}
+
+
 def _recompute(moves, *, module_of, ug, fg, has_edges, q_best):
     """Cohesion and modularity if files moved to other modules."""
-    assigned = {**module_of, **moves}
+    assigned = border_modules({**module_of, **moves})
     groups = defaultdict(set)
     for p, m in assigned.items():
         groups[m].add(p)
@@ -521,6 +562,48 @@ def _evolution(root, run, window, idx, notes, progress):
         cancelled=lambda: progress("history", .7, f"analysing {baseline} and HEAD the same way") or False)
 
 
+SCRIPT_SRC = re.compile(r"""<script\b[^>]*\bsrc\s*=\s*["']([^"'#?]+)""", re.I)
+BROWSER_TEST = re.compile(r"\b(page\.goto|cy\.visit|browser\.url|playwright|puppeteer)\b")
+
+
+def _page_scripts(root, paths):
+    """HTML page -> the analysed scripts it loads with `<script src>`; such a script is imported by no file at all."""
+    known, pages = set(paths), {}
+    for rel in discover.tracked_files(root):
+        if not rel.endswith((".html", ".htm")) or discover.never_read(rel.split("/")[:-1]):
+            continue
+        try:
+            text = (root / rel).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        folder = PurePosixPath(rel).parent
+        scripts = {posixpath.normpath(str(folder / src.strip())) if not src.startswith("/") else src.lstrip("/")
+                   for src in SCRIPT_SRC.findall(text) if "//" not in src}
+        if scripts & known:
+            pages[rel] = sorted(scripts & known)
+    return pages
+
+
+def _browser_reach(test_units, pages):
+    """Script -> the browser tests that open its page: a test that drives the page in a browser (Playwright, Cypress,
+    Puppeteer) exercises every script the page loads, though it imports none of them (#93). A page counts for the browser
+    tests in the same top folder, so one app's tests never vouch for another app's page."""
+    top = lambda rel: rel.split("/", 1)[0]
+    reach = defaultdict(set)
+    for u in test_units:
+        try:
+            text = u.parsed.source.abs_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        if not BROWSER_TEST.search(text):
+            continue
+        for page, scripts in pages.items():
+            if top(page) == top(u.path):
+                for script in scripts:
+                    reach[script].add(u.path)
+    return reach
+
+
 def _test_reach(test_units, units, paths, root, source_edges):
     """Which tests reach each file (directly, through re-exports, through the code they call, a C header, or tests
     inside the file itself), and how much of it each uses. `source_edges` are the dependencies between source files."""
@@ -550,6 +633,8 @@ def _test_reach(test_units, units, paths, root, source_edges):
     for p, u in units.items():
         if u.inline_tests:
             tested_by[p].add(p)
+    for script, browser_tests in _browser_reach(test_units, _page_scripts(root, paths)).items():
+        tested_by[script] |= browser_tests
     tested_by = {p: sorted(v) for p, v in tested_by.items()}
     test_names = {t: {} for t in tests}                       # how much of each file a test mentions
     checked = defaultdict(set)                                  # file -> its names some test uses or calls into
@@ -653,7 +738,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
 
     progress("graph", .35, "modules and communities")
     ug = fg.to_undirected()
-    declared = [{p for p in paths if module_of[p] == m} for m in modules]
+    border = border_modules(module_of)
+    declared = [{p for p in paths if border[p] == m} for m in sorted(set(border.values()))]
     has_edges = ug.number_of_edges() > 0
     q_declared = nx.community.modularity(ug, declared) if has_edges else 0
     communities = sorted(nx.community.louvain_communities(ug, seed=0), key=lambda c: (-len(c), min(c)))
@@ -667,6 +753,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     lg = loop_graph.file_graph
     sccs = sorted((sorted(c) for c in nx.strongly_connected_components(lg) if len(c) > 1), key=lambda c: (-len(c), c))
     in_cycle = {p: i + 1 for i, c in enumerate(sccs) for p in c}
+    ways_back = _ways_back(lg, sccs)
     medges = _module_edges(graph, resolved.free)
     lmg = loop_graph.module_graph
     msccs = sorted((sorted(c) for c in nx.strongly_connected_components(lmg) if len(c) > 1), key=lambda c: (-len(c), c))
@@ -675,7 +762,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     hops = partial(_hops, medges=medges, line_of=line_of, src=src, idx=idx)
     make_loop = lambda level, a, b: _loop_of_cut(lmg if level == "module" else lg, level, a, b, hops)
     cycle_after = partial(_cycle_after, paths=paths, lg=lg, module_of=module_of, n=n)
-    inner = sum(1 for a, b in fg.edges if module_of[a] == module_of[b])
+    inner = sum(1 for a, b in fg.edges if border[a] == border[b])
     recompute = partial(_recompute, module_of=module_of, ug=ug, fg=fg, has_edges=has_edges, q_best=q_best)
     examples = _loop_examples(msccs, medges, lmg, lg, sccs, hops)
     emit(imports=fg.number_of_edges(), modules=len(modules), rules=len(provenance["rules"]), cycles=len(sccs))
@@ -688,7 +775,10 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     links = set(fg.edges) | set(reexported)            # an import through a package front door is an import too
     linked = lambda c: (c.file_a, c.file_b) in links or (c.file_b, c.file_a) in links
     pairs = sorted(history.cochange_pairs, key=lambda c: (-c.shared_commits * c.confidence, c.file_a, c.file_b))
-    hidden = [c for c in pairs if not linked(c) and module_of[c.file_a] != module_of[c.file_b]]
+    # files of two languages that cannot import each other (a Python server and the JavaScript page reading its JSON)
+    # share a data contract, not a missing import: nothing in the code could make that link visible (#93)
+    family = lambda p: BY_ID[units[p].language].family
+    hidden = [c for c in pairs if not linked(c) and module_of[c.file_a] != module_of[c.file_b] and family(c.file_a) == family(c.file_b)]
     commits, together, monthly = _commit_rows(history)
     ai_evidence = engine_bridge.extract_ai_evidence(root, run.get("aiSince", ""), paths, idx) if window["commits"] else None
     evolution = _evolution(root, run, window, idx, notes, progress)
@@ -757,16 +847,16 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         criteria[key] = {"key": key, "value": value, "why": why, **extra}
 
     ratio = max(0, round(100 * q_declared / q_best)) if q_best > 0 else None
-    split = len(modules) >= 3 and has_edges
+    split = len(declared) >= 3 and has_edges
     if split:
         put("modularity", ratio, f"Your folders reach {ratio}% of the separation that is possible with these imports "
             f"(modularity {q_declared:.2f} of {q_best:.2f}).",
-            stats={"declared": round(q_declared, 3), "best": round(q_best, 3), "communities": len(communities), "modules": len(modules)})
+            stats={"declared": round(q_declared, 3), "best": round(q_best, 3), "communities": len(communities), "modules": len(declared)})
         put("cohesion", pct(inner, fg.number_of_edges()),
             f"{inner:,} of {fg.number_of_edges():,} imports stay inside their own module."
             + (f" By meaning, {pct(sum(sem['same'].values()), len(sem['same']))}% of each file's most similar files are in its module." if sem else ""))
     else:
-        reason = f"The code has {len(modules)} module{'s' if len(modules) != 1 else ''}; borders can be judged from 3 modules on."
+        reason = f"The code has {len(declared)} module{'s' if len(declared) != 1 else ''}; borders can be judged from 3 modules on."
         for key in ("modularity", "cohesion"):
             put(key, None, reason)
     if n >= par["blastMinFiles"]:
@@ -822,7 +912,9 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
         put("drift", pct(len(sem["misplaced"]), sem["embedded"]), f"{len(sem['misplaced'])} of {sem['embedded']:,} files look like they belong to another module.")
     else:
         put("drift", None, "Needs a run with embeddings and at least 3 modules.")
-    if window["commits"] >= 20 and churn:
+    # a day of hackathon commits touches every file again and again: churn and co-change say nothing yet (#93)
+    young = window["days"] < par["historyMinDays"]
+    if window["commits"] >= 20 and not young and churn:
         put("churn", pct(len(risky), n), f"{len(risky)} files are hard to read and were changed {par['hotChurn']} or more times {window['phrase']}.")
         partnered = {p for c in hidden for p in (c.file_a, c.file_b)}
         put("hidden", pct(len(partnered), n),
@@ -830,7 +922,8 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
             f"({len(hidden):,} pair{'s' if len(hidden) != 1 else ''}, {window['phrase']}).",
             stats={"pairs": len(pairs), "linked": sum(linked(c) for c in pairs), "tested": len(guarded), "hidden": len(hidden)})
     else:
-        reason = f"Only {window['commits']} commits are available; at least 20 are needed."
+        reason = (f"Only {window['commits']} commits are available; at least 20 are needed." if window["commits"] < 20
+                  else f"The history covers {window['span']}; change patterns are judged from {par['historyMinDays']} days on.")
         put("churn", None, reason)
         put("hidden", None, reason)
 
@@ -884,6 +977,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
             "doc": [int(bool(about[p])) for p in paths],
             "dup": [int(p in clone_files) for p in paths],
             "cycle": [in_cycle.get(p, 0) for p in paths],
+            "back": [[idx[q] for q in ways_back.get(p, [])] for p in paths],
             "community": [community_of[p] for p in paths],
             "testable": [int(bool(units[p].fns)) for p in paths],
             "declares": [int(bool(units[p].decls)) for p in paths],
