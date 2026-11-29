@@ -398,6 +398,23 @@ condition = re.search(r"true and false: `([^`]+)`", exam["steps"][1])[1]
 violations, enforceable = why["intended"][0], int(re.search(r"of (\d+) enforceable", c["intended"]["why"])[1])
 ranked = json.loads(subprocess.run(["node", str(Path(__file__).with_name("rank.mjs")), str(ROOT / "studio/data/artemis.json")],
                                    capture_output=True, text=True, check=True).stdout)
+LIST_CAP = 60           # studio/pipeline.py (docGaps) and studio/meaning.py (bridges per kind) cut their lists here
+
+
+def hot_names(count=3, apart=55):
+    """The first hotspot findings whose dots sit far enough apart for a name each."""
+    picked = []
+    for f in report["findings"]:
+        if f["c"] != "churn":
+            continue
+        i = f["files"][0]
+        if all(abs(scatter[i][1] - scatter[j["file"]][1]) >= apart for j in picked):
+            picked.append({"file": i, "name": base(PATHS[i])})
+        if len(picked) == count:
+            return picked
+    raise AssertionError("too few hotspot findings to name")
+
+
 data["story"] = {
     "cycles": {**{k: c["cycles"]["stats"][k] for k in ("loops", "largest")}, "files": size, "imports": len(inner), "cuts": len(cuts)},
     "modularity": {k: c["modularity"]["stats"][k] for k in ("declared", "best")},
@@ -410,10 +427,13 @@ data["story"] = {
     "refactor": {"before": before, "after": after, "blocks": blocks},
     "meaning": {"misplaced": len(report["misplaced"]), "outliers": why["divergence"][0], "bridges": len(report["bridges"]),
                 "closest": max(b["sim"] for b in report["bridges"]), "gaps": len(report["docGaps"]),
+                    # the report keeps at most LIST_CAP gaps, and LIST_CAP bridges of each kind: such a count is "at least"
+                    "gapsCapped": len(report["docGaps"]) >= LIST_CAP,
+                    "bridgesCapped": max(Counter(b["kind"] for b in report["bridges"]).values()) >= LIST_CAP,
                 "sections": int(meta["docSections"]), "topics": len(report["topics"])},
     "tests": {"tested": tested_count, "testable": len(testable), "untested": len(testable) - tested_count,
               "percent": round(c["tests"]["value"]), "docs": round(c["docs"]["value"]), "changes": exam_changes, "condition": condition},
-    "history": {"hotspots": sum(hot), "hidden": c["hidden"]["stats"]["hidden"]},
+    "history": {"hotspots": sum(hot), "hidden": c["hidden"]["stats"]["hidden"], "top": hot_names()},
     "fixes": [{"title": f["title"], "check": f["check"], "file": base(PATHS[f["file"]])} for f in ranked],
 }
 clone_finding = finding("duplication", "Merge the 3 copies of AllActivityUserCourseNotificationSettingPreset")

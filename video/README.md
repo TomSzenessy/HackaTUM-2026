@@ -19,7 +19,7 @@ is the page's text wordmark only.
 | 0:08 | checkGPT wordmark | the product |
 | 0:13 | 18 languages, syntax trees | parsing |
 | 0:19 | import graph | resolution |
-| 0:24 | every file circle; one of 19 files opened by cutting 9 of 57 imports | cycles and the cut planner |
+| 0:23 | every file circle; one of 19 files opened by cutting 9 of 57 imports | cycles and the cut planner |
 | 0:29 | folders against import communities | modularity, cohesion |
 | 0:36 | `User.java` blast radius, hop by hop | transitive reach, PageRank |
 | 0:42 | the project's own architecture rules | intended against actual |
@@ -29,7 +29,7 @@ is the page's text wordmark only.
 | 1:16 | files no test reaches | static reach, generated test cases, docs |
 | 1:22 | hotspots, hidden links, AI-declared commits | Git forensics |
 | 1:32 | 15 checks into one score, ranked fixes | scoring |
-| 1:42 | LLM tokens | the model explains, never decides |
+| 1:43 | LLM tokens | the language model explains, it never sets a score |
 | 1:49 | 24 capabilities | breadth |
 | 1:56 | wordmark and line | close |
 
@@ -54,6 +54,13 @@ Choices to know before presenting:
   answers bills less.
 - The "fewer LLM tokens" ratio compares the language-model tokens of the run with the repository's source tokens.
   Embedding tokens are not part of it, and the frame says so.
+- Two of the 15 checks (files in the wrong folder, methods out of place) compare embedding vectors made by a model, so
+  the film claims only that no *language* model sets a score.
+- The report keeps at most 60 documentation gaps and 60 hidden bridges of each kind, so the film prints those counts
+  as "at least" (`60+`, `156+`).
+- `npm run data` rebuilds file circles with the engine in this checkout. It must be the version that made the report,
+  or the script stops because the circle it shows no longer matches. The current data needs the changes of
+  [pull request 94](https://github.com/TomSzenessy/HackaTUM-2026/pull/94).
 
 ## Render
 
@@ -70,6 +77,8 @@ npm run audio
 ```bash
 npm run render
 ```
+
+`npm run thumbnail` writes the 1280×720 video thumbnail to `out/thumbnail.png`; its figures come from `src/data.json`.
 
 The film lands in `out/checkgpt-launch.mp4`. It is rendered in ten-second parts: `npm run render -- --only=2` renders
 part 2 again (frames 1200–1799) and joins it with the others, after a change that touches only that stretch.

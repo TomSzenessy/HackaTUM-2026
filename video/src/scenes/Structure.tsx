@@ -66,7 +66,7 @@ export const Parse: React.FC = () => {
           <Pop key={n.id} at={48 + i * 13} style={{ position: "absolute", left: n.x, top: n.y, width: 0, height: 0 }}>
             <div style={{ position: "absolute", transform: "translate(-50%,-50%)", background: n.id === "c" ? C.accent : C.panel, color: n.id === "c" ? "#fff" : C.ink, border: `2px solid ${n.id === "x" ? C.ai : n.id === "c" ? C.accent : C.line}`, borderRadius: 16, padding: "8px 18px", textAlign: "center", whiteSpace: "nowrap", boxShadow: "0 8px 24px rgba(0,0,0,.08)" }}>
               <div style={{ fontFamily: MONO, fontSize: 20, fontWeight: 600 }}>{n.label}</div>
-              <div style={{ fontSize: 14, color: n.id === "c" ? "rgba(255,255,255,.8)" : n.id === "x" ? C.ai : C.muted, fontWeight: 600 }}>{n.kind}</div>
+              <div style={{ fontSize: 18, color: n.id === "c" ? "rgba(255,255,255,.8)" : n.id === "x" ? C.ai : C.muted, fontWeight: 600 }}>{n.kind}</div>
             </div>
           </Pop>
         ))}
@@ -89,8 +89,9 @@ export const Graph: React.FC = () => (
   <Scene dur={len("graph")}>
     <Head group="structure" title={"Maps the\nwiring."} method="imports resolved to real files and lines" size={96} />
     <Stat at={20} style={{ position: "absolute", left: 110, top: 545 }} size={150} color={C.accent} value={<Count to={FACTS.imports} at={20} dur={100} />} label={<>imports between {FACTS.modules} modules</>} />
+    {/* the two biggest modules sit side by side: the second name moves right so it does not cover the first */}
     {D.moduleLabels.slice(0, 7).map((m, i) => (
-      <Tag key={m.name} at={CUE.labels - S.graph[0] + i * 14} x={m.x} y={m.y} size={23}>{m.name}</Tag>
+      <Tag key={m.name} at={CUE.labels - S.graph[0] + i * 14} x={m.x + (m.name.startsWith("programming") ? 34 : 0)} y={m.y} size={23}>{m.name}</Tag>
     ))}
   </Scene>
 );
@@ -118,15 +119,15 @@ export const Cycles: React.FC = () => {
         <Head group="structure" title={"Finds the\n*loops.*"} accent={C.bad} method="Tarjan strongly connected components" size={96} />
         <Stat at={8} style={{ position: "absolute", left: 110, top: 545 }} size={170} color={C.bad} value={<Count to={loops} at={8} dur={30} />} label={<>dependency circles.<br />The largest traps <b style={{ color: C.ink }}>{largest.toLocaleString("en-US")} files</b>.</>} />
       </Swap>
-      <Swap from={second} to={gone - 6}>
+      <Swap from={second} to={gone - 8}>
         <Head group="structure" title={`Cut just\n*${WORDS[cuts] ?? cuts}.*`} accent={C.watch} method={`one circle of ${files} files`} size={120} at={-6} />
         <div style={{ position: "absolute", left: 110, top: 580, display: "flex", alignItems: "baseline", gap: 22 }}>
           <span style={{ fontSize: 230, fontWeight: 800, letterSpacing: "-0.05em", color: C.watch, lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>{cut}</span>
           <span style={{ fontSize: 60, fontWeight: 700, color: C.muted }}>/ {imports} imports</span>
         </div>
       </Swap>
-      <Swap from={gone - 6} to={len("cycles") + 20}>
-        <Head group="structure" title={"Loop.\n*Gone.*"} accent={C.good} method={`checked: no loop left, ${depth} clean layers`} size={150} at={gone - 8} />
+      <Swap from={gone - 10} to={len("cycles") + 20}>
+        <Head group="structure" title={"Loop.\n*Gone.*"} accent={C.good} method={`checked: no loop left, ${depth} clean layers`} size={150} at={gone - 20} />
       </Swap>
       {Array.from({ length: depth }, (_, l) => (
         <Rise key={l} at={gone + 6 + l * 2} style={{ position: "absolute", left: 860 + (920 * l) / (depth - 1) - 40, top: 1000, width: 80, textAlign: "center", fontFamily: MONO, fontSize: 22, fontWeight: 600, color: C.muted }}>
@@ -227,6 +228,9 @@ export const Rules: React.FC = () => {
           <svg width={110} height={110} viewBox="0 0 110 110"><circle cx={55} cy={55} r={52} fill={C.bad} stroke="#fff" strokeWidth={6} /><path d="M36 36 L74 74 M74 36 L36 74" stroke="#fff" strokeWidth={11} strokeLinecap="round" /></svg>
         </Pop>
       </div>
+      <Chip at={hit + 116} size={26} color={C.bad} bg={C.badSoft} style={{ position: "absolute", left: 880, top: 346 }}>
+        Every break: the file, the line and the rule
+      </Chip>
       <Rise at={hit + 48} y={44} style={{ position: "absolute", left: 880, top: 96, width: 930 }}>
         <Card>
           <div style={{ padding: "12px 26px", background: C.soft, fontFamily: MONO, fontSize: 18, fontWeight: 600, display: "flex", justifyContent: "space-between" }}>

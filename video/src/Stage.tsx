@@ -243,7 +243,7 @@ const drawEdges = (ctx: CanvasRenderingContext2D, f: number, pos: Float32Array) 
 };
 
 const drawRing = (ctx: CanvasRenderingContext2D, f: number, pos: Float32Array) => {
-  const start = S.cycles[0] + 82;
+  const start = S.cycles[0] + 142;
   if (f < start || f >= S.folders[0] + 24) return;
   const out = 1 - tween(f, S.folders[0] - 10, 26);
   const nodes = D.cycle.nodes;

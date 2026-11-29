@@ -19,7 +19,7 @@ export const Clones: React.FC = () => {
       <Head group="code" title={"Spots\n*copy-paste.*"} accent={C.ai} method="syntax-shape fingerprints of every method" size={96} />
       <Stat at={42} style={{ position: "absolute", left: 110, top: 540 }} size={140} color={C.ai} value={<Count to={D.story.copies.lines} at={42} dur={90} />} label={`duplicated lines in ${D.story.copies.groups} groups`} />
       <Chip at={132} size={30} color={C.watchInk} bg={C.watchSoft} style={{ position: "absolute", left: 110, top: 810 }}>
-        + {D.story.copies.names} type names that mean two things
+        + {D.story.copies.names} type names defined more than once
       </Chip>
       {[2, 1, 0].map((k) => {
         const preset = D.code.presets[k];
@@ -27,14 +27,14 @@ export const Clones: React.FC = () => {
         return (
           <Rise key={k} at={6 + k * 12} y={60} style={{ position: "absolute", left: x, top: y, width: 820, opacity: k === 0 ? 1 : 1 - 0.96 * tween(f, merge + 14, 12) }}>
             <Card style={{ borderColor: f > merge + 24 && k === 0 ? C.good : C.line, borderWidth: f > merge + 24 && k === 0 ? 4 : 1 }}>
-              <div style={{ padding: "11px 22px", background: C.soft, fontFamily: MONO, fontSize: 16, fontWeight: 600 }}>{preset.name}</div>
+              <div style={{ padding: "11px 22px", background: C.soft, fontFamily: MONO, fontSize: 21, fontWeight: 600, whiteSpace: "nowrap", overflow: "hidden" }}>{preset.name}</div>
               <div style={{ padding: "8px 0", height: m > 0.5 ? 520 : 430, overflow: "hidden" }}>
                 {preset.lines.slice(0, 18).map((l, i) => {
                   const same = scan * 20 > i + k * 1.2;
                   return (
-                    <div key={i} style={{ display: "flex", fontFamily: MONO, fontSize: 15, lineHeight: "28px", whiteSpace: "pre", background: same ? C.aiSoft : undefined }}>
+                    <div key={i} style={{ display: "flex", fontFamily: MONO, fontSize: 17, lineHeight: "30px", whiteSpace: "pre", background: same ? C.aiSoft : undefined }}>
                       <span style={{ width: 54, textAlign: "right", paddingRight: 16, color: C.muted }}>{39 + i}</span>
-                      <Code text={l.replace(/NotificationChannelOption\./g, "").slice(0, 80)} />
+                      <Code text={l.replace(/NotificationChannelOption\./g, "").slice(0, 71)} />
                     </div>
                   );
                 })}
@@ -126,6 +126,11 @@ export const Refactor: React.FC = () => {
           </div>
         </Card>
       </Rise>
+      {blocks.map((b, i) => (
+        <Rise key={`needs-${b.from}`} at={local("refactor", CUE.pass) + 34 + i * 30} style={{ position: "absolute", left: 1424, top: i === 0 ? 662 : 958, fontFamily: MONO, fontSize: 25, fontWeight: 600, color: tint[i], whiteSpace: "nowrap" }}>
+          needs: {b.needs}
+        </Rise>
+      ))}
       {blocks.map((b, i) => {
         const at = lifts[i], t = tween(f, at, 40, TRAVEL);
         if (f < at) return null;
@@ -137,7 +142,8 @@ export const Refactor: React.FC = () => {
           <div key={b.from} style={{ position: "absolute", left: x, top, width: mix(480, 420, t), transform: `rotate(${Math.sin(Math.PI * t) * (i ? -2.5 : 3)}deg) scale(${1 + 0.05 * Math.sin(Math.PI * t)})` }}>
             <Card style={{ borderColor: tint[i], borderWidth: 3 }}>
               <div style={{ padding: "12px 22px", background: i === 0 ? C.accentSoft : C.aiSoft, color: i === 0 ? C.accentInk : C.ai, fontSize: 26, fontWeight: 700, whiteSpace: "nowrap" }}>
-                New method {i + 1} · scores {b.score}
+                {/* a new method still over the limit is not presented as finished */}
+                New method {i + 1} · {b.score > 15 ? `${b.score}: split next` : `scores ${b.score}`}
               </div>
               <div style={{ position: "relative", height: body.length * lh + 24 }}>
                 {body.map((l, k) => (
@@ -162,8 +168,8 @@ export const Meaning: React.FC = () => {
   const cards = [
     { n: D.story.meaning.misplaced, label: "files in the wrong folder", how: "neighbours and imports agree", color: C.bad },
     { n: D.story.meaning.outliers, label: "methods that don't belong", how: "unlike the rest of their class", color: C.ai },
-    { n: D.story.meaning.bridges, label: "hidden bridges", how: `across modules, up to ${(100 * D.story.meaning.closest).toFixed(1)}% alike`, color: C.accent },
-    { n: D.story.meaning.gaps, label: "docs-to-code gaps", how: `${D.story.meaning.sections.toLocaleString("en-US")} doc sections matched`, color: C.watchInk },
+    { n: D.story.meaning.bridges, more: D.story.meaning.bridgesCapped, label: "hidden bridges", how: `across modules, up to ${(100 * D.story.meaning.closest).toFixed(1)}% alike`, color: C.accent },
+    { n: D.story.meaning.gaps, more: D.story.meaning.gapsCapped, label: "docs-to-code gaps", how: `${D.story.meaning.sections.toLocaleString("en-US")} doc sections matched`, color: C.watchInk },
   ];
   return (
     <Scene dur={len("meaning")}>
@@ -172,7 +178,7 @@ export const Meaning: React.FC = () => {
         {cards.map((c, i) => (
           <Rise key={c.label} at={calls[i]} y={24}>
             <Card style={{ display: "flex", alignItems: "center", gap: 24, padding: "15px 28px" }}>
-              <div style={{ width: 118, fontSize: 62, fontWeight: 800, letterSpacing: "-0.05em", color: c.color, textAlign: "right" }}><Count to={c.n} at={calls[i]} dur={36} /></div>
+              <div style={{ width: 146, fontSize: 62, fontWeight: 800, letterSpacing: "-0.05em", color: c.color, textAlign: "right" }}><Count to={c.n} at={calls[i]} dur={36} suffix={c.more ? "+" : ""} /></div>
               <div>
                 <div style={{ fontSize: 30, fontWeight: 700 }}>{c.label}</div>
                 <div style={{ fontSize: 25, color: C.muted, fontWeight: 500 }}>{c.how}</div>
@@ -243,14 +249,14 @@ export const History: React.FC = () => {
   const maxMonth = Math.max(...D.monthly.map((m) => m.commits));
   return (
     <Scene dur={len("history")}>
-      {f < links - 6 ? (
-        <div style={{ opacity: 1 - tween(f, links - 20, 14) }}>
+      {f < links - 10 ? (
+        <div style={{ opacity: 1 - tween(f, links - 20, 10) }}>
           <Head group="history" title={"Reads the\n*history.*"} accent={C.bad} method="churn × complexity over 2,000 commits" size={96} />
           <Stat at={local("history", CUE.hot) - 6} style={{ position: "absolute", left: 110, top: 545 }} size={170} color={C.bad} value={<Count to={D.story.history.hotspots} at={local("history", CUE.hot) - 6} dur={64} />} label={<>hotspots: hard to read <i>and</i><br />changing all the time</>} />
         </div>
       ) : (
         <>
-          <Head group="history" title={"Finds *invisible*\nlinks."} accent={C.ai} method="files that change together, with no import" at={links - 6} size={84} />
+          <Head group="history" title={"Finds *invisible*\nlinks."} accent={C.ai} method="files that change together, with no import" at={links - 24} size={84} />
           <Stat at={links + 16} style={{ position: "absolute", left: 110, top: 482 }} size={130} color={C.ai} value={<Count to={D.story.history.hidden} at={links + 16} dur={54} />} label="hidden pairs nothing warns you about" />
           <Rise at={links + 96} style={{ position: "absolute", left: 110, top: 706, width: 660 }}>
             <Card style={{ padding: "22px 28px" }}>
@@ -277,6 +283,13 @@ export const History: React.FC = () => {
           </div>
         </>
       )}
+      {D.story.history.top.map((h, i) => (
+        <div key={h.file} style={{ position: "absolute", left: LAYOUT.scatter[h.file * 2] - 18, top: LAYOUT.scatter[h.file * 2 + 1], opacity: a }}>
+          <Pop at={local("history", CUE.hot) + 44 + i * 24}>
+            <div style={{ position: "absolute", transform: "translate(-100%,-50%)", whiteSpace: "nowrap", padding: "6px 15px", borderRadius: 999, background: "rgba(255,255,255,.95)", border: `2px solid ${C.bad}`, boxShadow: "0 6px 20px rgba(0,0,0,.12)", fontFamily: MONO, fontSize: 21, fontWeight: 600 }}>{h.name}</div>
+          </Pop>
+        </div>
+      ))}
       <svg width={1920} height={1080} style={{ position: "absolute", opacity: a }}>
         <rect x={x10} y={170} width={1810 - x10} height={y15 - 170} rx={18} fill={C.bad} fillOpacity={0.07} stroke={C.bad} strokeOpacity={0.4} strokeWidth={2} strokeDasharray="10 8" />
         <path d="M 835 170 L 835 975 L 1810 975" fill="none" stroke={C.muted} strokeWidth={2.5} />

@@ -43,9 +43,9 @@ export const Score: React.FC = () => {
             </div>
           );
         })}
-        <Rise at={46} style={{ position: "absolute", top: 908, width: "100%", textAlign: "center" }}>
+        <Rise at={hit - 60} style={{ position: "absolute", top: 908, width: "100%", textAlign: "center" }}>
           <div style={{ fontSize: 60, fontWeight: 800, letterSpacing: "-0.03em" }}>Same commit. <span style={{ color: C.accent }}>Same score.</span></div>
-          <div style={{ fontFamily: MONO, fontSize: 28, fontWeight: 600, color: C.muted, marginTop: 8 }}>deterministic · no model touches a number</div>
+          <div style={{ fontFamily: MONO, fontSize: 28, fontWeight: 600, color: C.muted, marginTop: 8 }}>fixed formulas · no language model sets a score</div>
         </Rise>
       </div>
       {f >= ranks - 36 && (
@@ -80,7 +80,7 @@ export const Trust: React.FC = () => {
   const ratio = Math.floor(FACTS.sourceTokens / FACTS.llmTokens);
   return (
     <Scene dur={len("trust")}>
-      <Title text="The AI explains. It *never* *decides.*" at={0} size={92} stagger={4} style={{ position: "absolute", top: 96, width: "100%", textAlign: "center" }} />
+      <Title text="The LLM explains. It *never* *scores.*" at={0} size={92} stagger={4} style={{ position: "absolute", top: 96, width: "100%", textAlign: "center" }} />
       {[
         { label: "Asking an LLM to read the repo", tokens: FACTS.sourceTokens, w: 1, color: C.grey, y: 330 },
         { label: "checkGPT: only the top findings", tokens: FACTS.llmTokens, w: FACTS.llmTokens / FACTS.sourceTokens, color: C.accent, y: 490 },
@@ -103,8 +103,8 @@ export const Trust: React.FC = () => {
           </div>
         </Pop>
       </div>
-      <Rise at={big + 24} style={{ position: "absolute", top: 842, width: "100%", textAlign: "center", fontSize: 25, fontWeight: 500, color: C.muted }}>
-        Language-model tokens. Embeddings ({(FACTS.embedTokens / 1e6).toFixed(1)}M tokens) are included in the cost below.
+      <Rise at={big + 24} style={{ position: "absolute", top: 842, width: "100%", textAlign: "center", fontSize: 29, fontWeight: 600, color: "#4a4e57" }}>
+        Language-model tokens only. The {(FACTS.embedTokens / 1e6).toFixed(1)}M embedding tokens are counted in the cost below.
       </Rise>
       <div style={{ position: "absolute", top: 912, width: "100%", display: "flex", justifyContent: "center", gap: 20 }}>
         {[`Whole run ≈ ${Math.round(FACTS.usd * 100)}¢ of API`, "Never executes your code", "Hands the fixes to your coding agent"].map((c, i) => (
