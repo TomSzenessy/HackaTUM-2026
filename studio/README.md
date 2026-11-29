@@ -91,8 +91,12 @@ uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r studi
 ```
 
 ```bash
-.venv/bin/python -m studio.server
+make studio
 ```
+
+`make studio` stops a Studio that still holds the port and starts a fresh one, so the same command
+also restarts it after a code change (`make studio-stop` only stops; `make studio STUDIO_PORT=4200`
+uses another port). Without make: `.venv/bin/python -m studio.server`.
 
 Then open <http://127.0.0.1:4177>.
 
