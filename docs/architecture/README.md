@@ -14,6 +14,7 @@ Maintain one table when the project has more than one surface:
 |---|---|---|---|---|---|
 | `engine` | [`engine/`](../../engine/) | `TomSzenessy` | `python -m engine.run --repo <path> --out <dir>` ([`engine.md`](./engine.md)) | Deterministic pytest suite (AST, Tarjan SCC, layering/ArchUnit, DuckDB, Gatekeeper, worktree diff) | `python3 -m pytest -q tests` |
 | `studio` | [`studio/`](../../studio/) | `TomSzenessy` | **Primary UI.** `python3 -m studio.pipeline --add <repo>`, then `python3 -m studio.server`, a local page that clones, analyses and explains a repository; reuses `engine` ([`studio/README.md`](../../studio/README.md)) | Pytest over a fixture repository plus a visual review of the page against a real analysis | `python3 -m pytest -q tests` |
+| `video` | [`video/`](../../video/) | `TomSzenessy` | Remotion launch film: `npm run render` from `video/` ([`video/README.md`](../../video/README.md)); reads one Studio report, ships no product code | Type check, figures asserted against the report, independent visual review | `npm run typecheck` |
 
 `project.toml` is the machine-readable source for paths and commands. This table
 is the human navigation view, not a second command catalog. See also

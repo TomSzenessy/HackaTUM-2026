@@ -61,6 +61,7 @@ itself and this table cannot drift. Edit the line in the document, not here.
 | [`model-integration.md`](./model-integration.md) | Confining a language model inside a product: code decides, the model reads and writes, votes, grounding, shadow mode, measured confidence | code calls a model at runtime or model output reaches a decision |
 | [`security.md`](./security.md) | Secure implementation baseline | Auth, secrets, CI, dependencies, deployment, or untrusted input changes. |
 | [`../studio/README.md`](../studio/README.md) | checkGPT Studio, the primary UI: pipeline, local server, findings, page and its browser checks | Changing anything under studio/: analysis, findings, server, UI or its tests. |
+| [`../video/README.md`](../video/README.md) | The two-minute launch film: storyboard, data provenance, how to render it | Changing the film, its numbers or its soundtrack. |
 | [`architecture/README.md`](./architecture/README.md) | Current structure, seams, kit module map, and design rules | Adding a surface, changing dependencies, or locating ownership. |
 | [`architecture/engine.md`](./architecture/engine.md) | Deterministic Python analysis engine, DuckDB schema, scoring, embeddings, diff, and LLM judge | Changing AST parsing, graph rules, DuckDB tables, scoring, embeddings, or snapshot diff. |
 | [`product/research.md`](./product/research.md) | Comparable architecture analysis tools, design references, and checkGPT positioning | Scoping features or evaluating architectural visualization trade-offs. |

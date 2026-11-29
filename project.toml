@@ -16,7 +16,7 @@ default_branch = "main"
 github = "TomSzenessy/HackaTUM-2026"
 # Add project-specific generated/infrastructure paths here when the defaults
 # are not enough. Product surfaces still belong in [[surfaces]].
-infrastructure_paths = []
+infrastructure_paths = ["assets"]
 # Single source for the README description block and the GitHub repository
 # metadata (`make sync` renders the README; `make github-sync` applies GitHub).
 description = "checkGPT — Deterministic codebase architecture visualizer and LLM judge for CHECK24 HackaTUM: tree-sitter AST parsing, NetworkX Tarjan cycles, DuckDB forensics, selective embeddings, and the local checkGPT Studio UI."
@@ -238,6 +238,16 @@ verification = [["python3", "-m", "pytest", "-q", "tests"]]
 command = ["env", "PYTHONPATH=..", "../.venv/bin/python", "-m", "studio.server", "--port", "{port}"]
 url = "http://127.0.0.1:{port}"
 routes = ["/"]
+
+[[surfaces]]
+id = "video"
+path = "video"
+kind = "media"
+owner = "TomSzenessy"
+status = "active"
+quality_oracle = "Type check of the Remotion composition, scripts/prepare.py asserting every figure the film states against a real analysis, and an independent visual review of rendered frames"
+setup = [["npm", "ci"]]
+verification = [["npm", "run", "typecheck"]]
 
 [[skills]]
 package = "Jakeschincariol/replica-skill@product-recon"

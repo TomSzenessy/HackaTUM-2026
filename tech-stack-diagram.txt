@@ -1,0 +1,90 @@
+flowchart TB
+  user(["User"])
+
+  subgraph FE["Browser — studio/ui · vanilla JS, no build step"]
+    router["Hash router<br/>app.js"]
+    views["Views<br/>Overview · Fix first · Files · Map · Similarity · History"]
+    render["Rendering<br/>Canvas 2D map · SVG charts"]
+    dataLayer["Data layer<br/>CG.json() · CG.api()<br/>X-CheckGPT: 1"]
+    local["localStorage<br/>theme · options · last URL"]
+    router --> views
+    views --> render
+    views --> dataLayer
+    views --> local
+  end
+
+  subgraph SRV["Local server — studio/server.py · Python 3.11 stdlib"]
+    http["ThreadingHTTPServer<br/>127.0.0.1:4177"]
+    guard["Guard<br/>loopback · Host/Origin · custom header"]
+    api["JSON API<br/>/status · /runs · /file · /compare · /search"]
+    jobs["In-memory job registry<br/>one run at a time"]
+    http --> guard --> api --> jobs
+  end
+
+  subgraph PIPE["Studio pipeline — studio/ · Python"]
+    pipeline["pipeline.py<br/>10 stages"]
+    source["source.py<br/>clone · worktree"]
+    parse["languages.py + source.py<br/>tree-sitter 0.23<br/>+ engine parser"]
+    derive["resolve.py · measure.py<br/>findings.py · compare.py"]
+    aiclient["api.py<br/>OpenAI SDK 1.50<br/>disk caches"]
+    bridge["engine_bridge.py<br/>roles · intended · history<br/>scoring · DuckDB"]
+    pipeline --> source
+    pipeline --> parse --> derive
+    pipeline --> aiclient
+    pipeline --> bridge
+  end
+
+  subgraph ENG["Engine — engine/ · shared Python library + CLI"]
+    eng["engine package"]
+    cli["run.py CLI<br/>offline batch path"]
+    eParse["languages/<br/>analysis/parser.py<br/>tree-sitter plugins"]
+    eRoles["analysis/roles.py<br/>file roles"]
+    eGraph["analysis/graph.py<br/>NetworkX 3.3 · Tarjan SCC"]
+    eHist["history/<br/>git forensics"]
+    eInt["intended/<br/>ArchUnit · ESLint · import-linter"]
+    eEval["evaluation/<br/>judge · embeddings<br/>scoring · cost"]
+    eCore["core/<br/>Pydantic 2.9 · DuckDB 1.1"]
+    cli --> eng
+    eng --> eParse
+    eng --> eRoles
+    eng --> eGraph
+    eng --> eHist
+    eng --> eInt
+    eng --> eEval
+    eng --> eCore
+  end
+
+  subgraph STORE["Persistence"]
+    duck[("DuckDB<br/>analysis.duckdb")]
+    sqlite[("SQLite<br/>embeddings.sqlite")]
+    npz[("NumPy .npz<br/>vec-*.npz")]
+    json[("JSON<br/>reports · index · caches")]
+  end
+
+  subgraph EXT["External"]
+    git["git CLI<br/>shallow clone · hooks disabled"]
+    gh["GitHub"]
+    llm["OpenAI-compatible proxy<br/>key read from .env<br/>never sent to the browser"]
+  end
+
+  user --> router
+  dataLayer <-->|"HTTP JSON · poll every 450 ms"| http
+  http -->|"serves ui/ + data/*.json"| dataLayer
+  jobs -->|"daemon thread"| pipeline
+
+  pipeline -->|"cost · git forensics · intended"| eng
+  bridge -->|"roles · intended · history · scoring · DuckDB"| eng
+
+  source --> git
+  eHist --> git
+  git --> gh
+
+  pipeline --> json
+  pipeline --> npz
+  bridge -->|"6 tables"| duck
+  aiclient <--> sqlite
+  api -->|"reads"| json
+
+  aiclient --> llm
+  eEval --> llm
+  eCore --> duck

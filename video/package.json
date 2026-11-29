@@ -1,0 +1,29 @@
+{
+  "name": "checkgpt-launch-video",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "data": "../.venv/bin/python scripts/prepare.py",
+    "audio": "../.venv/bin/python scripts/soundtrack.py",
+    "studio": "remotion studio src/index.tsx",
+    "render": "node scripts/render.mjs",
+    "stills": "node scripts/stills.mjs",
+    "typecheck": "tsc --noEmit",
+    "draft": "node scripts/render.mjs --draft"
+  },
+  "dependencies": {
+    "@fontsource/inter": "5.2.8",
+    "@fontsource/jetbrains-mono": "5.2.8",
+    "@remotion/bundler": "4.0.547",
+    "@remotion/cli": "4.0.547",
+    "@remotion/renderer": "4.0.547",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}
