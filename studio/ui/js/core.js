@@ -72,9 +72,10 @@ CG.thresholds = (c) => {
   if (c.better === "high" ? watch > good : watch < good) [good, watch] = [watch, good];
   return { good, watch };
 };
-CG.score = (c, value) => {
+/* official: score with the configured defaults, ignoring thresholds changed in this browser (the certificate, #95) */
+CG.score = (c, value, official = false) => {
   if (value === null || value === undefined) return null;
-  const { good, watch } = CG.thresholds(c);
+  const { good, watch } = official ? { good: c.good, watch: c.watch } : CG.thresholds(c);
   const eps = 1e-9;
   if (c.better === "high") {
     if (value >= good) return 80 + 20 * Math.min(1, (value - good) / Math.max(eps, 100 - good));
@@ -85,11 +86,11 @@ CG.score = (c, value) => {
   if (value <= watch) return 80 - (30 * (value - good)) / Math.max(eps, watch - good);
   return 50 * Math.max(0, 1 - (value - watch) / Math.max(eps, 3 * watch));
 };
-CG.criteria = (repo) => CG.state.index.criteria.filter((c) => repo.criteria[c.key]).map((c) => {
+CG.criteria = (repo, { official = false } = {}) => CG.state.index.criteria.filter((c) => repo.criteria[c.key]).map((c) => {
   const data = repo.criteria[c.key];
-  const score = CG.score(c, data.value);
+  const score = CG.score(c, data.value, official);
   const fill = (text) => (text || "").replace(/\{(\w+)\}/g, (_, k) => repo.meta.options[k] ?? k);
-  return { ...c, ...data, unit: fill(c.unit), rule: fill(c.rule), score, status: statusOf(score), limits: CG.thresholds(c) };
+  return { ...c, ...data, unit: fill(c.unit), rule: fill(c.rule), score, status: statusOf(score), limits: official ? { good: c.good, watch: c.watch } : CG.thresholds(c) };
 });
 /* Plain-English breakdown of how a criterion's measured value maps to its 0-100 score. */
 CG.scoreExplain = (c) => {

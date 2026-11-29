@@ -88,7 +88,7 @@ Findings (screenshot, region, problem, fix):
 
 - Studio: reviewed the fresh offline analysis of the integrated repository at 390 px and 1440 px in both themes. The score, findings, and evidence cards remain legible. On phones, the navigation strip scrolls to reveal History.
 - Legacy web: reviewed the bundled Artemis snapshot at both widths and both color preferences. The surface keeps its existing single theme. At phone width, the overview map scrolls horizontally and some module labels are shortened. The full Atlas remains reachable.
-
+- Certificate (#95): reviewed `#/<repo>/certificate` on an offline analysis of this repository at 1366 × 900 (light and dark) and 390 × 844. The sheet keeps its paper colours in both themes, the seal clears the header rule, unmeasured checks read “Not measured · left out of the score”, overall and group scores equal the Overview's, the page does not scroll sideways on a phone, and print produces one A4-landscape PDF page. On a phone the sheet is small; the downloads carry the full size. Edge cases rendered in Chromium with no text past the page edge or under the seal (getBBox): Not certified, a 60-character name, one measured check, a 49.6 score and hostile text.
 Bar: hierarchy, spacing rhythm, type scale, and contrast hold up next to the references; every
 state looks designed; touch targets at least 44 pt; nothing clipped at phone width; light and dark
 both intentional.

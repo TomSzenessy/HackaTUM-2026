@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import shutil
@@ -734,6 +735,43 @@ def _closed_fences(markdown):
         elif width is not None and re.fullmatch("`{%d,}" % width, line):
             width = None
     return width is None
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs Node")
+def test_the_certificate_is_valid_svg_with_honest_levels_and_a_reproducible_fingerprint():
+    """Certificate (#95): XML that keeps repository text as text, level bands, unmeasured checks left out, SHA-256 equal to hashlib."""
+    run = subprocess.run(["node", str(Path(__file__).with_name("certificate.cjs"))], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr
+    cases = json.loads(run.stdout)
+    assert cases["sha"]["empty"] == hashlib.sha256(b"").hexdigest() and cases["sha"]["abc"] == hashlib.sha256(b"abc").hexdigest()
+    assert cases["sha"]["long"] == hashlib.sha256(("ü" * 200).encode()).hexdigest()
+    expected = {"gold": "gold", "goldButOneFails": "silver", "silver": "silver", "bronze": "bronze", "none": "none", "unmeasured": "none", "partly": "gold",
+                "boundary": "silver", "onlyOne": "none"}
+    assert {k: cases[k]["level"] for k in expected} == expected
+    assert cases["unmeasured"]["overall"] is None and cases["unmeasured"]["measured"] == 0
+    assert cases["partly"]["measured"] == cases["partly"]["total"] - 3 and cases["partly"]["overall"] == 90
+    assert cases["boundary"]["statuses"]["cycles"] == [50, "improve"] and cases["boundary"]["statuses"]["churn"] == [80, "watch"]
+    assert cases["onlyOne"]["overall"] == 95 and not cases["onlyOne"]["covered"] and "too few checks" in cases["onlyOne"]["svg"]
+    assert 'textLength="740"' in cases["long"]["svg"]
+    config = json.loads((Path(__file__).resolve().parents[1] / "config.json").read_text())
+    order = [c["key"] for g in config["groups"] for c in config["criteria"] if c["group"] == g["id"]]
+    for name, case in cases.items():
+        if not isinstance(case, dict) or "svg" not in case:
+            continue
+        assert case["fingerprint"] == hashlib.sha256(case["canonical"].encode("utf-8")).hexdigest() == case["again"], name
+        root = ET.fromstring(case["svg"].encode("utf-8"))
+        assert root.tag == "{http://www.w3.org/2000/svg}svg" and root.get("viewBox") == "0 0 1123 794", name
+        assert case["criteria"] == order and len(case["groups"]) == len(config["groups"])
+        stored = root.find("{http://www.w3.org/2000/svg}metadata")
+        assert stored.text == case["canonical"] and hashlib.sha256(stored.text.encode()).hexdigest() == stored.get("data-sha256") == case["fingerprint"]
+        words = " ".join(root.itertext())
+        assert case["fingerprint"][:8] in words and ("Not measured" in words) == (case["measured"] < case["total"])
+    hostile = cases["hostile"]["svg"]
+    assert "<script>" not in hostile and "&lt;script&gt;" in hostile and "edge &amp; &lt;repo&gt;" in hostile
+    assert "\u0001" not in hostile and "CERTIFICATE OF CODE QUALITY" in hostile
+    assert "CODE QUALITY ASSESSMENT" in cases["none"]["svg"] and "below Bronze (50)" in cases["none"]["svg"]
+    assert len({cases[k]["fingerprint"] for k in expected}) == len(expected)
+    assert cases["filename"] == "edge-certificate.svg"
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs Node")

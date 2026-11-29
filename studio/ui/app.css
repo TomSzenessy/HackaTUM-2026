@@ -377,3 +377,15 @@ a.item.jump[aria-current] { background: var(--soft); box-shadow: inset 3px 0 0 v
 :root { --zone-0: var(--accent); --zone-1: var(--ai-ink); --zone-2: var(--good); --zone-3: var(--watch-fill); }
 .zone-modules { margin: 2px 0 6px 18px; gap: 2px; }
 .zone-modules button { font-size: 12px; }
+
+/* quality certificate (#95): the sheet keeps its paper colours in both themes; print shows only the sheet, A4 landscape */
+.cert-sheet { border-radius: 14px; overflow: hidden; box-shadow: var(--shadow); border: 1px solid var(--line); background: #fdfcf9; }
+.cert-sheet img { display: block; width: 100%; height: auto; }
+@page certificate { size: A4 landscape; margin: 0; }
+@media print {
+  html:has(.cert-sheet) .bar, html:has(.cert-sheet) .cert-controls { display: none !important; }
+  html:has(.cert-sheet), html:has(.cert-sheet) body { background: #fff; }
+  html:has(.cert-sheet) main, html:has(.cert-sheet) .view { padding: 0; margin: 0; max-width: none; gap: 0; }
+  .cert-sheet { page: certificate; border: 0; border-radius: 0; box-shadow: none; width: 297mm; height: 210mm; }
+  .cert-sheet img { width: 297mm; height: 210mm; }
+}

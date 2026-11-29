@@ -2,7 +2,7 @@
 (() => {
   const TABS = [["overview", "Overview"], ["fix", "Fix first"], ["files", "Files"], ["map", "Map"], ["similar", "Similarity"], ["history", "History"], ["export", "Export"]];
   /* pages that belong to a tab without having their own */
-  const UNDER = { c: "overview", pipeline: "overview", file: "files", code: "files" };
+  const UNDER = { c: "overview", certificate: "overview", pipeline: "overview", file: "files", code: "files" };
   const bar = document.getElementById("bar"), main = document.getElementById("main");
   let mounted = null, ticket = 0, current = "overview";
 
