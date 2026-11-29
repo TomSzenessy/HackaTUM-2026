@@ -14,7 +14,7 @@ evidence, and Pre-/Post-March 2025 snapshot diff, plus adds broad multi-language
 |---|---|
 | Overview | How healthy is the repository, and what should be fixed first? |
 | Fix first | For each action: why it matters, exact steps, AI diagnosis, and shaded code lines |
-| Files, one file, its code | What does a file import, who imports it, its commit topics, and which lines have problems? |
+| Files, one file, its code | What does a file import, who imports it, its commit topics, and which lines have problems? A file in a circle shows the way back (each hop links to its import line); a file whose import a module circle finding asks to cut says "closes a module circle" and links to that finding |
 | Map | Which modules exist, how they connect, and an **Intended rules** vs. **Actual links** overlay |
 | Similarity | Topics, hidden bridges, documentation gaps, misplaced files, search, and two whole files compared |
 | History | Pre-/Post-March 2025 evolution diff (baseline and HEAD analysed the same way in clean worktrees), AI-declared commits, commit topics (divergent change), risk hotspots, and hidden co-change links |
@@ -47,6 +47,8 @@ An action is only useful if following it helps, so these are left out:
   module using its own sub-modules, platform variants of one Kotlin declaration. The links stay on the map.
 - Rust test-only modules and their test attributes, generated files (including Bison and Flex output),
   generated `.docset` documentation bundles, and recognised bundled copies of Typeahead.
+- Circles closed by a Java import that no code uses: one kept only for a Javadoc `{@link}`, or not used at all (#93).
+  The compiler drops it, so the class never loads the other one (in Artemis, leaving them out shrank the largest file circle from 1,050 to 814 files).
 - Circles closed only by imports the type checker reads (`if TYPE_CHECKING:` but not its `else`, `import type`,
   `export type ... from`): they are gone when the program runs. One runtime import in the same direction, or on the
   same line, keeps the circle. `import { type A }` counts as a runtime import: under `verbatimModuleSyntax` it still

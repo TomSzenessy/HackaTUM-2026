@@ -436,6 +436,35 @@ def _loop_of_cut(g, level, a, b, hops):
     return {"level": level, "hops": hops(path, level), "cut": [a, b]} if path else None
 
 
+def _ways_back(lg, sccs):
+    """File in a circle -> the shortest way its imports lead back to it: the files after it, in order (#93).
+
+    The proof the file page shows next to "in a circle", from the same imports the circles are made of, so a reader can
+    follow each hop instead of searching dozens of imports for the one that closes the loop."""
+    ways = {}
+    for members in sccs:
+        inside = set(members)
+        for start in members:
+            came, frontier = {start: None}, [start]
+            while frontier and start not in ways:
+                ahead = []
+                for a in frontier:
+                    for b in sorted(lg.successors(a)):
+                        if b == start:
+                            way = [a]
+                            while came[way[-1]] is not None:
+                                way.append(came[way[-1]])
+                            ways[start] = way[::-1][1:]
+                            break
+                        if b in inside and b not in came:
+                            came[b] = a
+                            ahead.append(b)
+                    if start in ways:
+                        break
+                frontier = ahead
+    return ways
+
+
 def _cycle_after(pairs, *, paths, lg, module_of, n):
     """(% of files in a circle, modules in a circle) once these imports are gone."""
     gone = set(pairs)
@@ -724,6 +753,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
     lg = loop_graph.file_graph
     sccs = sorted((sorted(c) for c in nx.strongly_connected_components(lg) if len(c) > 1), key=lambda c: (-len(c), c))
     in_cycle = {p: i + 1 for i, c in enumerate(sccs) for p in c}
+    ways_back = _ways_back(lg, sccs)
     medges = _module_edges(graph, resolved.free)
     lmg = loop_graph.module_graph
     msccs = sorted((sorted(c) for c in nx.strongly_connected_components(lmg) if len(c) > 1), key=lambda c: (-len(c), c))
@@ -947,6 +977,7 @@ def analyse(root, cfg, progress, usage, on_metrics=None):
             "doc": [int(bool(about[p])) for p in paths],
             "dup": [int(p in clone_files) for p in paths],
             "cycle": [in_cycle.get(p, 0) for p in paths],
+            "back": [[idx[q] for q in ways_back.get(p, [])] for p in paths],
             "community": [community_of[p] for p in paths],
             "testable": [int(bool(units[p].fns)) for p in paths],
             "declares": [int(bool(units[p].decls)) for p in paths],

@@ -229,3 +229,24 @@ def test_a_class_with_few_methods_has_no_outlier_by_spread():
     small, _ = meaning._method_outliers(rows("Small", 6), np.stack(vectors(6, True)), par)
     big, checked = meaning._method_outliers(rows("Big", 9), np.stack(vectors(9, True)), par)
     assert small == [] and [o["name"] for o in big] == ["m8"] and checked == 9
+
+
+def test_a_file_in_a_circle_carries_its_way_back_and_a_javadoc_import_closes_none(workspace, tmp_path):
+    base = "src/main/java/app"
+    repo = repository(tmp_path, {
+        "pkg/__init__.py": "",
+        "pkg/a.py": "from pkg.b import go_b\n\n\ndef go_a():\n    return go_b()\n",
+        "pkg/b.py": "from pkg.c import go_c\n\n\ndef go_b():\n    return go_c()\n",
+        "pkg/c.py": "def go_c():\n    from pkg.a import go_a\n    return go_a\n",
+        "pkg/d.py": "from pkg.a import go_a\n\n\ndef go_d():\n    return go_a()\n",
+        f"{base}/exam/ExamService.java": "package app.exam;\nimport app.exercise.Repo;\npublic class ExamService { Repo repo; }\n",
+        f"{base}/exam/ExamResource.java": "package app.exam;\npublic class ExamResource { ExamService service; }\n",
+        f"{base}/exercise/Repo.java": ("package app.exercise;\nimport app.exam.ExamResource;\n"
+                                       "/** See {@link ExamResource#get()}. */\npublic interface Repo { int size(); }\n"),
+    })
+    data = report(pipeline.run(local=str(repo), overrides=OFFLINE))["main"]
+    paths, files = data["files"]["path"], data["files"]
+    way = {paths[i]: [paths[j] for j in files["back"][i]] for i in range(len(paths))}
+    assert way["pkg/a.py"] == ["pkg/b.py", "pkg/c.py"] and way["pkg/c.py"] == ["pkg/a.py", "pkg/b.py"]
+    assert way["pkg/d.py"] == [] and not files["cycle"][paths.index("pkg/d.py")]
+    assert not any(files["cycle"][i] for i, p in enumerate(paths) if p.endswith(".java"))

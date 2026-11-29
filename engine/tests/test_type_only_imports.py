@@ -76,3 +76,25 @@ def test_typescript_type_specifiers_and_shared_lines_stay_runtime_imports(tmp_pa
     typed = _typed(graph)
     assert typed[("src/b.ts", "src/a.ts")] is False and typed[("src/d.ts", "src/c.ts")] is False
     assert graph.file_cycles == [["src/a.ts", "src/b.ts"], ["src/c.ts", "src/d.ts"]]
+
+
+def test_java_import_only_a_javadoc_link_uses_is_not_a_circle(tmp_path):
+    """Artemis: ExerciseRepository imported ExamResource for `{@link ExamResource#...}` only: one link of a 1,050-file
+    circle through ExamService (#93). A name the code uses, a static import and a wildcard still count."""
+    base = "src/main/java/app"
+    graph = _graph(tmp_path, {
+        f"{base}/exam/ExamService.java": ("package app.exam;\nimport app.exercise.ExerciseRepository;\n"
+                                          "public class ExamService { ExerciseRepository repo; }\n"),
+        f"{base}/exam/ExamResource.java": ("package app.exam;\nimport app.exam.ExamService;\n"
+                                           "public class ExamResource { ExamService service; }\n"),
+        f"{base}/exercise/ExerciseRepository.java": (
+            "package app.exercise;\nimport app.exam.ExamResource;\nimport app.exercise.Exercise;\n"
+            "/** For an explanation, see {@link ExamResource#plagiarism()}. */\n"
+            "public interface ExerciseRepository { Exercise find(); }\n"),
+        f"{base}/exercise/Exercise.java": "package app.exercise;\npublic class Exercise {}\n",
+    })
+    typed = _typed(graph)
+    assert typed[(f"{base}/exercise/ExerciseRepository.java", f"{base}/exam/ExamResource.java")] is True
+    assert typed[(f"{base}/exercise/ExerciseRepository.java", f"{base}/exercise/Exercise.java")] is False
+    assert typed[(f"{base}/exam/ExamService.java", f"{base}/exercise/ExerciseRepository.java")] is False
+    assert graph.file_cycles == []

@@ -145,6 +145,29 @@ class JavaPlugin:
 
 # --- Parser (tree-sitter) -------------------------------------------------------------------
 
+_CODE_NAMES = ("identifier", "type_identifier")
+
+
+def _unused_import_lines(root: Node, raw_bytes: bytes, import_lines: dict[str, int]) -> frozenset[int]:
+    """Lines of imports whose name no code uses: kept only for a Javadoc `{@link}` or not used at all (#93).
+
+    The compiler drops such an import, so the class never loads the other one: like a type-only import in TypeScript it is
+    a dependency on paper that cannot close a circle. Comments are single nodes in the tree, so a name that appears only
+    in a comment is never an identifier here. Wildcard imports name nothing and always count.
+    """
+    used: set[str] = set()
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        if node.type in ("import_declaration", "package_declaration"):
+            continue
+        if node.type in _CODE_NAMES:
+            used.add(_node_text(node, raw_bytes))
+        else:
+            stack.extend(node.children)
+    return frozenset(line for spec, line in import_lines.items() if not spec.endswith(".*") and spec.rsplit(".", 1)[-1] not in used)
+
+
 def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
     parser = _get_cached_parser("java")
     tree = parser.parse(raw_bytes)
@@ -247,6 +270,7 @@ def _parse_java(sf: SourceFile, raw_bytes: bytes, text: str) -> ParsedFile:
 
     file_lcom = max((c.lcom for c in classes), default=0.0)
     return ParsedFile(
+        type_only_lines=_unused_import_lines(root, raw_bytes, import_lines),
         source=sf,
         package_name=package_name,
         imports=imports,
